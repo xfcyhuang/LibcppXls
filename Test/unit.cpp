@@ -3,6 +3,7 @@ import std;
 #include "reader/biff.hpp"
 #include "reader/ole.hpp"
 #include "synth.hpp"
+#include "formula/rpn.hpp"
 #include "writer/biff.hpp"
 #include "writer/cfb.hpp"
 
@@ -1989,6 +1990,304 @@ auto case_write_fast_unsorted() -> int {
   return 0;
 }
 
+auto case_font_attrs() -> int {
+  ByteBuilder font;
+  font.u2(240)
+      .u2(0x003A)
+      .u2(10)
+      .u2(0x02BC)
+      .u2(1)
+      .u1(2)
+      .u1(3)
+      .u1(134)
+      .u1(0)
+      .u1(5)
+      .u1(0x01)
+      .utf16(u"FontX");
+  const std::vector<std::byte> vec_stream{
+      join({bof_globals(), pad_rec(kStPad), rec(0x0031, font.take())})};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (wb.vec_fonts.size() != 1) {
+    std::println("font count {}", wb.vec_fonts.size());
+    return 1;
+  }
+  const cppxls::reader::FontInfo& f{wb.vec_fonts[0]};
+  if (f.str_name != "FontX" || f.u2_height != 240 || f.u2_attr != 0x003A ||
+      f.u2_color != 10 || f.u2_bold != 0x02BC || f.u2_escapement != 1 ||
+      f.u1_underline != 2 || f.u1_family != 3 || f.u1_charset != 134) {
+    std::println("font fields wrong: name {} h {} attr {} col {} bold {} esc {}"
+                 " ul {} fam {} cs {}",
+                 f.str_name, f.u2_height, f.u2_attr, f.u2_color, f.u2_bold,
+                 f.u2_escapement, f.u1_underline, f.u1_family, f.u1_charset);
+    return 1;
+  }
+  return 0;
+}
+
+auto font_case_workbook() -> cppxls::writer::WriteWorkbook {
+  cppxls::writer::WriteWorkbook wb;
+  cppxls::writer::WriteFont font0;
+  font0.str_name = "Arial";
+  font0.u2_height = 220;
+  font0.u2_color = 0x7FFF;
+  cppxls::writer::WriteFont font1;
+  font1.str_name = "\xE5\xAE\x8B\xE4\xBD\x93";
+  font1.u2_height = 240;
+  font1.u2_attr = 0x0002;
+  font1.u2_color = 10;
+  font1.u2_bold = 0x02BC;
+  font1.u1_charset = 134;
+  font1.u1_family = 3;
+  cppxls::writer::WriteFont font2;
+  font2.str_name = "Calibri";
+  font2.u2_attr = 0x0008;
+  font2.u1_underline = 1;
+  wb.vec_fonts = {std::move(font0), std::move(font1), std::move(font2)};
+  cppxls::writer::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_cells = {
+      cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 0, .u2_font = 0,
+                                .opt_str = std::string{"a"}},
+      cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 1, .u2_font = 1,
+                                .fp8_value = 1.5},
+      cppxls::writer::WriteCell{.u2_row = 1, .u2_col = 0, .u2_font = 2,
+                                .opt_str = std::string{"b"}},
+      cppxls::writer::WriteCell{.u2_row = 1, .u2_col = 1, .fp8_value = 2.5},
+  };
+  wb.vec_sheets = {std::move(sheet)};
+  return wb;
+}
+
+auto case_write_font_roundtrip() -> int {
+  const std::vector<std::byte> vec_file{write_ok(font_case_workbook())};
+  const cppxls::reader::Workbook wb2{open_wb(vec_file)};
+  if (wb2.vec_fonts.size() != 3) {
+    std::println("font count {}", wb2.vec_fonts.size());
+    return 1;
+  }
+  const cppxls::reader::FontInfo& f0{wb2.vec_fonts[0]};
+  const cppxls::reader::FontInfo& f1{wb2.vec_fonts[1]};
+  const cppxls::reader::FontInfo& f2{wb2.vec_fonts[2]};
+  if (f0.str_name != "Arial" || f0.u2_height != 220 || f0.u2_color != 0x7FFF ||
+      f0.u2_bold != 0x0190 || f0.u2_attr != 0 || f0.u1_underline != 0 ||
+      f0.u1_family != 0 || f0.u1_charset != 0) {
+    std::println("font0 wrong: {} {} {} {}", f0.str_name, f0.u2_height,
+                 f0.u2_color, f0.u2_bold);
+    return 1;
+  }
+  if (f1.str_name != "\xE5\xAE\x8B\xE4\xBD\x93" || f1.u2_height != 240 ||
+      f1.u2_attr != 0x0002 || f1.u2_color != 10 || f1.u2_bold != 0x02BC ||
+      f1.u1_charset != 134 || f1.u1_family != 3) {
+    std::println("font1 wrong: {} {} {} {} {} {} {}", f1.str_name,
+                 f1.u2_height, f1.u2_attr, f1.u2_color, f1.u2_bold,
+                 f1.u1_charset, f1.u1_family);
+    return 1;
+  }
+  if (f2.str_name != "Calibri" || f2.u2_attr != 0x0008 ||
+      f2.u1_underline != 1 || f2.u2_bold != 0x0190) {
+    std::println("font2 wrong: {} {} {} {}", f2.str_name, f2.u2_attr,
+                 f2.u1_underline, f2.u2_bold);
+    return 1;
+  }
+  if (wb2.vec_xfs.size() != 16 || wb2.vec_xfs[0].u2_font != 0 ||
+      wb2.vec_xfs[1].u2_font != 1 || wb2.vec_xfs[2].u2_font != 2 ||
+      wb2.vec_xfs[15].u2_font != 2) {
+    std::println("xf fonts wrong: count {}", wb2.vec_xfs.size());
+    return 1;
+  }
+  auto res{cppxls::reader::parse_worksheet(wb2, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p0{sheet_cell(*res, 0, 0)};
+  const cppxls::reader::Cell* p1{sheet_cell(*res, 0, 1)};
+  const cppxls::reader::Cell* p2{sheet_cell(*res, 1, 0)};
+  const cppxls::reader::Cell* p3{sheet_cell(*res, 1, 1)};
+  if (p0 == nullptr || p0->u2_xf != 0 || p1 == nullptr || p1->u2_xf != 1 ||
+      p2 == nullptr || p2->u2_xf != 2 || p3 == nullptr || p3->u2_xf != 0) {
+    std::println("cell xf wrong: {} {} {} {}", p0 ? p0->u2_xf : 999,
+                 p1 ? p1->u2_xf : 999, p2 ? p2->u2_xf : 999,
+                 p3 ? p3->u2_xf : 999);
+    return 1;
+  }
+  const cppxls::reader::FontInfo* pf0{cppxls::reader::cell_font(wb2, *p0)};
+  const cppxls::reader::FontInfo* pf1{cppxls::reader::cell_font(wb2, *p1)};
+  const cppxls::reader::FontInfo* pf2{cppxls::reader::cell_font(wb2, *p2)};
+  if (pf0 == nullptr || pf0->str_name != "Arial" || pf1 == nullptr ||
+      pf1->str_name != "\xE5\xAE\x8B\xE4\xBD\x93" || pf1->u2_bold != 0x02BC ||
+      pf2 == nullptr || pf2->str_name != "Calibri" ||
+      pf2->u1_underline != 1) {
+    std::println("cell_font wrong: {} {} {}",
+                 pf0 ? pf0->str_name : "?", pf1 ? pf1->str_name : "?",
+                 pf2 ? pf2->str_name : "?");
+    return 1;
+  }
+  const auto res_fast{
+      cppxls::reader::open_workbook_buffer(vec_file,
+                                            cppxls::reader::OpenMode::eFastRead)};
+  if (!res_fast) {
+    std::println("fast open failed: {}", res_fast.error().str_message);
+    return 1;
+  }
+  auto res_fast_ws{cppxls::reader::parse_worksheet(*res_fast, 0)};
+  const cppxls::reader::Cell* pf_cell{sheet_cell(*res_fast_ws, 0, 1)};
+  if (!res_fast_ws || pf_cell == nullptr ||
+      cppxls::reader::cell_font(*res_fast, *pf_cell) != nullptr) {
+    std::println("fast mode font not skipped");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_font_default() -> int {
+  cppxls::writer::WriteWorkbook wb;
+  cppxls::writer::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_cells = {cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 0,
+                                               .opt_str = std::string{"x"}}};
+  wb.vec_sheets = {std::move(sheet)};
+  const std::vector<std::byte> vec_file{write_ok(wb)};
+  const cppxls::reader::Workbook wb2{open_wb(vec_file)};
+  if (wb2.vec_fonts.size() != 1 || wb2.vec_fonts[0].str_name != "Arial" ||
+      wb2.vec_fonts[0].u2_height != 200 || wb2.vec_fonts[0].u2_bold != 0x0190 ||
+      wb2.vec_fonts[0].u1_charset != 1) {
+    std::println("default font wrong: {}",
+                 wb2.vec_fonts.empty() ? "?" : wb2.vec_fonts[0].str_name);
+    return 1;
+  }
+  auto res{cppxls::reader::parse_worksheet(wb2, 0)};
+  const cppxls::reader::Cell* p{sheet_cell(*res, 0, 0)};
+  if (!res || p == nullptr || p->u2_xf != 0x000F) {
+    std::println("default cell xf wrong: {}",
+                 p ? p->u2_xf : 999);
+    return 1;
+  }
+  const cppxls::reader::FontInfo* pf{cppxls::reader::cell_font(wb2, *p)};
+  if (pf == nullptr || pf->str_name != "Arial") {
+    std::println("default cell_font wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_font_validation() -> int {
+  cppxls::writer::WriteWorkbook wb_bad_idx{font_case_workbook()};
+  wb_bad_idx.vec_sheets[0].vec_cells.push_back(
+      cppxls::writer::WriteCell{.u2_row = 2, .u2_col = 0, .u2_font = 3,
+                                .fp8_value = 1.0});
+  const auto res_idx{cppxls::writer::write_workbook_bytes(wb_bad_idx)};
+  if (res_idx ||
+      res_idx.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("font index out of range not rejected");
+    return 1;
+  }
+
+  cppxls::writer::WriteWorkbook wb_bad_name{font_case_workbook()};
+  cppxls::writer::WriteFont font_long;
+  font_long.str_name = std::string(256, 'A');
+  wb_bad_name.vec_fonts.push_back(std::move(font_long));
+  const auto res_name{cppxls::writer::write_workbook_bytes(wb_bad_name)};
+  if (res_name ||
+      res_name.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("long font name not rejected");
+    return 1;
+  }
+
+  cppxls::writer::WriteWorkbook wb_too_many{font_case_workbook()};
+  for (std::size_t st_i{0}; st_i < 4094; ++st_i) {
+    cppxls::writer::WriteFont font;
+    font.str_name = "F" + std::to_string(st_i);
+    wb_too_many.vec_fonts.push_back(std::move(font));
+  }
+  const auto res_count{cppxls::writer::write_workbook_bytes(wb_too_many)};
+  if (res_count ||
+      res_count.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("too many fonts not rejected");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_font_fast_clamp() -> int {
+  cppxls::writer::WriteWorkbook wb{font_case_workbook()};
+  wb.vec_sheets[0].vec_cells.push_back(
+      cppxls::writer::WriteCell{.u2_row = 2, .u2_col = 0, .u2_font = 5,
+                                .fp8_value = 1.0});
+  const auto res{
+      cppxls::writer::write_workbook_bytes(
+          wb, cppxls::writer::SaveMode::eFastWrite)};
+  if (!res) {
+    std::println("fast mode rejected font index: {}",
+                 res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Workbook wb2{open_wb(*res)};
+  if (wb2.vec_fonts.size() != 3 || wb2.vec_xfs.size() != 16) {
+    std::println("fast clamp fonts {} xfs {}", wb2.vec_fonts.size(),
+                 wb2.vec_xfs.size());
+    return 1;
+  }
+  auto res_ws{cppxls::reader::parse_worksheet(wb2, 0)};
+  const cppxls::reader::Cell* p{sheet_cell(*res_ws, 2, 0)};
+  if (!res_ws || p == nullptr || p->u2_xf != 2) {
+    std::println("fast clamp xf wrong: {}", p ? p->u2_xf : 999);
+    return 1;
+  }
+  const cppxls::reader::FontInfo* pf{cppxls::reader::cell_font(wb2, *p)};
+  if (pf == nullptr || pf->str_name != "Calibri") {
+    std::println("fast clamp font wrong: {}", pf ? pf->str_name : "?");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_font_many() -> int {
+  cppxls::writer::WriteWorkbook wb;
+  for (std::size_t st_i{0}; st_i < 20; ++st_i) {
+    cppxls::writer::WriteFont font;
+    font.str_name = "F" + std::to_string(st_i);
+    wb.vec_fonts.push_back(std::move(font));
+  }
+  cppxls::writer::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_cells = {
+      cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 0, .u2_font = 17,
+                                .opt_str = std::string{"x"}},
+      cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 1, .u2_font = 19,
+                                .fp8_value = 1.0},
+  };
+  wb.vec_sheets = {std::move(sheet)};
+  const std::vector<std::byte> vec_file{write_ok(wb)};
+  const cppxls::reader::Workbook wb2{open_wb(vec_file)};
+  if (wb2.vec_fonts.size() != 20 || wb2.vec_xfs.size() != 20) {
+    std::println("many fonts {} xfs {}", wb2.vec_fonts.size(),
+                 wb2.vec_xfs.size());
+    return 1;
+  }
+  if (wb2.vec_xfs[15].u2_font != 15 || wb2.vec_xfs[17].u2_font != 17 ||
+      wb2.vec_xfs[19].u2_font != 19) {
+    std::println("xf font mapping wrong");
+    return 1;
+  }
+  auto res{cppxls::reader::parse_worksheet(wb2, 0)};
+  const cppxls::reader::Cell* p17{sheet_cell(*res, 0, 0)};
+  const cppxls::reader::Cell* p19{sheet_cell(*res, 0, 1)};
+  if (!res || p17 == nullptr || p17->u2_xf != 17 || p19 == nullptr ||
+      p19->u2_xf != 19) {
+    std::println("many font cell xf wrong: {} {}",
+                 p17 ? p17->u2_xf : 999, p19 ? p19->u2_xf : 999);
+    return 1;
+  }
+  const cppxls::reader::FontInfo* pf17{cppxls::reader::cell_font(wb2, *p17)};
+  if (pf17 == nullptr || pf17->str_name != "F17") {
+    std::println("many font cell_font wrong: {}",
+                 pf17 ? pf17->str_name : "?");
+    return 1;
+  }
+  return 0;
+}
+
 auto case_write_fast_no_validate() -> int {
   cppxls::writer::WriteWorkbook wb;
   cppxls::writer::WriteSheet sheet;
@@ -2020,7 +2319,384 @@ auto case_write_fast_no_validate() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 64> karr_cases{
+auto formula_rec(std::uint16_t u2_row, std::uint16_t u2_col, double fp8_cached,
+                 std::vector<std::byte> vec_rgce) -> std::vector<std::byte> {
+  ByteBuilder body;
+  body.u2(u2_row).u2(u2_col).u2(0).f8(fp8_cached).u2(0x0003).u4(0).u2(
+      static_cast<std::uint16_t>(vec_rgce.size()));
+  std::vector<std::byte> vec_body{body.take()};
+  vec_body.insert(vec_body.end(), vec_rgce.begin(), vec_rgce.end());
+  return rec(0x0006, std::move(vec_body));
+}
+
+auto case_formula_rpn_roundtrip() -> int {
+  const std::array<std::pair<std::string_view, std::string_view>, 14> karr{
+      {{"=1+2*3", "1+2*3"},
+       {"=(1+2)*3", "(1+2)*3"},
+       {"A1+$B$2", "A1+$B$2"},
+       {"SUM(A1:B2,3)-LEN(\"ab\")", "SUM(A1:B2,3)-LEN(\"ab\")"},
+       {"IF(A1>=B2,\"y\",\"n\")", "IF(A1>=B2,\"y\",\"n\")"},
+       {"5%+1", "5%+1"},
+       {"-A1^2", "-A1^2"},
+       {"TRUE", "TRUE"},
+       {"NOT(FALSE)", "NOT(FALSE)"},
+       {"#DIV/0!+1", "#DIV/0!+1"},
+       {"A1&B1&\"x\"", "A1&B1&\"x\""},
+       {"MAX(A1:A3,B1:B2,7)", "MAX(A1:A3,B1:B2,7)"},
+       {"ROUND(2.5,0)>=3", "ROUND(2.5,0)>=3"},
+       {"(A1,B2)", "(A1,B2)"}}};
+  for (const auto& [kstr_in, kstr_want] : karr) {
+    const auto res_enc{cppxls::formula::encode_rpn(kstr_in)};
+    if (!res_enc) {
+      std::println("encode failed: {} ({})", kstr_in,
+                   res_enc.error().str_message);
+      return 1;
+    }
+    const auto o_dec{cppxls::formula::decode_rpn(*res_enc, 4, 4, false)};
+    if (!o_dec) {
+      std::println("decode failed: {}", kstr_in);
+      return 1;
+    }
+    if (o_dec->str_formula != kstr_want) {
+      std::println("roundtrip {}: got {}", kstr_in, o_dec->str_formula);
+      return 1;
+    }
+    const auto res_enc2{cppxls::formula::encode_rpn(o_dec->str_formula)};
+    if (!res_enc2 || *res_enc2 != *res_enc) {
+      std::println("re-encode differs: {}", kstr_in);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+auto case_formula_encode_invalid() -> int {
+  for (const std::string_view kstr_bad :
+       {"SUM(", "1+", "FOO(1)", "A1:B", "IW1", "B2:A1", "", "=", "\"abc",
+        "SUM(1,2))", "3..5", "A1 5"}) {
+    const auto res{cppxls::formula::encode_rpn(kstr_bad)};
+    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      std::println("accepted invalid: {}", kstr_bad);
+      return 1;
+    }
+  }
+  if (cppxls::formula::encode_rpn("SUM(A1:A200000)")) {
+    std::println("accepted row overflow range");
+    return 1;
+  }
+  if (!cppxls::formula::encode_rpn("IV65536")) {
+    std::println("rejected IV65536");
+    return 1;
+  }
+  const auto res_row{cppxls::formula::encode_rpn("A65537")};
+  if (res_row) {
+    std::println("accepted row overflow");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_depth_limit() -> int {
+  const auto res_deep{cppxls::formula::encode_rpn(std::string(200, '(') +
+                                                  "1" + std::string(200, ')'))};
+  if (res_deep || res_deep.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("accepted deep parens");
+    return 1;
+  }
+  const auto res_unary{cppxls::formula::encode_rpn(std::string(300, '-') + "1")};
+  if (res_unary || res_unary.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("accepted deep unary");
+    return 1;
+  }
+  const auto res_ok{cppxls::formula::encode_rpn(std::string(50, '(') + "1" +
+                                                std::string(50, ')'))};
+  if (!res_ok) {
+    std::println("rejected moderate parens: {}", res_ok.error().str_message);
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_mem_token() -> int {
+  std::vector<std::byte> vec_mem_area{std::byte{0x26}};
+  vec_mem_area.insert(vec_mem_area.end(), 6, std::byte{0});
+  vec_mem_area.insert(vec_mem_area.end(),
+                      {std::byte{0x1E}, std::byte{1}, std::byte{0},
+                       std::byte{0x1E}, std::byte{2}, std::byte{0},
+                       std::byte{0x03}});
+  const auto o_area{cppxls::formula::decode_rpn(vec_mem_area, 0, 0, false)};
+  if (!o_area || o_area->str_formula != "1+2") {
+    std::println("mem_area decode {}",
+                 o_area ? o_area->str_formula : std::string{"failed"});
+    return 1;
+  }
+  std::vector<std::byte> vec_mem_func{std::byte{0x29}};
+  vec_mem_func.insert(vec_mem_func.end(), 2, std::byte{0});
+  vec_mem_func.insert(vec_mem_func.end(),
+                      {std::byte{0x1E}, std::byte{1}, std::byte{0},
+                       std::byte{0x1E}, std::byte{2}, std::byte{0},
+                       std::byte{0x03}});
+  const auto o_func{cppxls::formula::decode_rpn(vec_mem_func, 0, 0, false)};
+  if (!o_func || o_func->str_formula != "1+2") {
+    std::println("mem_func decode {}",
+                 o_func ? o_func->str_formula : std::string{"failed"});
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_read_basic() -> int {
+  ByteBuilder rgce0;
+  rgce0.u1(0x1E).u2(1).u1(0x1E).u2(2).u1(0x1E).u2(3).u1(0x05).u1(0x03);
+  ByteBuilder rgce2;
+  rgce2.u1(0x17).u1(1).u1(0x01).u2('a').u1(0x17).u1(1).u1(0x01).u2('b')
+      .u1(0x08);
+  ByteBuilder bare;
+  bare.u2(1).u2(0).u2(0).f8(0.0).u2(0).u4(0);
+  const std::vector<std::byte> vec_stream{globals_then(join(
+      {bof_sheet(), formula_rec(0, 0, 7.0, rgce0.take()),
+       rec(0x0006, bare.take()), formula_rec(2, 0, 0.0, rgce2.take()),
+       eof_rec()}))};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res{cppxls::reader::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p0{sheet_cell(*res, 0, 0)};
+  if (p0 == nullptr || !p0->opt_formula || *p0->opt_formula != "1+2*3" ||
+      p0->fp8_value != 7.0) {
+    std::println("cell0 formula {} value {}",
+                 p0 && p0->opt_formula ? *p0->opt_formula : "?",
+                 p0 ? p0->fp8_value : -1.0);
+    return 1;
+  }
+  const cppxls::reader::Cell* p1{sheet_cell(*res, 1, 0)};
+  if (p1 == nullptr || p1->opt_formula) {
+    std::println("cell1 formula unexpected");
+    return 1;
+  }
+  const cppxls::reader::Cell* p2{sheet_cell(*res, 2, 0)};
+  if (p2 == nullptr || !p2->opt_formula ||
+      *p2->opt_formula != "\"a\"&\"b\"") {
+    std::println("cell2 formula {}",
+                 p2 && p2->opt_formula ? *p2->opt_formula : "?");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_read_shared() -> int {
+  ByteBuilder rgce_master;
+  rgce_master.u1(0x24).u2(0).u2(0xC000).u1(0x1E).u2(1).u1(0x03);
+  const std::vector<std::byte> vec_rgce_master{rgce_master.take()};
+  ByteBuilder shf;
+  shf.u2(0).u2(1).u1(0).u1(0).u1(0).u1(2).u2(
+      static_cast<std::uint16_t>(vec_rgce_master.size()));
+  std::vector<std::byte> vec_shf_body{shf.take()};
+  vec_shf_body.insert(vec_shf_body.end(), vec_rgce_master.begin(),
+                      vec_rgce_master.end());
+  ByteBuilder rgce_follower;
+  rgce_follower.u1(0x01).u2(0).u2(0);
+  const std::vector<std::byte> vec_stream{
+      globals_then(join({bof_sheet(),
+                         formula_rec(0, 0, 2.0, vec_rgce_master),
+                         rec(0x04BC, std::move(vec_shf_body)),
+                         formula_rec(1, 0, 3.0, rgce_follower.take()),
+                         eof_rec()}))};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res{cppxls::reader::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p0{sheet_cell(*res, 0, 0)};
+  const cppxls::reader::Cell* p1{sheet_cell(*res, 1, 0)};
+  if (p0 == nullptr || !p0->opt_formula || *p0->opt_formula != "A1+1") {
+    std::println("master formula {}",
+                 p0 && p0->opt_formula ? *p0->opt_formula : "?");
+    return 1;
+  }
+  if (p1 == nullptr || !p1->opt_formula || *p1->opt_formula != "A1+1") {
+    std::println("follower formula {}",
+                 p1 && p1->opt_formula ? *p1->opt_formula : "?");
+    return 1;
+  }
+  if (p1->fp8_value != 3.0) {
+    std::println("follower cached {}", p1->fp8_value);
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_shared_overwrite() -> int {
+  ByteBuilder rgce_master;
+  rgce_master.u1(0x24).u2(0).u2(0xC000).u1(0x1E).u2(1).u1(0x03);
+  const std::vector<std::byte> vec_rgce_master{rgce_master.take()};
+  ByteBuilder shf;
+  shf.u2(0).u2(1).u1(0).u1(0).u1(0).u1(2).u2(
+      static_cast<std::uint16_t>(vec_rgce_master.size()));
+  std::vector<std::byte> vec_shf_body{shf.take()};
+  vec_shf_body.insert(vec_shf_body.end(), vec_rgce_master.begin(),
+                      vec_rgce_master.end());
+  ByteBuilder rgce_follower;
+  rgce_follower.u1(0x01).u2(0).u2(0);
+  ByteBuilder rgce_real;
+  rgce_real.u1(0x1E).u2(7);
+  const std::vector<std::byte> vec_stream{
+      globals_then(join({bof_sheet(),
+                         formula_rec(0, 0, 2.0, vec_rgce_master),
+                         rec(0x04BC, std::move(vec_shf_body)),
+                         formula_rec(1, 0, 3.0, rgce_follower.take()),
+                         formula_rec(1, 0, 7.0, rgce_real.take()),
+                         eof_rec()}))};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res{cppxls::reader::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p1{sheet_cell(*res, 1, 0)};
+  if (p1 == nullptr || !p1->opt_formula || *p1->opt_formula != "7" ||
+      p1->fp8_value != 7.0) {
+    std::println("overwritten cell formula {}",
+                 p1 && p1->opt_formula ? *p1->opt_formula : std::string{"?"});
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_read_array() -> int {  ByteBuilder rgce_arr;
+  rgce_arr.u1(0x25)
+      .u2(0)
+      .u2(0)
+      .u2(0xC000)
+      .u2(0xC000 | 1)
+      .u1(0x42)
+      .u1(1)
+      .u2(4);
+  ByteBuilder arr;
+  arr.u2(0).u2(0).u1(0).u1(1).u2(0).u4(0).u2(
+      static_cast<std::uint16_t>(rgce_arr.vec.size()));
+  std::vector<std::byte> vec_arr_body{arr.take()};
+  const std::vector<std::byte> vec_rgce{rgce_arr.take()};
+  vec_arr_body.insert(vec_arr_body.end(), vec_rgce.begin(), vec_rgce.end());
+  ByteBuilder rgce_m1;
+  rgce_m1.u1(0x02).u2(0).u2(0);
+  ByteBuilder rgce_m2;
+  rgce_m2.u1(0x02).u2(0).u2(0);
+  const std::vector<std::byte> vec_stream{globals_then(join(
+      {bof_sheet(), rec(0x0221, std::move(vec_arr_body)),
+       formula_rec(0, 0, 9.0, rgce_m1.take()),
+       formula_rec(0, 1, 9.0, rgce_m2.take()), eof_rec()}))};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res{cppxls::reader::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p0{sheet_cell(*res, 0, 0)};
+  const cppxls::reader::Cell* p1{sheet_cell(*res, 0, 1)};
+  if (p0 == nullptr || !p0->opt_formula || *p0->opt_formula != "SUM(A1:B1)") {
+    std::println("array master {}",
+                 p0 && p0->opt_formula ? *p0->opt_formula : "?");
+    return 1;
+  }
+  if (p1 == nullptr || !p1->opt_formula || *p1->opt_formula != "SUM(A1:B1)") {
+    std::println("array member {}",
+                 p1 && p1->opt_formula ? *p1->opt_formula : "?");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_write_read() -> int {
+  cppxls::writer::WriteWorkbook wb;
+  cppxls::writer::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_cells = {
+      cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 0, .fp8_value = 1.0},
+      cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 1, .fp8_value = 2.0},
+      cppxls::writer::WriteCell{.u2_row = 1, .u2_col = 0,
+                                .opt_formula = std::string{"=SUM(A1:B1)"},
+                                .fp8_value = 3.0},
+      cppxls::writer::WriteCell{
+          .u2_row = 1, .u2_col = 1,
+          .opt_formula = std::string{"IF(A1>B1,\"big\",\"small\")&\"-ok\""},
+          .fp8_value = 0.0},
+      cppxls::writer::WriteCell{
+          .u2_row = 2, .u2_col = 0,
+          .opt_formula = std::string{"A1*2+ROUND(B1,0)"},
+          .fp8_value = 4.0},
+  };
+  wb.vec_sheets = {std::move(sheet)};
+  const std::vector<std::byte> vec_file{write_ok(wb)};
+  const auto res_fast{cppxls::writer::write_workbook_bytes(
+      wb, cppxls::writer::SaveMode::eFastWrite)};
+  if (!res_fast || *res_fast != vec_file) {
+    std::println("fast mode formula bytes differ");
+    return 1;
+  }
+  const cppxls::reader::Workbook wb2{open_wb(vec_file)};
+  auto res{cppxls::reader::parse_worksheet(wb2, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const std::array<std::pair<std::pair<std::uint16_t, std::uint16_t>,
+                             std::pair<std::string, double>>, 3>
+      karr{{{{1, 0}, {"SUM(A1:B1)", 3.0}},
+            {{1, 1}, {"IF(A1>B1,\"big\",\"small\")&\"-ok\"", 0.0}},
+            {{2, 0}, {"A1*2+ROUND(B1,0)", 4.0}}}};
+  for (const auto& [kcoords, kwant] : karr) {
+    const cppxls::reader::Cell* p{sheet_cell(*res, kcoords.first,
+                                             kcoords.second)};
+    if (p == nullptr || !p->opt_formula || *p->opt_formula != kwant.first ||
+        p->fp8_value != kwant.second || p->e_id != cppxls::reader::Record::kFormula) {
+      std::println("cell ({},{}) formula {} value {}",
+                   kcoords.first, kcoords.second,
+                   p && p->opt_formula ? *p->opt_formula : "?",
+                   p ? p->fp8_value : -1.0);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+auto case_formula_write_invalid() -> int {
+  cppxls::writer::WriteWorkbook wb;
+  cppxls::writer::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_cells = {
+      cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 0,
+                                .opt_str = std::string{"x"},
+                                .opt_formula = std::string{"1+1"}},
+      cppxls::writer::WriteCell{.u2_row = 1, .u2_col = 0,
+                                .opt_formula = std::string{"FOO(1)"}},
+  };
+  wb.vec_sheets = {std::move(sheet)};
+  const auto res_both{cppxls::writer::write_workbook_bytes(wb)};
+  if (res_both ||
+      res_both.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("accepted string+formula cell");
+    return 1;
+  }
+  wb.vec_sheets[0].vec_cells[0].opt_str.reset();
+  const auto res_fn{cppxls::writer::write_workbook_bytes(wb)};
+  if (res_fn || res_fn.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("accepted unknown function");
+    return 1;
+  }
+  wb.vec_sheets[0].vec_cells[1].opt_formula = std::string{"=SUM(A1:A1)"};
+  const auto res_ok{cppxls::writer::write_workbook_bytes(wb)};
+  if (!res_ok) {
+    std::println("valid formula rejected: {}", res_ok.error().str_message);
+    return 1;
+  }
+  return 0;
+}
+
+constexpr std::array<std::string_view, 80> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -2041,7 +2717,14 @@ constexpr std::array<std::string_view, 64> karr_cases{
     "write_window_records",
     "cfb_name_validation", "cell_descending_row",
     "cell_deferred_semantics", "deferred_string_wins",
-    "write_fast_parity", "write_fast_unsorted", "write_fast_no_validate"};
+    "write_fast_parity", "write_fast_unsorted", "write_fast_no_validate",
+    "font_attrs", "write_font_roundtrip", "write_font_default",
+    "write_font_validation", "write_font_fast_clamp", "write_font_many",
+    "formula_rpn_roundtrip", "formula_encode_invalid", "formula_read_basic",
+    "formula_read_shared", "formula_read_array", "formula_write_read",
+    "formula_write_invalid",
+    "formula_depth_limit", "formula_mem_token",
+    "formula_shared_overwrite"};
 
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "label_oob") {    return case_label_oob();
@@ -2234,6 +2917,54 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "write_fast_no_validate") {
     return case_write_fast_no_validate();
+  }
+  if (str_case == "font_attrs") {
+    return case_font_attrs();
+  }
+  if (str_case == "write_font_roundtrip") {
+    return case_write_font_roundtrip();
+  }
+  if (str_case == "write_font_default") {
+    return case_write_font_default();
+  }
+  if (str_case == "write_font_validation") {
+    return case_write_font_validation();
+  }
+  if (str_case == "write_font_fast_clamp") {
+    return case_write_font_fast_clamp();
+  }
+  if (str_case == "write_font_many") {
+    return case_write_font_many();
+  }
+  if (str_case == "formula_rpn_roundtrip") {
+    return case_formula_rpn_roundtrip();
+  }
+  if (str_case == "formula_encode_invalid") {
+    return case_formula_encode_invalid();
+  }
+  if (str_case == "formula_read_basic") {
+    return case_formula_read_basic();
+  }
+  if (str_case == "formula_read_shared") {
+    return case_formula_read_shared();
+  }
+  if (str_case == "formula_shared_overwrite") {
+    return case_formula_shared_overwrite();
+  }
+  if (str_case == "formula_read_array") {
+    return case_formula_read_array();
+  }
+  if (str_case == "formula_write_read") {
+    return case_formula_write_read();
+  }
+  if (str_case == "formula_write_invalid") {
+    return case_formula_write_invalid();
+  }
+  if (str_case == "formula_depth_limit") {
+    return case_formula_depth_limit();
+  }
+  if (str_case == "formula_mem_token") {
+    return case_formula_mem_token();
   }
   std::println("unknown case: {}", str_case);
   return 2;

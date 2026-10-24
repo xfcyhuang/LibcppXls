@@ -58,8 +58,46 @@ def main() -> int:
         problems.append(f"r1c0 {sh.cell_value(1, 0)!r}")
     if sh.cell_value(1, 2) != -2.25:
         problems.append(f"r1c2 {sh.cell_value(1, 2)!r}")
+    if sh.cell_value(2, 1) != 3.0:
+        problems.append(f"r2c1 formula {sh.cell_value(2, 1)!r}")
+    if sh.cell_value(2, 2) != -2.3:
+        problems.append(f"r2c2 formula {sh.cell_value(2, 2)!r}")
+    if sh.cell_value(3, 0) != 6.5625:
+        problems.append(f"r3c0 formula {sh.cell_value(3, 0)!r}")
     if sorted(sh.merged_cells) != DATA_MERGES:
         problems.append(f"Data merges {sh.merged_cells}")
+
+    if len(book.font_list) != 3:
+        problems.append(f"font count {len(book.font_list)}")
+    else:
+        fonts = book.font_list
+        if fonts[0].name != "Arial" or fonts[0].height != 220:
+            problems.append(f"font0 {fonts[0].name} {fonts[0].height}")
+        if fonts[1].name != "宋体" or fonts[1].height != 280:
+            problems.append(f"font1 {fonts[1].name} {fonts[1].height}")
+        if not fonts[1].italic or fonts[1].weight != 700:
+            problems.append(
+                f"font1 italic {fonts[1].italic} weight {fonts[1].weight}")
+        if fonts[1].family != 3 or fonts[1].character_set != 134:
+            problems.append(
+                f"font1 family {fonts[1].family}"
+                f" charset {fonts[1].character_set}")
+        if fonts[2].name != "Calibri" or not fonts[2].struck_out:
+            problems.append(
+                f"font2 {fonts[2].name} struck {fonts[2].struck_out}")
+        if fonts[2].underline_type != 1:
+            problems.append(f"font2 underline {fonts[2].underline_type}")
+
+    def cell_font(r, c):
+        xfi = sh.cell_xf_index(r, c)
+        return book.font_list[book.xf_list[xfi].font_index]
+
+    if cell_font(0, 0).name != "宋体":
+        problems.append(f"r0c0 font {cell_font(0, 0).name!r}")
+    if cell_font(0, 1).name != "Arial":
+        problems.append(f"r0c1 font {cell_font(0, 1).name!r}")
+    if cell_font(1, 0).name != "Calibri":
+        problems.append(f"r1c0 font {cell_font(1, 0).name!r}")
 
     sh = book.sheet_by_name("Merges")
     if sorted(sh.merged_cells) != MERGES_SHEET:
@@ -78,6 +116,8 @@ def main() -> int:
     if mini_book.sheet_by_index(0).cell_value(0, 0) != 9.0:
         problems.append(
             f"mini value {mini_book.sheet_by_index(0).cell_value(0, 0)!r}")
+    if mini_book.font_list[0].name != "Arial":
+        problems.append(f"mini font {mini_book.font_list[0].name!r}")
     problems += CROSS.cells_agree(mini)
 
     if problems:

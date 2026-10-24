@@ -33,9 +33,11 @@ enum class Record : std::uint16_t {
   kBoolErr = 0x0205,
   kString = 0x0207,
   kRow = 0x0208,
+  kArray = 0x0221,
   kFormat = 0x041E,
   kRk = 0x027E,
   kFormulaAlt = 0x0406,
+  kSharedFmla = 0x04BC,
   kBof = 0x0809,
 };
 
@@ -51,8 +53,13 @@ struct SheetInfo {
 struct FontInfo {
   std::string str_name;
   std::uint16_t u2_height{0};
-  std::uint16_t u2_bold{0};
+  std::uint16_t u2_attr{0};
   std::uint16_t u2_color{0};
+  std::uint16_t u2_bold{0};
+  std::uint16_t u2_escapement{0};
+  std::uint8_t u1_underline{0};
+  std::uint8_t u1_family{0};
+  std::uint8_t u1_charset{0};
 };
 
 struct FormatInfo {
@@ -71,6 +78,7 @@ struct Cell {
   std::uint16_t u2_col{0};
   std::uint16_t u2_xf{0};
   std::optional<std::string> opt_str;
+  std::optional<std::string> opt_formula;
   std::uint32_t u4_sst{kU4SstNone};
   double fp8_value{0.0};
   std::uint32_t u4_colspan{0};
@@ -153,5 +161,8 @@ enum class OpenMode : std::uint8_t {
 [[nodiscard]] auto worksheet_col_count(const Worksheet& ws) -> std::size_t;
 
 [[nodiscard]] auto cell_text(const Workbook& wb, const Cell& cell) -> CellText;
+
+[[nodiscard]] auto cell_font(const Workbook& wb, const Cell& cell)
+    -> const FontInfo*;
 
 }

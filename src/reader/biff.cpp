@@ -3,6 +3,7 @@ import std;
 #include "core/bytes.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "formula/rpn.hpp"
 #include "reader/biff.hpp"
 #include "reader/ole.hpp"
 
@@ -401,8 +402,15 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
         }
         FontInfo font;
         font.u2_height = u2_at(sp, 0);
+        font.u2_attr = u2_at(sp, 2);
         font.u2_color = u2_at(sp, 4);
         font.u2_bold = u2_at(sp, 6);
+        if (sp.size() >= 14) {
+          font.u2_escapement = u2_at(sp, 8);
+          font.u1_underline = u1_at(sp, 10);
+          font.u1_family = u1_at(sp, 11);
+          font.u1_charset = u1_at(sp, 12);
+        }
         if (wb.b_biff5) {
           const std::uint8_t ku1_cch{u1_at(sp, 14)};
           if (sp.size() >= 15 + std::size_t{ku1_cch}) {
@@ -651,6 +659,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
 
   const auto fn_reset{[](Cell& cell) -> void {
     cell.opt_str.reset();
+    cell.opt_formula.reset();
     cell.u4_sst = kU4SstNone;
     cell.fp8_value = 0.0;
     cell.b_bool = false;
@@ -660,6 +669,18 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
   bool b_pending_string{false};
   std::uint16_t ku2_pending_row{0};
   std::uint16_t ku2_pending_col{0};
+
+  struct SharedPend {
+    std::uint16_t u2_row{0};
+    std::uint16_t u2_col{0};
+    std::uint16_t u2_base_row{0};
+    std::uint16_t u2_base_col{0};
+  };
+  std::vector<SharedPend> vec_shared_pend;
+  std::unordered_map<std::uint32_t, std::string> map_shared;
+  const auto fn_shared_key{[](std::uint16_t u2_row, std::uint16_t u2_col) {
+    return (static_cast<std::uint32_t>(u2_row) << 16) | u2_col;
+  }};
 
   while (true) {
     const auto o_rec{rec_next(cur)};
@@ -837,8 +858,17 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         if (sp.size() < 16) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
+        const std::uint16_t ku2_row{u2_at(sp, 0)};
+        const std::uint16_t ku2_col{u2_at(sp, 2)};
+        if (Cell* p{fn_store(ku2_row, ku2_col, false)}) {
           fn_reset(*p);
+          if (!vec_shared_pend.empty()) {
+            std::erase_if(vec_shared_pend,
+                          [&](const SharedPend& pend) {
+                            return pend.u2_row == ku2_row &&
+                                   pend.u2_col == ku2_col;
+                          });
+          }
           p->e_id = Record::kFormula;
           p->u2_xf = u2_at(sp, 4);
           if (u2_at(sp, 12) == 0xFFFF) {
@@ -846,8 +876,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
             if (ku1_kind == 0) {
               p->opt_str = std::string{};
               b_pending_string = true;
-              ku2_pending_row = u2_at(sp, 0);
-              ku2_pending_col = u2_at(sp, 2);
+              ku2_pending_row = ku2_row;
+              ku2_pending_col = ku2_col;
             } else if (ku1_kind == 1) {
               p->b_bool = true;
               p->fp8_value = (u1_at(sp, 7) & 0x01) != 0 ? 1.0 : 0.0;
@@ -857,6 +887,55 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
             }
           } else {
             p->fp8_value = f8_at(sp, 6);
+          }
+          const std::uint32_t ku4_cce{
+              sp.size() >= 22 ? static_cast<std::uint32_t>(u2_at(sp, 20))
+                              : 0U};
+          if (ku4_cce > 0 && sp.size() >= 22 &&
+              sp.size() - 22 >= ku4_cce) {
+            const auto o_dec{formula::decode_rpn(
+                sp.subspan(22, ku4_cce), ku2_row, ku2_col, wb.b_biff5)};
+            if (o_dec) {
+              if (o_dec->b_shared) {
+                vec_shared_pend.push_back(SharedPend{
+                    ku2_row, ku2_col, o_dec->u2_base_row,
+                    o_dec->u2_base_col});
+              } else {
+                p->opt_formula = std::move(o_dec->str_formula);
+              }
+            }
+          }
+        }
+        break;
+      }
+      case Record::kSharedFmla: {
+        if (sp.size() >= 10) {
+          const std::uint16_t ku2_r1{u2_at(sp, 0)};
+          const std::uint16_t ku2_c1{u1_at(sp, 4)};
+          const std::uint32_t ku4_cce{u2_at(sp, 8)};
+          if (ku4_cce > 0 && 10 + std::size_t{ku4_cce} <= sp.size()) {
+            const auto o_dec{formula::decode_rpn(
+                sp.subspan(10, ku4_cce), ku2_r1, ku2_c1, wb.b_biff5)};
+            if (o_dec && !o_dec->str_formula.empty()) {
+              map_shared[fn_shared_key(ku2_r1, ku2_c1)] =
+                  std::move(o_dec->str_formula);
+            }
+          }
+        }
+        break;
+      }
+      case Record::kArray: {
+        if (sp.size() >= 14) {
+          const std::uint16_t ku2_r1{u2_at(sp, 0)};
+          const std::uint16_t ku2_c1{u1_at(sp, 4)};
+          const std::uint32_t ku4_cce{u2_at(sp, 12)};
+          if (ku4_cce > 0 && 14 + std::size_t{ku4_cce} <= sp.size()) {
+            const auto o_dec{formula::decode_rpn(
+                sp.subspan(14, ku4_cce), ku2_r1, ku2_c1, wb.b_biff5)};
+            if (o_dec && !o_dec->str_formula.empty()) {
+              map_shared[fn_shared_key(ku2_r1, ku2_c1)] =
+                  std::move(o_dec->str_formula);
+            }
           }
         }
         break;
@@ -1003,6 +1082,27 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     vec_main = std::move(vec_out);
   }
 
+  for (const SharedPend& pend : vec_shared_pend) {
+    const auto it_find{map_shared.find(fn_shared_key(pend.u2_base_row,
+                                                     pend.u2_base_col))};
+    if (it_find == map_shared.end()) {
+      continue;
+    }
+    if (pend.u2_row >= ws.vec_rows.size()) {
+      continue;
+    }
+    std::vector<Cell>& vec_cells{ws.vec_rows[pend.u2_row].vec_cells};
+    const auto it_cell{std::lower_bound(
+        vec_cells.begin(), vec_cells.end(), pend.u2_col,
+        [](const Cell& cell, std::uint16_t ku2_key) {
+          return cell.u2_col < ku2_key;
+        })};
+    if (it_cell != vec_cells.end() && it_cell->u2_col == pend.u2_col &&
+        it_cell->e_id == Record::kFormula) {
+      it_cell->opt_formula = it_find->second;
+    }
+  }
+
   ws.u2_maxcol = ku2_maxcol;
   if (!ws.b_empty && ws.vec_rows.size() <= ku2_maxrow) {
     ws.vec_rows.resize(static_cast<std::size_t>(ku2_maxrow) + 1);
@@ -1054,6 +1154,17 @@ auto cell_text(const Workbook& wb, const Cell& cell) -> CellText {
                               static_cast<std::size_t>(res_fmt.ptr
                                                        - arr_buf.data())},
                   false};
+}
+
+auto cell_font(const Workbook& wb, const Cell& cell) -> const FontInfo* {
+  if (cell.u2_xf >= wb.vec_xfs.size()) {
+    return nullptr;
+  }
+  const std::uint16_t ku2_font{wb.vec_xfs[cell.u2_xf].u2_font};
+  if (ku2_font >= wb.vec_fonts.size()) {
+    return nullptr;
+  }
+  return &wb.vec_fonts[ku2_font];
 }
 
 }

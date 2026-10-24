@@ -120,3 +120,78 @@
 - **#17 [MINOR] WINDOW1/WINDOW2 布局**：以 6 个真实 Excel 产物（`Test/files/*.xls`）逐字节取证——WINDOW1 恒 18 字节（grbit=0x0038、itabCur∈{0,1}、itabFirst=0、**ctab=1**、wWindowRatio=0x01F4/0x0258）；WINDOW2（BIFF8）恒 18 字节（grbit、rwTop=0、colLeft=0、第 4 字段 **0x0040**、其余 0）。修复：`writer/biff.cpp` serialize_globals WINDOW1 收尾改 `.u2(0).u2(0).u2(1).u2(0x0258)`（18 字节，ctab=1、ratio=600；顺带消灭 `vec_names.size()-1` 截断面，itabCur=0 与 reader offset 10 语义不变）；serialize_sheet WINDOW2 改 9×u2=18 字节且第 4 字段 0x0040（原 u4(0x38) 字段值与长度均错）。新增回归用例 `write_window_records`（CFB 产物内定位 `3D 00 12 00`/`3E 02 12 00` 记录头，断言 WINDOW1 itabCur=0/ctab=1/ratio=0x0258、WINDOW2 体 18 字节含 0x0040；单表 workbook 内容受控无模式碰撞）。CMake 测试表同步补注册。
 
 验证：三编排（基线 build 新配置 / ASan+UBSan build-asan / 硬化 build-hard）ctest 65/65 全绿（61 单测含新增 + unit_all + xlrd/synth/write 三对拍），重编译零 warning。上轮新增 1 MINOR 已修复。审查已收敛，可结束。
+
+## 第九轮（2026-10-24）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（17 文件，2847 行），对照 `../cpp26.md` 规范，重点为 b4a2089 快速保存增量（`writer/biff.cpp` 单缓冲直写与尺寸预算、`writer/cfb.cpp` 流所有权接管与总扇区预算、`core/text.cpp` `encode_utf16_to` 复用编码）。契约推断 + 14 维度扫描 + 边界穷举产出 **0 新增问题**。
+
+关键核验点：
+
+- **单缓冲回填正确性**（`write_workbook_bytes`）：`vec_positions` 先记值后追加（值拷贝非引用，中途 vector 扩容无悬垂）；`serialize_sheet` 任意校验失败（倒挂合并/列越界/内联串超长）整缓冲丢弃，无半成品逃逸；globals 定长公式 448 + Σ(12+2·码元) 与 `serialize_globals` 逐项算术核验一致（BOF 8 + WINDOW1 22 + FONT 30 + XF 16×24=384 + EOF 4 = 448），运行时不变量守卫兜底。
+- **`eFastWrite` 契约**：跳过逐项校验、乱序报 `kInvalid`、已序去重末胜与 `eFull` 字节一致——均为 ADR-040 既定设计并由 `write_fast_parity`/`write_fast_unsorted`/`write_fast_no_validate` 用例锁定，按基线规则不再报；fast 模式下 col>255、串超 4107 等非法输入落盘属「调用方保证」契约面。
+- **尺寸预算**：`st_est` 不含 ROW 记录（每行 20 字节），最多低估 20×行数触发一次倍增扩容，正确性无影响、性能不显著，不报；merge 记录开销 6/条与 8/区间精确；label 实际 13+2n ≤ 预算 20+2×UTF-8 字节数。
+- **`build_cfb`**：`kst_total` 预算逐项精确（头 512 + dir + miniFAT + store + DIFAT + FAT）；扇区不动点循环单调有界必收敛；mini 路径 root start/size、mini 单元链 0→…→END 覆盖全部 store×8 单元、0 字节流（kst_mini_units=1）自洽；`dir_entry` 名区 (n+1)×2 ≤ 64 由入口 1–31 单元校验保证（#14 修复态）；头偏移 60/64（#8 修复态）复核。
+- **reader/core 复核**：`u*_at` 全调用点边界、MULRK/MULBLANK `kst_off+6 > sp.size()-2` 上界式恒真核验、延迟行归并与 `fn_find` 语义（#15/#16/#16 修复态）不变、SST CONTINUE 链推进、`fat_chain` 环路上限、`sector_span` u64 偏移无溢出、`cell_text` 48 字节 to_chars 缓冲充足。
+- **边界穷举**：空表/单格/同坐标重复（末胜）/乱序（full 回落 stable_sort）/col=255 与 65535/0-4095-4096 CFB 阈值/1027 拆分边界/4107 串上限（体 8223 < 8228）/31 单元名/255 表/DIFAT 不动点（109+127 布局）/first>last MULRK 零迭代——除上述两项不报项外全部通过。
+- **规范符合性**：`import std;`、代码文件无注释、无 try/catch、命名转换、`[[nodiscard]]` 全覆盖、`to_chars` 选型、无函数指针、无裸 new/delete 均合规；既有基线立场（`OutBytes` 成员函数、`eFull/eFastWrite` 枚举值、局部变量前缀）维持不阻塞。
+
+验证：基线编排重建 ctest 68/68 全绿（本机复跑）。上轮（第八轮修复后）新增 0，本轮新增 0 BLOCKER / 0 CRITICAL / 0 MAJOR / 0 MINOR。**审查已收敛，可结束。**
+
+## 第十轮（2026-10-25）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（17 文件，2835 行），对照 `../cpp26.md` 规范，重点为未提交的字体读写增量（ADR-041：`WriteFont`/`WriteCell::u2_font`、`FontInfo` 扩字段、`cell_font`、FONT 全字段序列化、XF `max(16,N)`/`ifnt=min(i,N-1)`、globals 尺寸公式改式）。契约推断 + 14 维度扫描 + 边界穷举产出 **1 MINOR**。
+
+18. **[MINOR] 字体表无数量上限，XF ifnt u16 回绕（`writer/biff.cpp` serialize_globals）**：`vec_fonts.size()` 无上限校验（表数有 255 上限、表名有 31 单元上限，字体仅校验名字 ≤255 单元与格索引越界）。`xf.u2(static_cast<u16>(std::min(st_x, kst_fonts - 1)))` 在 N > 65536 时 ifnt 回绕。探针实证：70000 字体经 `write_workbook_bytes`（eFull）成功写出 3930112 字节文件（无任何报错），读回 `vec_xfs.size()=70000`，`xf[65536].u2_font=0`（应 65536）、`xf[69999].u2_font=4463`——自产文件 XF 表映射错误字体，自读自洽掩盖（同 #8 csectMiniFat 掩理），xlrd 同样读回绕值。触发：`wb.vec_fonts` 含 >65536 条（程序化构造，真实 Excel 远低于此——BIFF XF 实际上限 4096 量级，字体上限更低）。依据：维度 G 窄化回绕 + 契约（写出文件应自洽，`ifnt` 字段语义为字体索引）。最小修复（对齐 `kst_sheet_count_max` 先例）：
+
+   ```cpp
+   constexpr std::size_t kst_font_count_max = 4096;
+   if (wb.vec_fonts.size() > kst_font_count_max) {
+     return core::fail(core::ErrorCode::kInvalid, "too many fonts");
+   }
+   ```
+
+   （入口 `write_workbook_bytes` 表数校验后；上限取 4096 或 65536 均封死回绕面，4096 顺带对齐 BIFF XF 实际容量。）
+
+其余维度结论：生命周期/悬垂（`cell_font` 返回非拥有指针、生存期随 `wb`；`vec_final` 指针不跨 `vec_cells` 变更）、UB（ASan+UBSan 编排 74/74 含 70000 字体探针路径无异常；`u*_at` 全调用点边界）、所有权（无裸 new/delete）、容器失效（序列化期间 `ws.vec_cells`/`wb.vec_fonts` 只读）、并发（单线程）、异常安全（无 try/catch，bad_alloc 直传符合项目策略）、整数（`24*xf_count` 溢出需 2^59 字体不可达；字体名 cch u1 截断仅 `eFastWrite`，ADR-041 既定契约不报）、移动（`std::move(*res_font)` 检查后移动，正确）、浮点（无新路径）、字符串编码（宋体/charset 134 往返经 xlrd `font_list` 对拍；`encode_utf16` 代理对路径既有）、错误处理（`serialize_globals` 失败链完整传播、`[[nodiscard]]` 全覆盖）、模板/编译期、C++26 专项（无 execution/contracts/simd 使用）、性能（`font_rec_size` 与 `globals_size` 双调各重编码一次字体名，每次保存 O(名字节总数)×3，255 表量级可忽略，不报）均未发现问题。
+
+增量逐项核验：空字体表默认路径与 ADR-038 字节一致（`default_font` 逐字段比对旧硬编码：200/0/0/0x0190/0/0/0/1/0/5/0x01/Arial，全部 70 既有用例回归兜底）；globals 公式 `34+24·max(16,N)+Σ(20+2·码元)+Σ(12+2·码元)` 与 `serialize_globals` 逐记录算术核验一致（BOF 8 + WINDOW1 22 + EOF 4 = 34，XF 体 20 + 头 4 = 24，FONT 体 16+2n + 头 4 = 20+2n，BOUNDSHEET 12+2n），运行时不变量守卫兜底；XF↔字体映射（N≤16 时 ifnt=min(i,N-1) 收敛末位、N>16 时一一对应）与单元格 ixfe=字体索引（`u2_font < N` 校验门控）经 `write_font_roundtrip`（N=3）/`write_font_many`（N=20）往返断言；`eFastWrite` 越界索引收敛末位（`write_font_fast_clamp`：u2_font=5/N=3 落 Calibri）属 ADR-041 契约；读侧 `FontInfo` 扩字段（`font_attrs` 用例：attr 0x003A/escapement 1/underline 2/family 3/charset 134）、`cell_font` 越级 nullptr、`eFastRead` 恒 nullptr 均有用例锁定；`sp.size() >= 14` 内层门在 `< 15` 外层门后恒真（死条件，零行为影响，纯风格不报）。
+
+规范符合性复核（风格项，不入缺陷表）：维持既有基线立场（`OutBytes` 成员函数、`eFull/eFastWrite` 枚举值、局部变量前缀）；`import std;`、代码文件无注释、无 try/catch、命名转换、无函数指针、无裸 new/delete 均合规。
+
+验证：三编排（基线 build / ASan+UBSan build-asan / 硬化 build-hard）ctest 74/74 全绿（70 单测 + unit_all + xlrd/synth/write 三对拍，含 `font_attrs`/`write_font_*` 六新用例），重编译零 warning；#18 以独立探针程序实证（修复应使 70000 字体报 `kInvalid`）。上轮（第九轮）新增 0，本轮新增 0 BLOCKER / 0 CRITICAL / 0 MAJOR / 1 MINOR。**审查已收敛，可结束。**
+
+### 第十轮修复（同日）
+
+18 修复：
+
+- **#18 [MINOR] 字体表无上限致 ifnt 回绕**：`writer/biff.cpp` 新增 `kst_font_count_max = 4096`，`write_workbook_bytes` 在表数上限后同位校验 `wb.vec_fonts.size() > kst_font_count_max` 报 `kInvalid`（"too many fonts"，两模式同生效——回绕面与模式无关，故不落 `eFastWrite` 跳过域）；上限 4096 同时对齐 BIFF XF 实际容量（单元格 `u2_font` ≤ 4095 → ixfe ≤ 4095）。用例并入 `write_font_validation`（3+4094=4097 字体拒绝）。ADR-041 校验清单同步补「字体数 >4096」。
+
+验证：三编排（基线 build / ASan+UBSan build-asan / 硬化 build-hard）ctest 74/74 全绿，重编译零 warning；探针复验修复前触发输入——70000 字体 `eFull`/`eFastWrite` 均报 "too many fonts"，恰 4096 字体正常写出 222208 字节（ifnt 峰值 4095 无回绕）。审查已收敛，可结束。
+
+## 第十一轮（2026-10-25）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（20 文件，4681 行），对照 `../cpp26.md` 规范，重点为未提交的公式模块增量（新增 `src/formula/rpn.cpp` 1691 行 + rpn.hpp；`reader/biff.cpp` FORMULA/SHRFMLA(0x04BC)/ARRAY(0x0221) 解码集成与 `cell_font`；`writer/biff.cpp` FORMULA 记录序列化与字体/XF 扩展）。契约推断 + 14 维度扫描 + 边界穷举产出 **1 CRITICAL + 1 MAJOR + 1 MINOR**。
+
+关键核验点（第三方源码取证）：FORMULA 记录 chn 4 字节 BIFF5-8 通用（POI `FormulaRecord`、oo 文档表），reader `cce@20/rgce@22` 无版本分叉正确；SHRFMLA col 1 字节（POI `CellRangeAddress8Bit` + `SharedFormulaRecord` field_2_reserved）、cce@8/rgce@10 正确；ARRAY col 1 字节、`_options(2)+notUsed(4)`（POI `ArrayRecord`）、cce@12/rgce@14 正确；共享/数组公式三路径（master 直填 + SHRFMLA map_shared + ptgExp/ptgTbl 延迟回填）语义正确；decode 侧无递归、全部 `need` 预检无越界；encode 侧递归下降/词法/优先级（`-2^2`=4、`2^3^4` 右结合、括号重建）与 Excel 一致；writer FORMULA 记录头 22 字节（grbit 0x0003 + chn 4 + cce）正确；globals 尺寸公式与 `serialize_globals` 算术一致（第十轮核验式不变量守卫仍生效）；ptgExp colFirst 键匹配经 LibreOffice `ReadSharedFormulaPosition` 无掩码读佐证与真实文件一致。
+
+19. **[CRITICAL] 递归下降解析无深度上限，栈溢出崩溃（`formula/rpn.cpp` parse_cmp/parse_unary）**：`parse_cmp→concat→add→term→pow→unary→postfix→primary→(→parse_cmp` 每层括号 7 帧递归，无任何深度上限；rgce 长度检查在解析完成后（8204 上限）拦不住深嵌套短公式。触发：`encode_rpn` 收 `((((…1…))))` 约 300 层（约 600 字符合法形式文本，远小于 Excel 8192 字符公式上限）； unary 链 `----…1` 同理（每层 1 帧，约万级触发）。探针实证（修复前）：depth=250 正常返回，depth=300 进程崩溃（无输出）。修复：`Parser` 增 `st_depth` + RAII `DepthScope`（构造 ++/析构 --），`parse_cmp` 与 `parse_unary` 入口置守卫，超 `kst_depth_max = 128` 报 `kInvalid`（"formula nesting too deep"）；emit() 递归深度随之有界（AST 深度 ≤ 解析深度）。新用例 `formula_depth_limit`（200 层括号拒、300 连 ` -` 拒、50 层括号收）。
+20. **[MAJOR] tMemArea/tMemNoMem/tMemErr 载荷跳 3 字节，实际 6 字节（`formula/rpn.cpp` mem token 分支）**：三 token（0x26/0x27/0x28 族）载荷为 6 字节（POI `MemAreaPtg` SIZE=7 = readInt(4)+readShort(2)，无内联 rgce；LibreOffice `ExcelToSc::Convert` 对该组 `Ignore(6)`，BIFF2 为 4），代码 `need(3); st_pos += 3;` 少跳 3 字节致流错位 → `b_ok=false` → 含此类 token（常量引用子表达式，INDEX/CHOOSE 范围表等）的合法公式整条文本丢失。附带问题：原实现压入空 `Node` 额外占一操作数，使紧跟的子表达式栈深多 1，末态 `vec_stack.size() != 1` 同样失败（LibreOffice 对 mem 族不压栈）。探针实证（修复前）：rgce=`[0x26 + 6×0 + ptgInt1 + ptgInt2 + ptgAdd]` 输出 `decode FAILED`（应得 `1+2`）。修复：跳 6 且不压栈（tMemFunc 0x29 跳 2 不压栈同步对齐）。新用例 `formula_mem_token`（mem_area/mem_func 两探针均断言 `1+2`）。
+21. **[MINOR] 同坐标公式覆写后 SharedPend 残留回填（`reader/biff.cpp` FORMULA 分支）**：畸形文件同 (row,col) 两条 FORMULA——第 1 条 ptgExp 入 `vec_shared_pend`，第 2 条真公式直填 `opt_formula`——末尾回填只查 `e_id == kFormula` 不查覆写，map_shared 文本覆盖第 2 条真公式文本（与 #4/#7 同类覆写残留；被 NUMBER/LABEL 覆写的场景已被 e_id 检查拦截，仅 FORMULA-覆写-FORMULA 洞开）。修复：FORMULA 分支 `fn_reset` 后以 `std::erase_if` 清同坐标旧 pend，再按本条解码结果（shared 追加/非 shared 直填）重建。新用例 `formula_shared_overwrite`（slave ptgExp 后跟同坐标真公式 ptgInt7，断言文本 `7` 与缓存 7.0）。
+
+其余维度结论：生命周期/悬垂（`peek()` 返回静态 `kTok_end`、span 不逃逸）、UB（`u*_next` 全 `need` 预检；崩溃面即 #19）、所有权、容器失效、并发（单线程）、异常安全（无 try/catch，bad_alloc 直传符合项目策略）、整数（cce≤65535、`10+cce`/`22+cce` 无溢出、行/列合成 int64 越界检查、ptgInt 0..65535）、移动、浮点（from_chars 溢出报错、NaN 仅产 "nan" 文本）、字符串编码（BIFF5 8-bit Latin-1、UTF-16 代理对/悬空半对/0xFFFF 函数名路径）、模板/编译期、C++26 专项（未用 execution/contracts/simd/占位符）、性能（`fn_def` 二分（函数表有序已核验）、`fn_def_name` 线性扫描仅解析期、预算低估仅 realloc）均未发现问题。边界穷举（空公式/单 token/截断 token/cch 0 与 255/区间倒序/`IV65536` 收/`IW1`/`A65537` 拒/七种错误字面量往返/双引号转义/深嵌套（#19））除上表外全部通过。
+
+功能覆盖声明（非缺陷）：decode 对 ptgName/tRef3D/tArea3D/tNameX 返回 nullopt（`opt_formula` 留空，不误报）；encode 不支持 sheet 限定符、整列 `A:A`、空参数——失败/缺失对调用方可见。
+
+规范符合性复核（风格项，不入缺陷表）：`RpnReader`/`Parser`/`OutBytes` 成员函数结构体、`kArr_funcs`/`e_kind` 等命名维持第三至十轮既有基线立场不阻塞；`import std;`、代码文件无注释、无 try/catch、无 C 风格转换、无函数指针、无裸 new/delete、`[[nodiscard]]`、to_chars/from_chars 选型均合规。
+
+验证：三编排（基线 build / ASan+UBSan build-asan / 硬化 build-hard）ctest **84/84 全绿**（80 单测 + unit_all + xlrd/synth/write 三对拍，含 `formula_depth_limit`/`formula_mem_token`/`formula_shared_overwrite` 三新用例），重编译零 warning；#19 修复后探针复验 5000 层括号与 50000 连 `-` 均正常报 "formula nesting too deep"（修复前 depth=300 即崩溃）。上轮（第十轮修复后）新增 0，本轮新增 1 CRITICAL + 1 MAJOR + 1 MINOR，未收敛。
+
+### 第十一轮修复（同日）
+
+19–21 全部修复（见上）：
+
+- **#19 [CRITICAL] 解析深度无上限**：`formula/rpn.cpp` 新增 `kst_depth_max = 128` 与 `DepthScope`（RAII 增减），`parse_cmp`/`parse_unary` 入口检查，超限报 `kInvalid`（"formula nesting too deep"）。新用例 `formula_depth_limit`。
+- **#20 [MAJOR] mem 族 token 载荷错位**：`formula/rpn.cpp` mem_area/mem_nomem/mem_err 分支改 `need(6); st_pos += 6;` 且移除空 `Node` 压栈；mem_func 维持跳 2、同步移除压栈（对齐 LibreOffice 无栈效语义）。新用例 `formula_mem_token`。
+- **#21 [MINOR] SharedPend 覆写残留**：`reader/biff.cpp` FORMULA 分支 `fn_reset` 后 `std::erase_if` 清同坐标旧 pend。新用例 `formula_shared_overwrite`。
+
+验证：三编排 ctest 84/84 全绿，重编译零 warning。上轮新增 1 CRITICAL + 1 MAJOR + 1 MINOR 已全部修复。**审查已收敛，可结束。**

@@ -68,6 +68,7 @@ add_library(cppxls STATIC
   src/core/error.cpp
   src/core/fs.cpp
   src/core/text.cpp
+  src/formula/rpn.cpp
   src/reader/ole.cpp
   src/reader/biff.cpp
   src/writer/cfb.cpp
@@ -127,7 +128,13 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     write_window_records
     cfb_name_validation cell_descending_row cell_deferred_semantics
     deferred_string_wins
-    write_fast_parity write_fast_unsorted write_fast_no_validate)
+    write_fast_parity write_fast_unsorted write_fast_no_validate
+    font_attrs write_font_roundtrip write_font_default
+    write_font_validation write_font_fast_clamp write_font_many
+    formula_rpn_roundtrip formula_encode_invalid formula_read_basic
+    formula_read_shared formula_read_array formula_write_read
+    formula_write_invalid formula_depth_limit formula_mem_token
+    formula_shared_overwrite)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 
