@@ -13,6 +13,8 @@ enum class ErrorCode : std::uint8_t {
   kUnsupportedEncryption,
   kNullArgument,
   kStreamNotFound,
+  kInvalid,
+  kWrite,
 };
 
 struct Error {

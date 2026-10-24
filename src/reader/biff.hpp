@@ -2,6 +2,7 @@
 
 import std;
 
+#include "core/cell.hpp"
 #include "core/error.hpp"
 
 namespace cppxls::reader {
@@ -92,12 +93,7 @@ struct ColInfoRec {
   std::uint16_t u2_flags{0};
 };
 
-struct MergeRange {
-  std::uint16_t u2_r1{0};
-  std::uint16_t u2_r2{0};
-  std::uint16_t u2_c1{0};
-  std::uint16_t u2_c2{0};
-};
+using core::MergeRange;
 
 struct Worksheet {
   std::vector<RowData> vec_rows;
@@ -105,6 +101,7 @@ struct Worksheet {
   std::vector<MergeRange> vec_merges;
   std::uint16_t u2_defcolwidth{0};
   std::uint16_t u2_maxcol{0};
+  bool b_empty{true};
 };
 
 struct Workbook {
@@ -115,7 +112,7 @@ struct Workbook {
   std::vector<FormatInfo> vec_formats;
   std::vector<XfInfo> vec_xfs;
   std::uint16_t u2_active_sheet{0};
-  std::uint16_t u2_codepage{1252};
+  std::uint16_t u2_codepage{0};
   bool b_1904{false};
   bool b_biff5{false};
 };

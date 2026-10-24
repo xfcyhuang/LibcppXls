@@ -15,3 +15,9 @@ BuildAsan/
 BuildHard/
 __pycache__/
 *.pyc
+
+# 小写命名构建目录与会话目录（同 Build/，不入库）
+build/
+build-asan/
+build-hard/
+.zcode/

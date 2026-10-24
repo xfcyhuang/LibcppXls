@@ -386,8 +386,7 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
             break;
           }
           src.b_unicode = (*o_flags & 0x01) != 0;
-          wb.vec_sst.push_back(
-              read_xl_string(src, ku2_cch, *o_flags));
+          wb.vec_sst.push_back(read_xl_string(src, ku2_cch, *o_flags));
         }
         if (src.b_bad) {
           return core::fail(core::ErrorCode::kParse, "sst body truncated");
@@ -576,13 +575,33 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
   std::uint16_t ku2_maxcol{0};
 
   Worksheet ws;
+  struct PendCell {
+    std::uint16_t u2_col{0};
+    bool b_span{false};
+    Cell cell_value{};
+  };
+  std::unordered_map<std::uint16_t, std::vector<PendCell>> map_pend;
+  const auto fn_pend_add{
+      [&](std::uint16_t ku2_row, std::uint16_t ku2_col,
+          bool b_span) -> Cell* {
+        PendCell& pend{map_pend[ku2_row].emplace_back()};
+        pend.u2_col = ku2_col;
+        pend.b_span = b_span;
+        pend.cell_value.u2_row = ku2_row;
+        pend.cell_value.u2_col = ku2_col;
+        return &pend.cell_value;
+      }};
   const auto fn_store{
-      [&](std::uint16_t ku2_row, std::uint16_t ku2_col) -> Cell* {
+      [&](std::uint16_t ku2_row, std::uint16_t ku2_col,
+          bool b_span) -> Cell* {
         if (ku2_row > ku2_maxrow || ku2_col > ku2_maxcol) {
           return nullptr;
         }
         if (ku2_row >= ws.vec_rows.size()) {
           ws.vec_rows.resize(ku2_row + 1);
+        }
+        if (map_pend.find(ku2_row) != map_pend.end()) {
+          return fn_pend_add(ku2_row, ku2_col, b_span);
         }
         std::vector<Cell>& vec_cells{ws.vec_rows[ku2_row].vec_cells};
         if (vec_cells.empty() || vec_cells.back().u2_col < ku2_col) {
@@ -599,13 +618,22 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         if (it_find != vec_cells.end() && it_find->u2_col == ku2_col) {
           return &*it_find;
         }
-        Cell& cell{*vec_cells.insert(it_find, Cell{})};
-        cell.u2_row = ku2_row;
-        cell.u2_col = ku2_col;
-        return &cell;
+        return fn_pend_add(ku2_row, ku2_col, b_span);
       }};
 
   const auto fn_find{[&](std::uint16_t ku2_row, std::uint16_t ku2_col) -> Cell* {
+    const auto it_pend{map_pend.find(ku2_row)};
+    if (it_pend != map_pend.end()) {
+      Cell* p_last{nullptr};
+      for (PendCell& pend : it_pend->second) {
+        if (pend.u2_col == ku2_col && !pend.b_span) {
+          p_last = &pend.cell_value;
+        }
+      }
+      if (p_last != nullptr) {
+        return p_last;
+      }
+    }
     if (ku2_row >= ws.vec_rows.size()) {
       return nullptr;
     }
@@ -643,10 +671,13 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     if (e_id == Record::kRow) {
       if (sp.size() >= 2) {
         ku2_maxrow = std::max(ku2_maxrow, u2_at(sp, 0));
+        ws.b_empty = false;
       }
       continue;
     }
     if (is_cell_record(e_id) && sp.size() >= 4) {
+      ws.b_empty = false;
+      b_pending_string = false;
       ku2_maxrow = std::max(ku2_maxrow, u2_at(sp, 0));
       if (e_id == Record::kMulRk || e_id == Record::kMulBlank) {
         if (sp.size() >= 6) {
@@ -661,7 +692,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         if (sp.size() < 14) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
           p->e_id = Record::kNumber;
           p->u2_xf = u2_at(sp, 4);
@@ -673,7 +704,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         if (sp.size() < 10) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
           p->e_id = Record::kRk;
           p->u2_xf = u2_at(sp, 4);
@@ -693,7 +724,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           if (kst_off + 6 > sp.size() - 2) {
             break;
           }
-          if (Cell* p{fn_store(ku2_row, static_cast<std::uint16_t>(u4_c))}) {
+          if (Cell* p{fn_store(ku2_row, static_cast<std::uint16_t>(u4_c), false)}) {
             fn_reset(*p);
             p->e_id = Record::kRk;
             p->u2_xf = u2_at(sp, kst_off);
@@ -714,7 +745,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           if (kst_off + 2 > sp.size() - 2) {
             break;
           }
-          if (Cell* p{fn_store(ku2_row, static_cast<std::uint16_t>(u4_c))}) {
+          if (Cell* p{fn_store(ku2_row, static_cast<std::uint16_t>(u4_c), false)}) {
             fn_reset(*p);
             p->e_id = Record::kBlank;
             p->u2_xf = u2_at(sp, kst_off);
@@ -726,7 +757,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         if (sp.size() < 6) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
           p->e_id = Record::kBlank;
           p->u2_xf = u2_at(sp, 4);
@@ -738,7 +769,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           break;
         }
         const std::uint32_t ku4_idx{u4_at(sp, 6)};
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
           p->e_id = Record::kLabelSst;
           p->u2_xf = u2_at(sp, 4);
@@ -751,7 +782,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         if (sp.size() < 8) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
           p->e_id = Record::kLabel;
           p->u2_xf = u2_at(sp, 4);
@@ -787,7 +818,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         if (sp.size() < 8) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
           p->e_id = Record::kBoolErr;
           p->u2_xf = u2_at(sp, 4);
@@ -806,13 +837,14 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         if (sp.size() < 16) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
           p->e_id = Record::kFormula;
           p->u2_xf = u2_at(sp, 4);
           if (u2_at(sp, 12) == 0xFFFF) {
             const std::uint8_t ku1_kind{u1_at(sp, 6)};
             if (ku1_kind == 0) {
+              p->opt_str = std::string{};
               b_pending_string = true;
               ku2_pending_row = u2_at(sp, 0);
               ku2_pending_col = u2_at(sp, 2);
@@ -896,8 +928,9 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           }
           ku2_maxrow = std::max(ku2_maxrow, ku2_r2);
           ku2_maxcol = std::max(ku2_maxcol, ku2_c2);
+          ws.b_empty = false;
           ws.vec_merges.push_back(MergeRange{ku2_r1, ku2_r2, ku2_c1, ku2_c2});
-          if (Cell* p{fn_store(ku2_r1, ku2_c1)}) {
+          if (Cell* p{fn_store(ku2_r1, ku2_c1, true)}) {
             p->u4_rowspan = ku2_r2 - ku2_r1 + 1;
             p->u4_colspan = ku2_c2 - ku2_c1 + 1;
           }
@@ -912,8 +945,66 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     return core::fail(core::ErrorCode::kParse, "record body truncated");
   }
 
+  for (auto& [u2_row_key, vec_pend] : map_pend) {
+    std::stable_sort(vec_pend.begin(), vec_pend.end(),
+                     [](const PendCell& p_a, const PendCell& p_b) {
+                       return p_a.u2_col < p_b.u2_col;
+                     });
+    std::vector<Cell>& vec_main{ws.vec_rows[u2_row_key].vec_cells};
+    std::vector<Cell> vec_out;
+    vec_out.reserve(vec_main.size() + vec_pend.size());
+    std::size_t st_m{0};
+    std::size_t st_p{0};
+    while (st_p < vec_pend.size()) {
+      const std::uint16_t ku2_col{vec_pend[st_p].u2_col};
+      std::size_t st_run_end{st_p};
+      while (st_run_end < vec_pend.size() &&
+             vec_pend[st_run_end].u2_col == ku2_col) {
+        ++st_run_end;
+      }
+      while (st_m < vec_main.size() && vec_main[st_m].u2_col < ku2_col) {
+        vec_out.push_back(vec_main[st_m]);
+        ++st_m;
+      }
+      const Cell* p_val{nullptr};
+      const Cell* p_span{nullptr};
+      for (std::size_t st_i{st_p}; st_i < st_run_end; ++st_i) {
+        if (vec_pend[st_i].b_span) {
+          p_span = &vec_pend[st_i].cell_value;
+        } else {
+          p_val = &vec_pend[st_i].cell_value;
+        }
+      }
+      const Cell* p_main_same{nullptr};
+      if (st_m < vec_main.size() && vec_main[st_m].u2_col == ku2_col) {
+        p_main_same = &vec_main[st_m];
+        ++st_m;
+      }
+      Cell cell_out;
+      if (p_val != nullptr) {
+        cell_out = *p_val;
+      } else if (p_main_same != nullptr) {
+        cell_out = *p_main_same;
+      }
+      if (p_span != nullptr) {
+        cell_out.u4_rowspan = p_span->u4_rowspan;
+        cell_out.u4_colspan = p_span->u4_colspan;
+      } else if (p_val != nullptr && p_main_same != nullptr) {
+        cell_out.u4_rowspan = p_main_same->u4_rowspan;
+        cell_out.u4_colspan = p_main_same->u4_colspan;
+      }
+      vec_out.push_back(std::move(cell_out));
+      st_p = st_run_end;
+    }
+    while (st_m < vec_main.size()) {
+      vec_out.push_back(vec_main[st_m]);
+      ++st_m;
+    }
+    vec_main = std::move(vec_out);
+  }
+
   ws.u2_maxcol = ku2_maxcol;
-  if (ws.vec_rows.size() <= ku2_maxrow) {
+  if (!ws.b_empty && ws.vec_rows.size() <= ku2_maxrow) {
     ws.vec_rows.resize(static_cast<std::size_t>(ku2_maxrow) + 1);
   }
   for (std::size_t st_r{0}; st_r < ws.vec_rows.size(); ++st_r) {
@@ -927,6 +1018,9 @@ auto worksheet_row_count(const Worksheet& ws) -> std::size_t {
 }
 
 auto worksheet_col_count(const Worksheet& ws) -> std::size_t {
+  if (ws.b_empty) {
+    return 0;
+  }
   return static_cast<std::size_t>(ws.u2_maxcol) + 1;
 }
 

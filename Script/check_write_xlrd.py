@@ -1,0 +1,88 @@
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+try:
+    import xlrd
+except ImportError:
+    print("SKIP: xlrd not installed")
+    raise SystemExit(77)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+SPEC = importlib.util.spec_from_file_location(
+    "cross", ROOT / "Script" / "cross_check_xlrd.py")
+CROSS = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(CROSS)
+
+DATA_MERGES = [(0, 1, 0, 2), (1, 3, 2, 4)]
+MERGES_SHEET = [(i, i + 1, 0, 2) for i in range(1100)]
+SPARSE_MERGES = [(0, 3, 0, 3)]
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        print("usage: check_write_xlrd.py <xls_write_demo.exe>"
+              " <xls_csv_dump.exe>")
+        return 2
+    demo = Path(sys.argv[1])
+    dump = Path(sys.argv[2])
+    out = demo.resolve().parent / "write_check"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "fixture.xls"
+    mini = out / "mini.xls"
+    res = subprocess.run([str(demo), str(path), str(mini)], capture_output=True,
+                         text=True, encoding="utf-8")
+    if res.returncode != 0:
+        print("FAIL demo:", res.stdout, res.stderr)
+        return 1
+
+    problems = []
+    book = xlrd.open_workbook(str(path), formatting_info=True)
+    if book.nsheets != 3:
+        problems.append(f"nsheets {book.nsheets} != 3")
+    if book.sheet_names() != ["Data", "Merges", "Sparse"]:
+        problems.append(f"names {book.sheet_names()}")
+
+    sh = book.sheet_by_name("Data")
+    if sh.cell_value(0, 0) != "标题A1":
+        problems.append(f"r0c0 {sh.cell_value(0, 0)!r}")
+    if sh.cell_value(0, 1) != 1.5:
+        problems.append(f"r0c1 {sh.cell_value(0, 1)!r}")
+    if sh.cell_value(1, 0) != "中文😀":
+        problems.append(f"r1c0 {sh.cell_value(1, 0)!r}")
+    if sh.cell_value(1, 2) != -2.25:
+        problems.append(f"r1c2 {sh.cell_value(1, 2)!r}")
+    if sorted(sh.merged_cells) != DATA_MERGES:
+        problems.append(f"Data merges {sh.merged_cells}")
+
+    sh = book.sheet_by_name("Merges")
+    if sorted(sh.merged_cells) != MERGES_SHEET:
+        problems.append(f"Merges count {len(sh.merged_cells)}")
+
+    sh = book.sheet_by_name("Sparse")
+    if sorted(sh.merged_cells) != SPARSE_MERGES:
+        problems.append(f"Sparse merges {sh.merged_cells}")
+
+    CROSS.DUMP = dump
+    problems += CROSS.cells_agree(path)
+
+    mini_book = xlrd.open_workbook(str(mini), formatting_info=True)
+    if mini_book.sheet_names() != ["Mini"]:
+        problems.append(f"mini names {mini_book.sheet_names()}")
+    if mini_book.sheet_by_index(0).cell_value(0, 0) != 9.0:
+        problems.append(
+            f"mini value {mini_book.sheet_by_index(0).cell_value(0, 0)!r}")
+    problems += CROSS.cells_agree(mini)
+
+    if problems:
+        for line in problems[:10]:
+            print("FAIL", line)
+        return 1
+    print("PASS", path.name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

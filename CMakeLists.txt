@@ -69,7 +69,9 @@ add_library(cppxls STATIC
   src/core/fs.cpp
   src/core/text.cpp
   src/reader/ole.cpp
-  src/reader/biff.cpp)
+  src/reader/biff.cpp
+  src/writer/cfb.cpp
+  src/writer/biff.cpp)
 add_dependencies(cppxls cppxls_std_pcm)
 target_include_directories(cppxls PUBLIC src)
 target_compile_options(cppxls PRIVATE ${CPPXLS_COMPILE_FLAGS})
@@ -92,6 +94,12 @@ target_link_libraries(xls_bench PRIVATE cppxls)
 target_compile_options(xls_bench PRIVATE ${CPPXLS_COMPILE_FLAGS})
 target_link_options(xls_bench PRIVATE ${CPPXLS_LINK_FLAGS})
 
+add_executable(xls_write_demo Test/write_demo.cpp)
+add_dependencies(xls_write_demo cppxls_std_pcm)
+target_link_libraries(xls_write_demo PRIVATE cppxls)
+target_compile_options(xls_write_demo PRIVATE ${CPPXLS_COMPILE_FLAGS})
+target_link_options(xls_write_demo PRIVATE ${CPPXLS_LINK_FLAGS})
+
 enable_testing()
 
 foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
@@ -104,7 +112,15 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     rstring_cell biff8_formula_string meta_fields cell_overwrite
     boundsheet5_empty_name
     font5_empty_name format5_empty_name
-    fast_open_parity fast_sst_intact fast_truncated)
+    fast_open_parity fast_sst_intact fast_truncated
+    biff8_latin1_compressed empty_sheet formula_string_interleave
+    biff5_nocodepage_latin1 formula_string_missing
+    write_merge_roundtrip write_merge_split write_merge_inverted
+    write_validation write_container_paths write_cell_last_wins
+    write_sheet_offsets write_utf16_content write_cfb_minifat_count
+    write_window_records
+    cfb_name_validation cell_descending_row cell_deferred_semantics
+    deferred_string_wins)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 
@@ -118,7 +134,11 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME cross_check_synth
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_synth.py
             $<TARGET_FILE:xls_csv_dump>)
-  set_tests_properties(cross_check_xlrd cross_check_synth PROPERTIES
+  add_test(NAME cross_check_write
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_write_xlrd.py
+            $<TARGET_FILE:xls_write_demo> $<TARGET_FILE:xls_csv_dump>)
+  set_tests_properties(cross_check_xlrd cross_check_synth cross_check_write
+    PROPERTIES
     ENVIRONMENT PYTHONIOENCODING=utf-8
     SKIP_RETURN_CODE 77)
 else()

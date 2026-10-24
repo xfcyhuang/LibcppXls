@@ -20,6 +20,8 @@ auto to_string(ErrorCode e_code) -> std::string_view {
     case kUnsupportedEncryption: return "unsupported encryption scheme";
     case kNullArgument: return "null argument";
     case kStreamNotFound: return "ole stream not found";
+    case kInvalid: return "invalid argument";
+    case kWrite: return "unable to write file";
   }
   std::unreachable();
 }
