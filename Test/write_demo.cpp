@@ -41,8 +41,9 @@ auto fixture() -> cppxls::writer::WriteWorkbook {
 }
 
 auto main(int argc, char** argv) -> int {
-  if (argc < 2 || argc > 3) {
-    std::println("usage: xls_write_demo <out.xls> [mini-out.xls]");
+  if (argc < 2 || argc > 4) {
+    std::println("usage: xls_write_demo <out.xls> [mini-out.xls]"
+                 " [fast-out.xls]");
     return 2;
   }
   const auto res{cppxls::writer::write_workbook_file(argv[1], fixture())};
@@ -51,7 +52,7 @@ auto main(int argc, char** argv) -> int {
                  cppxls::core::to_string(res.error().u1_code));
     return 1;
   }
-  if (argc == 3) {
+  if (argc >= 3) {
     cppxls::writer::WriteWorkbook wb_mini;
     cppxls::writer::WriteSheet sheet_mini;
     sheet_mini.str_name = "Mini";
@@ -63,6 +64,15 @@ auto main(int argc, char** argv) -> int {
     if (!res_mini) {
       std::println("error: {} ({})", res_mini.error().str_message,
                    cppxls::core::to_string(res_mini.error().u1_code));
+      return 1;
+    }
+  }
+  if (argc == 4) {
+    const auto res_fast{cppxls::writer::write_workbook_file(
+        argv[3], fixture(), cppxls::writer::SaveMode::eFastWrite)};
+    if (!res_fast) {
+      std::println("error: {} ({})", res_fast.error().str_message,
+                   cppxls::core::to_string(res_fast.error().u1_code));
       return 1;
     }
   }

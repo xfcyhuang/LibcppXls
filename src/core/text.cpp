@@ -116,9 +116,9 @@ auto strip_trailing_nulls(std::string& str_io) -> void {
   }
 }
 
-auto encode_utf16(std::string_view str_in) -> std::u16string {
-  std::u16string str16_out;
-  str16_out.reserve(str_in.size());
+auto encode_utf16_to(std::u16string& str16_out, std::string_view str_in)
+    -> void {
+  str16_out.reserve(str16_out.size() + str_in.size());
   const auto fn_push_bad{[&]() -> void { str16_out.push_back(u'\uFFFD'); }};
   std::size_t st_i{0};
   while (st_i < str_in.size()) {
@@ -175,6 +175,11 @@ auto encode_utf16(std::string_view str_in) -> std::u16string {
     }
     st_i += st_len;
   }
+}
+
+auto encode_utf16(std::string_view str_in) -> std::u16string {
+  std::u16string str16_out;
+  encode_utf16_to(str16_out, str_in);
   return str16_out;
 }
 

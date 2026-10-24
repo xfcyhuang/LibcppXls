@@ -59,25 +59,24 @@ auto chain_into(std::vector<std::uint32_t>& vec_fat, std::uint32_t u4_first,
 }
 
 auto build_cfb(std::string_view str_stream_name,
-               std::span<const std::byte> sp_stream)
+               std::vector<std::byte> vec_stream)
     -> core::Result<std::vector<std::byte>> {
   const std::u16string str16_name{core::encode_utf16(str_stream_name)};
   if (str16_name.empty() || str16_name.size() > kst_name_units_max) {
     return core::fail(core::ErrorCode::kInvalid,
                       "stream name length out of range");
   }
-  const bool b_mini{sp_stream.size() < ku8Cutoff};
-  OutBytes store;
-  store.bytes(sp_stream);
-  if (b_mini) {
-    const std::size_t kst_mini{
-        std::max<std::size_t>(1, (sp_stream.size() + kStMini - 1) / kStMini)};
-    store.pad_to(kst_mini * kStMini);
-  }
+  const std::size_t kst_stream{vec_stream.size()};
+  const bool b_mini{kst_stream < ku8Cutoff};
+  const std::size_t kst_mini_units{
+      b_mini ? std::max<std::size_t>(1, (kst_stream + kStMini - 1) / kStMini)
+             : 0};
+  const std::size_t kst_mini_bytes{kst_mini_units * kStMini};
   const std::size_t kst_store{
-      (store.vec.size() + kStSector - 1) / kStSector};
-  store.pad_to(kst_store * kStSector);
-  const std::size_t kst_mini{b_mini ? store.vec.size() / kStMini : 0};
+      b_mini ? (kst_mini_bytes + kStSector - 1) / kStSector
+             : (kst_stream + kStSector - 1) / kStSector};
+  const std::size_t kst_mini{
+      b_mini ? kst_store * (kStSector / kStMini) : 0};
 
   const std::size_t kst_dir{1};
   std::size_t kst_minifat{0};
@@ -131,9 +130,9 @@ auto build_cfb(std::string_view str_stream_name,
   OutBytes dir;
   dir.bytes(dir_entry(u"Root Entry", 5, 1,
                       b_mini ? ku4_store_start : ku4End,
-                      b_mini ? store.vec.size() : 0));
+                      b_mini ? kst_store * kStSector : 0));
   dir.bytes(dir_entry(str16_name, 2, ku4Free,
-                      b_mini ? 0U : ku4_store_start, sp_stream.size()));
+                      b_mini ? 0U : ku4_store_start, kst_stream));
   dir.pad_to(kst_dir * kStSector);
 
   std::vector<std::byte> vec_minifat;
@@ -197,12 +196,20 @@ auto build_cfb(std::string_view str_stream_name,
     fat_bytes.u4(u4_entry);
   }
 
+  const std::size_t kst_total{
+      512 * (1 + kst_dir + kst_minifat + kst_store + kst_difat + kst_fat)};
   OutBytes out;
+  out.vec.reserve(kst_total);
   out.bytes(head.vec)
       .bytes(dir.vec)
-      .bytes(vec_minifat)
-      .bytes(store.vec)
-      .bytes(vec_difat)
+      .bytes(vec_minifat);
+  const std::size_t kst_store_base{out.vec.size()};
+  out.bytes(vec_stream);
+  if (b_mini) {
+    out.pad_to(kst_store_base + kst_mini_bytes);
+  }
+  out.pad_to(kst_store_base + kst_store * kStSector);
+  out.bytes(vec_difat)
       .bytes(fat_bytes.vec);
   return std::move(out.vec);
 }

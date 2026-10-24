@@ -55,42 +55,67 @@ auto same_coords(const WriteCell* p_a, const WriteCell* p_b) -> bool {
   return p_a->u2_row == p_b->u2_row && p_a->u2_col == p_b->u2_col;
 }
 
-auto serialize_sheet(const WriteSheet& ws)
-    -> core::Result<std::vector<std::byte>> {
-  for (const core::MergeRange& range : ws.vec_merges) {
-    if (range.u2_r2 < range.u2_r1 || range.u2_c2 < range.u2_c1) {
-      return core::fail(core::ErrorCode::kInvalid,
-                        "merge range inverted: " + ws.str_name);
+auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode)
+    -> core::Result<void> {
+  const bool b_validate{e_mode == SaveMode::eFull};
+  if (b_validate) {
+    for (const core::MergeRange& range : ws.vec_merges) {
+      if (range.u2_r2 < range.u2_r1 || range.u2_c2 < range.u2_c1) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "merge range inverted: " + ws.str_name);
+      }
+      if (range.u2_c2 > ku2_max_col) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "merge column out of range: " + ws.str_name);
+      }
     }
-    if (range.u2_c2 > ku2_max_col) {
-      return core::fail(core::ErrorCode::kInvalid,
-                        "merge column out of range: " + ws.str_name);
+    for (const WriteCell& cell : ws.vec_cells) {
+      if (cell.u2_col > ku2_max_col) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "cell column out of range: " + ws.str_name);
+      }
     }
   }
 
-  std::vector<const WriteCell*> vec_cells;
-  vec_cells.reserve(ws.vec_cells.size());
-  for (const WriteCell& cell : ws.vec_cells) {
-    if (cell.u2_col > ku2_max_col) {
-      return core::fail(core::ErrorCode::kInvalid,
-                        "cell column out of range: " + ws.str_name);
-    }
-    vec_cells.push_back(&cell);
+  const bool b_sorted{std::ranges::is_sorted(
+      ws.vec_cells, std::less<>{}, [](const WriteCell& cell) {
+        return std::pair{cell.u2_row, cell.u2_col};
+      })};
+  if (!b_sorted && e_mode == SaveMode::eFastWrite) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "fast save requires cells sorted by (row, col): " +
+                          ws.str_name);
   }
-  std::stable_sort(vec_cells.begin(), vec_cells.end(),
-                   [](const WriteCell* p_a, const WriteCell* p_b) {
-                     return p_a->u2_row == p_b->u2_row
-                                ? p_a->u2_col < p_b->u2_col
-                                : p_a->u2_row < p_b->u2_row;
-                   });
   std::vector<const WriteCell*> vec_final;
-  vec_final.reserve(vec_cells.size());
-  for (std::size_t st_i{0}; st_i < vec_cells.size(); ++st_i) {
-    if (st_i + 1 < vec_cells.size() &&
-        same_coords(vec_cells[st_i], vec_cells[st_i + 1])) {
-      continue;
+  vec_final.reserve(ws.vec_cells.size());
+  if (b_sorted) {
+    for (std::size_t st_i{0}; st_i < ws.vec_cells.size(); ++st_i) {
+      if (st_i + 1 < ws.vec_cells.size() &&
+          same_coords(&ws.vec_cells[st_i], &ws.vec_cells[st_i + 1])) {
+        continue;
+      }
+      vec_final.push_back(&ws.vec_cells[st_i]);
     }
-    vec_final.push_back(vec_cells[st_i]);
+  } else {
+    for (const WriteCell& cell : ws.vec_cells) {
+      vec_final.push_back(&cell);
+    }
+    std::stable_sort(vec_final.begin(), vec_final.end(),
+                     [](const WriteCell* p_a, const WriteCell* p_b) {
+                       return p_a->u2_row == p_b->u2_row
+                                  ? p_a->u2_col < p_b->u2_col
+                                  : p_a->u2_row < p_b->u2_row;
+                     });
+    std::size_t st_write{0};
+    for (std::size_t st_i{0}; st_i < vec_final.size(); ++st_i) {
+      if (st_i + 1 < vec_final.size() &&
+          same_coords(vec_final[st_i], vec_final[st_i + 1])) {
+        continue;
+      }
+      vec_final[st_write] = vec_final[st_i];
+      st_write += 1;
+    }
+    vec_final.resize(st_write);
   }
 
   bool b_any{!vec_final.empty() || !ws.vec_merges.empty()};
@@ -120,18 +145,15 @@ auto serialize_sheet(const WriteSheet& ws)
     fn_expand(range.u2_r2, range.u2_c2);
   }
 
-  OutBytes out;
-  out.bytes(bof_rec(0x0010));
-
-  OutBytes dims;
-  dims.u4(ku2_row_first)
+  out.u2(ku2_rec_bof).u2(4).u2(0x0600).u2(0x0010);
+  out.u2(ku2_rec_dimensions).u2(14)
+      .u4(ku2_row_first)
       .u4(b_any ? static_cast<std::uint32_t>(ku2_row_last) + 1 : 0U)
       .u2(ku2_col_first)
-      .u2(b_any ? static_cast<std::uint16_t>(ku2_col_last) + 1
-                : std::uint16_t{0})
+      .u2(static_cast<std::uint16_t>(b_any ? ku2_col_last + 1 : 0))
       .u2(0);
-  out.bytes(rec(ku2_rec_dimensions, std::move(dims.vec)));
 
+  std::u16string str16_scratch;
   std::size_t st_i{0};
   while (st_i < vec_final.size()) {
     std::size_t st_row_end{st_i + 1};
@@ -139,39 +161,38 @@ auto serialize_sheet(const WriteSheet& ws)
            vec_final[st_row_end]->u2_row == vec_final[st_i]->u2_row) {
       ++st_row_end;
     }
-    OutBytes row;
-    row.u2(vec_final[st_i]->u2_row)
+    out.u2(ku2_rec_row).u2(16)
+        .u2(vec_final[st_i]->u2_row)
         .u2(vec_final[st_i]->u2_col)
-        .u2(static_cast<std::uint16_t>(
-                vec_final[st_row_end - 1]->u2_col) +
-            1)
+        .u2(static_cast<std::uint16_t>(vec_final[st_row_end - 1]->u2_col) + 1)
         .u2(0x00F0)
         .u2(0)
         .u2(0)
         .u2(0)
         .u2(ku2_default_xf);
-    out.bytes(rec(ku2_rec_row, std::move(row.vec)));
     for (std::size_t st_c{st_i}; st_c < st_row_end; ++st_c) {
       const WriteCell& cell{*vec_final[st_c]};
       if (cell.opt_str) {
-        const std::u16string str16{core::encode_utf16(*cell.opt_str)};
-        if (str16.size() > kst_label_chars_max) {
+        str16_scratch.clear();
+        core::encode_utf16_to(str16_scratch, *cell.opt_str);
+        if (b_validate && str16_scratch.size() > kst_label_chars_max) {
           return core::fail(core::ErrorCode::kInvalid,
                             "inline string too long: " + ws.str_name);
         }
-        OutBytes label;
-        label.u2(cell.u2_row)
+        out.u2(ku2_rec_label)
+            .u2(static_cast<std::uint16_t>(9 + str16_scratch.size() * 2))
+            .u2(cell.u2_row)
             .u2(cell.u2_col)
             .u2(ku2_default_xf)
-            .u2(static_cast<std::uint16_t>(str16.size()))
+            .u2(static_cast<std::uint16_t>(str16_scratch.size()))
             .u1(0x01)
-            .u16s(str16);
-        out.bytes(rec(ku2_rec_label, std::move(label.vec)));
+            .u16s(str16_scratch);
       } else {
-        OutBytes num;
-        num.u2(cell.u2_row).u2(cell.u2_col).u2(ku2_default_xf).f8(
-            cell.fp8_value);
-        out.bytes(rec(ku2_rec_number, std::move(num.vec)));
+        out.u2(ku2_rec_number).u2(14)
+            .u2(cell.u2_row)
+            .u2(cell.u2_col)
+            .u2(ku2_default_xf)
+            .f8(cell.fp8_value);
       }
     }
     st_i = st_row_end;
@@ -181,17 +202,17 @@ auto serialize_sheet(const WriteSheet& ws)
        st_m += kst_merge_per_rec) {
     const std::size_t kst_take{
         std::min(kst_merge_per_rec, ws.vec_merges.size() - st_m)};
-    OutBytes body;
-    body.u2(static_cast<std::uint16_t>(kst_take));
+    out.u2(ku2_rec_mergedcells)
+        .u2(static_cast<std::uint16_t>(2 + kst_take * 8))
+        .u2(static_cast<std::uint16_t>(kst_take));
     for (std::size_t st_j{0}; st_j < kst_take; ++st_j) {
       const core::MergeRange& range{ws.vec_merges[st_m + st_j]};
-      body.u2(range.u2_r1).u2(range.u2_r2).u2(range.u2_c1).u2(range.u2_c2);
+      out.u2(range.u2_r1).u2(range.u2_r2).u2(range.u2_c1).u2(range.u2_c2);
     }
-    out.bytes(rec(ku2_rec_mergedcells, std::move(body.vec)));
   }
 
-  OutBytes win;
-  win.u2(0x00B6)
+  out.u2(ku2_rec_window2).u2(18)
+      .u2(0x00B6)
       .u2(0)
       .u2(0)
       .u2(0x0040)
@@ -200,9 +221,17 @@ auto serialize_sheet(const WriteSheet& ws)
       .u2(0)
       .u2(0)
       .u2(0);
-  out.bytes(rec(ku2_rec_window2, std::move(win.vec)));
-  out.bytes(rec(ku2_rec_eof, {}));
-  return std::move(out.vec);
+  out.u2(ku2_rec_eof).u2(0);
+  return {};
+}
+
+auto globals_size(const std::vector<std::u16string>& vec_names)
+    -> std::size_t {
+  std::size_t st_total{448};
+  for (const std::u16string& str16 : vec_names) {
+    st_total += 12 + std::size_t{str16.size()} * 2;
+  }
+  return st_total;
 }
 
 auto serialize_globals(const std::vector<std::u16string>& vec_names,
@@ -262,7 +291,7 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
 
 }
 
-auto write_workbook_bytes(const WriteWorkbook& wb)
+auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
     -> core::Result<std::vector<std::byte>> {
   if (wb.vec_sheets.empty()) {
     return core::fail(core::ErrorCode::kInvalid,
@@ -271,59 +300,83 @@ auto write_workbook_bytes(const WriteWorkbook& wb)
   if (wb.vec_sheets.size() > kst_sheet_count_max) {
     return core::fail(core::ErrorCode::kInvalid, "too many sheets");
   }
+  const bool b_validate{e_mode == SaveMode::eFull};
   std::vector<std::u16string> vec_names;
   vec_names.reserve(wb.vec_sheets.size());
   std::set<std::u16string> set_seen;
   for (const WriteSheet& ws : wb.vec_sheets) {
-    if (ws.str_name.find_first_of(kstr_name_bad) != std::string::npos) {
-      return core::fail(core::ErrorCode::kInvalid,
-                        "sheet name has illegal character: " + ws.str_name);
-    }
     const std::u16string str16{core::encode_utf16(ws.str_name)};
-    if (str16.empty() || str16.size() > kst_name_units_max) {
-      return core::fail(core::ErrorCode::kInvalid,
-                        "sheet name length out of range: " + ws.str_name);
-    }
-    if (!set_seen.insert(str16).second) {
-      return core::fail(core::ErrorCode::kInvalid,
-                        "duplicate sheet name: " + ws.str_name);
+    if (b_validate) {
+      if (ws.str_name.find_first_of(kstr_name_bad) != std::string::npos) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "sheet name has illegal character: " + ws.str_name);
+      }
+      if (str16.empty() || str16.size() > kst_name_units_max) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "sheet name length out of range: " + ws.str_name);
+      }
+      if (!set_seen.insert(str16).second) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "duplicate sheet name: " + ws.str_name);
+      }
     }
     vec_names.push_back(str16);
   }
-  std::vector<std::vector<std::byte>> vec_sheet_bytes;
-  vec_sheet_bytes.reserve(wb.vec_sheets.size());
+
+  std::size_t st_est{globals_size(vec_names)};
   for (const WriteSheet& ws : wb.vec_sheets) {
-    auto res_sheet{serialize_sheet(ws)};
+    st_est += 60 + ws.vec_cells.size() * 20;
+    for (const WriteCell& cell : ws.vec_cells) {
+      if (cell.opt_str) {
+        st_est += cell.opt_str->size() * 2;
+      }
+    }
+    st_est += ws.vec_merges.size() * 8 +
+              (ws.vec_merges.size() / kst_merge_per_rec + 1) * 6;
+  }
+
+  const std::size_t kst_globals{globals_size(vec_names)};
+  OutBytes stream;
+  stream.vec.reserve(st_est);
+  stream.vec.resize(kst_globals);
+  std::vector<std::uint32_t> vec_positions;
+  vec_positions.reserve(wb.vec_sheets.size());
+  for (const WriteSheet& ws : wb.vec_sheets) {
+    vec_positions.push_back(static_cast<std::uint32_t>(stream.vec.size()));
+    auto res_sheet{serialize_sheet(stream, ws, e_mode)};
     if (!res_sheet) {
       return std::unexpected{res_sheet.error()};
     }
-    vec_sheet_bytes.push_back(std::move(*res_sheet));
   }
 
-  std::vector<std::uint32_t> vec_positions(wb.vec_sheets.size(), 0);
-  const std::vector<std::byte> vec_globals{serialize_globals(vec_names,
-                                                             vec_positions)};
-  std::size_t st_pos{vec_globals.size()};
-  for (std::size_t st_s{0}; st_s < vec_sheet_bytes.size(); ++st_s) {
-    vec_positions[st_s] = static_cast<std::uint32_t>(st_pos);
-    st_pos += vec_sheet_bytes[st_s].size();
+  const std::vector<std::byte> vec_globals{
+      serialize_globals(vec_names, vec_positions)};
+  if (vec_globals.size() != kst_globals) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "globals size invariant broken");
   }
-
-  OutBytes stream;
-  stream.bytes(serialize_globals(vec_names, vec_positions));
-  for (std::vector<std::byte>& vec_sheet : vec_sheet_bytes) {
-    stream.bytes(vec_sheet);
-  }
-  return build_cfb("Workbook", std::span<const std::byte>{stream.vec});
+  std::memcpy(stream.vec.data(), vec_globals.data(), kst_globals);
+  return build_cfb("Workbook", std::move(stream.vec));
 }
 
 auto write_workbook_file(const std::filesystem::path& pth_file,
-                         const WriteWorkbook& wb) -> core::Result<void> {
-  auto res_bytes{write_workbook_bytes(wb)};
+                         const WriteWorkbook& wb, SaveMode e_mode)
+    -> core::Result<void> {
+  auto res_bytes{write_workbook_bytes(wb, e_mode)};
   if (!res_bytes) {
     return std::unexpected{res_bytes.error()};
   }
   return core::write_file_bytes(pth_file, *res_bytes);
+}
+
+auto write_workbook_bytes(const WriteWorkbook& wb)
+    -> core::Result<std::vector<std::byte>> {
+  return write_workbook_bytes(wb, SaveMode::eFull);
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb) -> core::Result<void> {
+  return write_workbook_file(pth_file, wb, SaveMode::eFull);
 }
 
 }

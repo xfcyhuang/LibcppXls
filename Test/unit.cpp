@@ -1893,7 +1893,134 @@ auto case_deferred_string_wins() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 61> karr_cases{
+auto case_write_fast_parity() -> int {
+  const auto fn_build{[]() -> cppxls::writer::WriteWorkbook {
+    cppxls::writer::WriteWorkbook wb;
+    cppxls::writer::WriteSheet sheet1;
+    sheet1.str_name = "\xE6\x95\xB0\xE6\x8D\xAE";
+    sheet1.vec_cells = {
+        cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 0,
+                                  .opt_str = std::string{"\xE6\xA0\x87\xE9\xA2\x98"}},
+        cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 1, .fp8_value = 1.5},
+        cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 1, .fp8_value = 2.5},
+        cppxls::writer::WriteCell{.u2_row = 1, .u2_col = 0,
+                                  .opt_str = std::string{"B"}},
+    };
+    sheet1.vec_merges = {cppxls::core::MergeRange{0, 0, 0, 1},
+                         cppxls::core::MergeRange{1, 1, 0, 2}};
+    cppxls::writer::WriteSheet sheet2;
+    sheet2.str_name = "Merges";
+    for (std::uint16_t u2_i{0}; u2_i < 1032; ++u2_i) {
+      sheet2.vec_merges.push_back(
+          cppxls::core::MergeRange{u2_i, u2_i, 0, 1});
+    }
+    cppxls::writer::WriteSheet sheet3;
+    sheet3.str_name = "Sparse";
+    sheet3.vec_merges = {cppxls::core::MergeRange{0, 2, 0, 2}};
+    wb.vec_sheets = {std::move(sheet1), std::move(sheet2), std::move(sheet3)};
+    return wb;
+  }};
+  const cppxls::writer::WriteWorkbook wb{fn_build()};
+  const auto res_full{cppxls::writer::write_workbook_bytes(wb)};
+  const auto res_fast{cppxls::writer::write_workbook_bytes(
+      wb, cppxls::writer::SaveMode::eFastWrite)};
+  if (!res_full || !res_fast) {
+    std::println("write failed: {} / {}",
+                 res_full ? std::string{"ok"} : res_full.error().str_message,
+                 res_fast ? std::string{"ok"} : res_fast.error().str_message);
+    return 1;
+  }
+  if (*res_full != *res_fast) {
+    std::println("fast bytes differ: {} vs {}", res_full->size(),
+                 res_fast->size());
+    return 1;
+  }
+  const cppxls::reader::Workbook wb2{open_wb(*res_fast)};
+  auto res1{cppxls::reader::parse_worksheet(wb2, 0)};
+  if (!res1 || res1->vec_merges.size() != 2) {
+    std::println("sheet0 wrong");
+    return 1;
+  }
+  const cppxls::reader::Cell* p{sheet_cell(*res1, 0, 1)};
+  if (p == nullptr || p->fp8_value != 2.5) {
+    std::println("dup col not last-wins");
+    return 1;
+  }
+  auto res2{cppxls::reader::parse_worksheet(wb2, 1)};
+  if (!res2 || res2->vec_merges.size() != 1032) {
+    std::println("sheet1 merges {}", res2 ? res2->vec_merges.size() : 0);
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_fast_unsorted() -> int {
+  cppxls::writer::WriteWorkbook wb;
+  cppxls::writer::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_cells = {
+      cppxls::writer::WriteCell{.u2_row = 1, .u2_col = 0, .fp8_value = 1.0},
+      cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 0, .fp8_value = 2.0},
+  };
+  wb.vec_sheets = {sheet};
+  const auto res_fast{cppxls::writer::write_workbook_bytes(
+      wb, cppxls::writer::SaveMode::eFastWrite)};
+  if (res_fast ||
+      res_fast.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("unsorted accepted by fast mode");
+    return 1;
+  }
+  const auto res_full{cppxls::writer::write_workbook_bytes(wb)};
+  if (!res_full) {
+    std::println("full mode rejected unsorted: {}",
+                 res_full.error().str_message);
+    return 1;
+  }
+  std::ranges::sort(sheet.vec_cells, {}, [](const cppxls::writer::WriteCell& c) {
+    return std::pair{c.u2_row, c.u2_col};
+  });
+  wb.vec_sheets = {sheet};
+  const auto res_fast_sorted{cppxls::writer::write_workbook_bytes(
+      wb, cppxls::writer::SaveMode::eFastWrite)};
+  if (!res_fast_sorted || *res_fast_sorted != *res_full) {
+    std::println("sorted fast bytes differ from full");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_fast_no_validate() -> int {
+  cppxls::writer::WriteWorkbook wb;
+  cppxls::writer::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_merges = {cppxls::core::MergeRange{3, 2, 0, 0}};
+  wb.vec_sheets = {sheet};
+  const auto res_full{cppxls::writer::write_workbook_bytes(wb)};
+  if (res_full ||
+      res_full.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("full mode accepted inverted merge");
+    return 1;
+  }
+  const auto res_fast{cppxls::writer::write_workbook_bytes(
+      wb, cppxls::writer::SaveMode::eFastWrite)};
+  if (!res_fast) {
+    std::println("fast mode rejected: {}", res_fast.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Workbook wb2{open_wb(*res_fast)};
+  auto res{cppxls::reader::parse_worksheet(wb2, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  if (!res->vec_merges.empty()) {
+    std::println("inverted merge not skipped by reader");
+    return 1;
+  }
+  return 0;
+}
+
+constexpr std::array<std::string_view, 64> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -1913,7 +2040,8 @@ constexpr std::array<std::string_view, 61> karr_cases{
     "write_sheet_offsets", "write_utf16_content", "write_cfb_minifat_count",
     "write_window_records",
     "cfb_name_validation", "cell_descending_row",
-    "cell_deferred_semantics", "deferred_string_wins"};
+    "cell_deferred_semantics", "deferred_string_wins",
+    "write_fast_parity", "write_fast_unsorted", "write_fast_no_validate"};
 
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "label_oob") {    return case_label_oob();
@@ -2097,6 +2225,15 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "deferred_string_wins") {
     return case_deferred_string_wins();
+  }
+  if (str_case == "write_fast_parity") {
+    return case_write_fast_parity();
+  }
+  if (str_case == "write_fast_unsorted") {
+    return case_write_fast_unsorted();
+  }
+  if (str_case == "write_fast_no_validate") {
+    return case_write_fast_no_validate();
   }
   std::println("unknown case: {}", str_case);
   return 2;

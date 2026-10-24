@@ -100,6 +100,12 @@ target_link_libraries(xls_write_demo PRIVATE cppxls)
 target_compile_options(xls_write_demo PRIVATE ${CPPXLS_COMPILE_FLAGS})
 target_link_options(xls_write_demo PRIVATE ${CPPXLS_LINK_FLAGS})
 
+add_executable(xls_bench_save Test/bench_save.cpp)
+add_dependencies(xls_bench_save cppxls_std_pcm)
+target_link_libraries(xls_bench_save PRIVATE cppxls)
+target_compile_options(xls_bench_save PRIVATE ${CPPXLS_COMPILE_FLAGS})
+target_link_options(xls_bench_save PRIVATE ${CPPXLS_LINK_FLAGS})
+
 enable_testing()
 
 foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
@@ -120,7 +126,8 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     write_sheet_offsets write_utf16_content write_cfb_minifat_count
     write_window_records
     cfb_name_validation cell_descending_row cell_deferred_semantics
-    deferred_string_wins)
+    deferred_string_wins
+    write_fast_parity write_fast_unsorted write_fast_no_validate)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 

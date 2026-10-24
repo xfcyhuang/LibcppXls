@@ -32,10 +32,14 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     path = out / "fixture.xls"
     mini = out / "mini.xls"
-    res = subprocess.run([str(demo), str(path), str(mini)], capture_output=True,
-                         text=True, encoding="utf-8")
+    fast = out / "fixture_fast.xls"
+    res = subprocess.run([str(demo), str(path), str(mini), str(fast)],
+                         capture_output=True, text=True, encoding="utf-8")
     if res.returncode != 0:
         print("FAIL demo:", res.stdout, res.stderr)
+        return 1
+    if path.read_bytes() != fast.read_bytes():
+        print("FAIL fast-mode bytes differ from full mode")
         return 1
 
     problems = []

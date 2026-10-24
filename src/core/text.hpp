@@ -23,6 +23,9 @@ auto ansi_push(std::string& str_out, std::uint8_t u1_ch,
 
 [[nodiscard]] auto encode_utf16(std::string_view str_in) -> std::u16string;
 
+auto encode_utf16_to(std::u16string& str16_out, std::string_view str_in)
+    -> void;
+
 auto strip_trailing_nulls(std::string& str_io) -> void;
 
 }

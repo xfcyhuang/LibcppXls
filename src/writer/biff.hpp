@@ -24,11 +24,24 @@ struct WriteWorkbook {
   std::vector<WriteSheet> vec_sheets{};
 };
 
+enum class SaveMode : std::uint8_t {
+  eFull,
+  eFastWrite,
+};
+
 [[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb)
     -> core::Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
                                        const WriteWorkbook& wb)
     -> core::Result<void>;
+
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb,
+                                        SaveMode e_mode)
+    -> core::Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
+                                       const WriteWorkbook& wb,
+                                       SaveMode e_mode) -> core::Result<void>;
 
 }
