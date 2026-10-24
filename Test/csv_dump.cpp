@@ -44,11 +44,29 @@ auto merge_field(const cppxls::reader::Worksheet& ws) -> std::string {
 }
 
 auto main(int argc, char** argv) -> int {
-  if (argc < 2) {
-    std::println("usage: xls_csv_dump <file.xls>");
+  const std::array<std::string_view, 2> karr_args{argc > 1
+                                                      ? std::string_view{argv[1]}
+                                                      : std::string_view{},
+                                                  argc > 2
+                                                      ? std::string_view{argv[2]}
+                                                      : std::string_view{}};
+  bool b_fast{false};
+  std::string_view str_path{};
+  for (const std::string_view str_arg : karr_args) {
+    if (str_arg == "--fast") {
+      b_fast = true;
+    } else if (!str_arg.empty()) {
+      str_path = str_arg;
+    }
+  }
+  if (str_path.empty()) {
+    std::println("usage: xls_csv_dump <file.xls> [--fast]");
     return 1;
   }
-  const auto res_wb{cppxls::reader::open_workbook_file(argv[1])};
+  const cppxls::reader::OpenMode e_mode{
+      b_fast ? cppxls::reader::OpenMode::eFastRead
+             : cppxls::reader::OpenMode::eFull};
+  const auto res_wb{cppxls::reader::open_workbook_file(str_path, e_mode)};
   if (!res_wb) {
     std::println("error: {} ({})", res_wb.error().str_message,
                  cppxls::core::to_string(res_wb.error().u1_code));

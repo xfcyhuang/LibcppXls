@@ -22,31 +22,31 @@ struct RecView {
   std::span<const std::byte> sp_body{};
 };
 
-[[nodiscard]] auto walk_records(std::span<const std::byte> sp_stream,
-                                std::size_t st_from, bool b_stop_at_eof)
-    -> core::Result<std::vector<RecView>> {
-  std::vector<RecView> vec_recs;
-  std::size_t st_pos{st_from};
-  while (st_pos + kStRecHeader <= sp_stream.size()) {
-    const std::uint16_t ku2_id{u2_at(sp_stream, st_pos)};
-    const std::uint16_t ku2_len{u2_at(sp_stream, st_pos + 2)};
-    st_pos += kStRecHeader;
-    if (st_pos + ku2_len > sp_stream.size()) {
-      return core::fail(core::ErrorCode::kParse, "record body truncated");
-    }
-    vec_recs.push_back(RecView{
-        static_cast<Record>(ku2_id),
-        sp_stream.subspan(st_pos, ku2_len)});
-    st_pos += ku2_len;
-    if (b_stop_at_eof && ku2_id == static_cast<std::uint16_t>(Record::kEof)) {
-      break;
-    }
+struct RecCursor {
+  std::span<const std::byte> sp_stream{};
+  std::size_t st_pos{0};
+  bool b_bad{false};
+};
+
+auto rec_next(RecCursor& cur) -> std::optional<RecView> {
+  if (cur.b_bad || cur.st_pos + kStRecHeader > cur.sp_stream.size()) {
+    return std::nullopt;
   }
-  return vec_recs;
+  const std::uint16_t ku2_id{u2_at(cur.sp_stream, cur.st_pos)};
+  const std::uint16_t ku2_len{u2_at(cur.sp_stream, cur.st_pos + 2)};
+  cur.st_pos += kStRecHeader;
+  if (cur.st_pos + ku2_len > cur.sp_stream.size()) {
+    cur.b_bad = true;
+    return std::nullopt;
+  }
+  RecView view{static_cast<Record>(ku2_id),
+               cur.sp_stream.subspan(cur.st_pos, ku2_len)};
+  cur.st_pos += ku2_len;
+  return view;
 }
 
 struct StrSource {
-  const std::vector<RecView>* vec_recs{nullptr};
+  std::span<const std::byte> sp_stream{};
   std::size_t st_next{0};
   std::span<const std::byte> sp_cur{};
   std::size_t st_pos{0};
@@ -56,20 +56,26 @@ struct StrSource {
 };
 
 auto src_advance(StrSource& src) -> void {
-  while (src.st_next < src.vec_recs->size()) {
-    const RecView& rec{(*src.vec_recs)[src.st_next]};
-    src.st_next += 1;
-    if (rec.e_id != Record::kContinue) {
+  while (src.st_next + kStRecHeader <= src.sp_stream.size()) {
+    const std::uint16_t ku2_id{u2_at(src.sp_stream, src.st_next)};
+    const std::uint16_t ku2_len{u2_at(src.sp_stream, src.st_next + 2)};
+    src.st_next += kStRecHeader;
+    if (ku2_id != static_cast<std::uint16_t>(Record::kContinue)) {
       src.b_bad = true;
       return;
     }
-    if (rec.sp_body.empty()) {
+    if (src.st_next + ku2_len > src.sp_stream.size()) {
+      src.b_bad = true;
+      return;
+    }
+    if (ku2_len == 0) {
       continue;
     }
-    src.sp_cur = rec.sp_body;
+    src.sp_cur = src.sp_stream.subspan(src.st_next, ku2_len);
+    src.st_next += ku2_len;
     if (src.b_chars) {
       src.st_pos = 1;
-      src.b_unicode = (u1_at(rec.sp_body, 0) & 0x01) != 0;
+      src.b_unicode = (u1_at(src.sp_cur, 0) & 0x01) != 0;
     } else {
       src.st_pos = 0;
     }
@@ -250,29 +256,57 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
   }
 }
 
-auto parse_globals(Workbook& wb) -> core::Result<void> {
-  auto res_recs{walk_records(wb.vec_stream, 0, true)};
-  if (!res_recs) {
-    return std::unexpected{res_recs.error()};
+[[nodiscard]] auto is_style_record(Record e_id) -> bool {
+  switch (e_id) {
+    case Record::kFont:
+    case Record::kFontAlt:
+    case Record::kFormat:
+    case Record::kXf:
+      return true;
+    default:
+      return false;
   }
-  const std::vector<RecView>& vec_recs{*res_recs};
-  if (vec_recs.empty() || vec_recs.front().e_id != Record::kBof) {
+}
+
+auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
+  const std::span<const std::byte> sp_stream{wb.vec_stream};
+  RecCursor cur_head{.sp_stream = sp_stream, .st_pos = 0, .b_bad = false};
+  const auto o_bof{rec_next(cur_head)};
+  if (!o_bof || o_bof->e_id != Record::kBof) {
     return core::fail(core::ErrorCode::kParse, "workbook globals bof missing");
   }
-  if (vec_recs.front().sp_body.size() < 4 ||
-      u2_at(vec_recs.front().sp_body, 2) != 0x0005) {
+  if (o_bof->sp_body.size() < 4 || u2_at(o_bof->sp_body, 2) != 0x0005) {
     return core::fail(core::ErrorCode::kParse,
                       "not a workbook globals bof");
   }
-  for (const RecView& rec : vec_recs) {
-    if (rec.e_id == Record::kCodepage && rec.sp_body.size() >= 2) {
-      wb.u2_codepage = u2_at(rec.sp_body, 0);
+
+  RecCursor cur_cp{.sp_stream = sp_stream, .st_pos = 0, .b_bad = false};
+  while (true) {
+    const auto o_rec{rec_next(cur_cp)};
+    if (!o_rec || o_rec->e_id == Record::kEof) {
+      break;
+    }
+    if (o_rec->e_id == Record::kCodepage && o_rec->sp_body.size() >= 2) {
+      wb.u2_codepage = u2_at(o_rec->sp_body, 0);
     }
   }
-  for (std::size_t st_i{0}; st_i < vec_recs.size(); ++st_i) {
-    const RecView& rec{vec_recs[st_i]};
-    const std::span<const std::byte> sp{rec.sp_body};
-    switch (rec.e_id) {
+  if (cur_cp.b_bad) {
+    return core::fail(core::ErrorCode::kParse, "record body truncated");
+  }
+
+  const bool b_skip_styles{e_mode == OpenMode::eFastRead};
+  RecCursor cur{.sp_stream = sp_stream, .st_pos = 0, .b_bad = false};
+  while (true) {
+    const auto o_rec{rec_next(cur)};
+    if (!o_rec || o_rec->e_id == Record::kEof) {
+      break;
+    }
+    const Record e_id{o_rec->e_id};
+    const std::span<const std::byte> sp{o_rec->sp_body};
+    if (b_skip_styles && is_style_record(e_id)) {
+      continue;
+    }
+    switch (e_id) {
       case Record::kBof: {
         if (sp.size() >= 4) {
           const std::uint16_t ku2_ver{u2_at(sp, 0)};
@@ -296,7 +330,7 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
         }
         break;
       case Record::kBoundsheet: {
-        if (sp.size() < 8) {
+        if (sp.size() < 7) {
           break;
         }
         SheetInfo sheet;
@@ -310,6 +344,9 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
                 sp.subspan(7, ku1_cch), wb.u2_codepage);
           }
         } else {
+          if (sp.size() < 8) {
+            break;
+          }
           const std::uint8_t ku1_cch{u1_at(sp, 6)};
           const std::uint8_t ku1_flags{u1_at(sp, 7)};
           const std::size_t kst_chars{
@@ -331,8 +368,8 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
           break;
         }
         const std::uint32_t ku4_unique{u4_at(sp, 4)};
-        StrSource src{.vec_recs = &vec_recs,
-                      .st_next = st_i + 1,
+        StrSource src{.sp_stream = sp_stream,
+                      .st_next = cur.st_pos,
                       .sp_cur = sp,
                       .st_pos = 8,
                       .b_unicode = false,
@@ -355,11 +392,12 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
         if (src.b_bad) {
           return core::fail(core::ErrorCode::kParse, "sst body truncated");
         }
+        cur.st_pos = src.st_next;
         break;
       }
       case Record::kFont:
       case Record::kFontAlt: {
-        if (sp.size() < 16) {
+        if (sp.size() < 15) {
           break;
         }
         FontInfo font;
@@ -373,6 +411,9 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
                 sp.subspan(15, ku1_cch), wb.u2_codepage);
           }
         } else {
+          if (sp.size() < 16) {
+            break;
+          }
           const std::uint8_t ku1_cch{u1_at(sp, 14)};
           const std::uint8_t ku1_flags{u1_at(sp, 15)};
           const std::size_t kst_chars{
@@ -390,7 +431,7 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
         break;
       }
       case Record::kFormat: {
-        if (sp.size() < 4) {
+        if (sp.size() < 3) {
           break;
         }
         FormatInfo format;
@@ -402,6 +443,9 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
                 sp.subspan(3, ku1_cch), wb.u2_codepage);
           }
         } else {
+          if (sp.size() < 4) {
+            break;
+          }
           const std::uint16_t ku2_cch{u2_at(sp, 2)};
           if (sp.size() >= 5) {
             const std::uint8_t ku1_flags{u1_at(sp, 4)};
@@ -434,17 +478,23 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
         break;
     }
   }
+  if (cur.b_bad) {
+    return core::fail(core::ErrorCode::kParse, "record body truncated");
+  }
   return {};
 }
 
-[[nodiscard]] auto load_workbook(OleFile&& ole) -> core::Result<Workbook> {
+[[nodiscard]] auto load_workbook(OleFile&& ole, OpenMode e_mode)
+    -> core::Result<Workbook> {
   auto res_stream{ole_read_workbook_stream(ole)};
   if (!res_stream) {
     return std::unexpected{res_stream.error()};
   }
   Workbook wb;
   wb.vec_stream = std::move(*res_stream);
-  auto res_globals{parse_globals(wb)};
+  ole.vec_data.clear();
+  ole.vec_data.shrink_to_fit();
+  auto res_globals{parse_globals(wb, e_mode)};
   if (!res_globals) {
     return std::unexpected{res_globals.error()};
   }
@@ -455,6 +505,21 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
 
 auto open_workbook_file(const std::filesystem::path& pth_file)
     -> core::Result<Workbook> {
+  return open_workbook_file(pth_file, OpenMode::eFull);
+}
+
+auto open_workbook_buffer(std::span<const std::byte> sp_data)
+    -> core::Result<Workbook> {
+  return open_workbook_buffer(sp_data, OpenMode::eFull);
+}
+
+auto open_workbook_owned(std::vector<std::byte> vec_data)
+    -> core::Result<Workbook> {
+  return open_workbook_owned(std::move(vec_data), OpenMode::eFull);
+}
+
+auto open_workbook_file(const std::filesystem::path& pth_file, OpenMode e_mode)
+    -> core::Result<Workbook> {
   auto res_data{core::read_file_bytes(pth_file)};
   if (!res_data) {
     return std::unexpected{res_data.error()};
@@ -463,25 +528,25 @@ auto open_workbook_file(const std::filesystem::path& pth_file)
   if (!res_ole) {
     return std::unexpected{res_ole.error()};
   }
-  return load_workbook(std::move(*res_ole));
+  return load_workbook(std::move(*res_ole), e_mode);
 }
 
-auto open_workbook_buffer(std::span<const std::byte> sp_data)
+auto open_workbook_buffer(std::span<const std::byte> sp_data, OpenMode e_mode)
     -> core::Result<Workbook> {
   auto res_ole{open_ole_buffer(sp_data)};
   if (!res_ole) {
     return std::unexpected{res_ole.error()};
   }
-  return load_workbook(std::move(*res_ole));
+  return load_workbook(std::move(*res_ole), e_mode);
 }
 
-auto open_workbook_owned(std::vector<std::byte> vec_data)
+auto open_workbook_owned(std::vector<std::byte> vec_data, OpenMode e_mode)
     -> core::Result<Workbook> {
   auto res_ole{open_ole_owned(std::move(vec_data))};
   if (!res_ole) {
     return std::unexpected{res_ole.error()};
   }
-  return load_workbook(std::move(*res_ole));
+  return load_workbook(std::move(*res_ole), e_mode);
 }
 
 auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
@@ -496,57 +561,21 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
   if (ku4_pos >= wb.vec_stream.size()) {
     return core::fail(core::ErrorCode::kParse, "worksheet offset out of range");
   }
-  auto res_recs{walk_records(wb.vec_stream, ku4_pos, true)};
-  if (!res_recs) {
-    return std::unexpected{res_recs.error()};
-  }
-  const std::vector<RecView>& vec_recs{*res_recs};
-  if (vec_recs.empty() || vec_recs.front().e_id != Record::kBof) {
+  const std::span<const std::byte> sp_stream{wb.vec_stream};
+  RecCursor cur{.sp_stream = sp_stream, .st_pos = ku4_pos, .b_bad = false};
+  const auto o_bof{rec_next(cur)};
+  if (!o_bof || o_bof->e_id != Record::kBof) {
     return core::fail(core::ErrorCode::kParse, "worksheet bof missing");
   }
-  if (vec_recs.front().sp_body.size() < 4 ||
-      u2_at(vec_recs.front().sp_body, 2) != 0x0010) {
+  if (o_bof->sp_body.size() < 4 ||
+      u2_at(o_bof->sp_body, 2) != 0x0010) {
     return core::fail(core::ErrorCode::kParse, "not a worksheet bof");
   }
 
   std::uint16_t ku2_maxrow{0};
   std::uint16_t ku2_maxcol{0};
-  for (const RecView& rec : vec_recs) {
-    const std::span<const std::byte> sp{rec.sp_body};
-    if (rec.e_id == Record::kRow) {
-      if (sp.size() >= 2) {
-        ku2_maxrow = std::max(ku2_maxrow, u2_at(sp, 0));
-      }
-    } else if (is_cell_record(rec.e_id) && sp.size() >= 4) {
-      ku2_maxrow = std::max(ku2_maxrow, u2_at(sp, 0));
-      if (rec.e_id == Record::kMulRk || rec.e_id == Record::kMulBlank) {
-        if (sp.size() >= 6) {
-          ku2_maxcol = std::max(ku2_maxcol, u2_at(sp, sp.size() - 2));
-        }
-      } else {
-        ku2_maxcol = std::max(ku2_maxcol, u2_at(sp, 2));
-      }
-    } else if (rec.e_id == Record::kMergedCells && sp.size() >= 2) {
-      const std::uint16_t ku2_count{u2_at(sp, 0)};
-      for (std::uint32_t u4_n{0}; u4_n < ku2_count; ++u4_n) {
-        const std::size_t kst_off{2 + std::size_t{u4_n} * 8};
-        if (kst_off + 8 > sp.size()) {
-          break;
-        }
-        const std::uint16_t ku2_r2{u2_at(sp, kst_off + 2)};
-        const std::uint16_t ku2_c2{u2_at(sp, kst_off + 6)};
-        const std::uint16_t ku2_r1{u2_at(sp, kst_off)};
-        const std::uint16_t ku2_c1{u2_at(sp, kst_off + 4)};
-        if (ku2_r2 >= ku2_r1 && ku2_c2 >= ku2_c1) {
-          ku2_maxrow = std::max(ku2_maxrow, ku2_r2);
-          ku2_maxcol = std::max(ku2_maxcol, ku2_c2);
-        }
-      }
-    }
-  }
 
   Worksheet ws;
-  ws.u2_maxcol = ku2_maxcol;
   const auto fn_store{
       [&](std::uint16_t ku2_row, std::uint16_t ku2_col) -> Cell* {
         if (ku2_row > ku2_maxrow || ku2_col > ku2_maxcol) {
@@ -592,18 +621,48 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     return nullptr;
   }};
 
+  const auto fn_reset{[](Cell& cell) -> void {
+    cell.opt_str.reset();
+    cell.u4_sst = kU4SstNone;
+    cell.fp8_value = 0.0;
+    cell.b_bool = false;
+    cell.b_err = false;
+  }};
+
   bool b_pending_string{false};
   std::uint16_t ku2_pending_row{0};
   std::uint16_t ku2_pending_col{0};
 
-  for (const RecView& rec : vec_recs) {
-    const std::span<const std::byte> sp{rec.sp_body};
-    switch (rec.e_id) {
+  while (true) {
+    const auto o_rec{rec_next(cur)};
+    if (!o_rec || o_rec->e_id == Record::kEof) {
+      break;
+    }
+    const Record e_id{o_rec->e_id};
+    const std::span<const std::byte> sp{o_rec->sp_body};
+    if (e_id == Record::kRow) {
+      if (sp.size() >= 2) {
+        ku2_maxrow = std::max(ku2_maxrow, u2_at(sp, 0));
+      }
+      continue;
+    }
+    if (is_cell_record(e_id) && sp.size() >= 4) {
+      ku2_maxrow = std::max(ku2_maxrow, u2_at(sp, 0));
+      if (e_id == Record::kMulRk || e_id == Record::kMulBlank) {
+        if (sp.size() >= 6) {
+          ku2_maxcol = std::max(ku2_maxcol, u2_at(sp, sp.size() - 2));
+        }
+      } else {
+        ku2_maxcol = std::max(ku2_maxcol, u2_at(sp, 2));
+      }
+    }
+    switch (e_id) {
       case Record::kNumber: {
         if (sp.size() < 14) {
           break;
         }
         if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+          fn_reset(*p);
           p->e_id = Record::kNumber;
           p->u2_xf = u2_at(sp, 4);
           p->fp8_value = f8_at(sp, 6);
@@ -615,6 +674,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           break;
         }
         if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+          fn_reset(*p);
           p->e_id = Record::kRk;
           p->u2_xf = u2_at(sp, 4);
           p->fp8_value = rk_to_double(u4_at(sp, 6));
@@ -634,6 +694,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
             break;
           }
           if (Cell* p{fn_store(ku2_row, static_cast<std::uint16_t>(u4_c))}) {
+            fn_reset(*p);
             p->e_id = Record::kRk;
             p->u2_xf = u2_at(sp, kst_off);
             p->fp8_value = rk_to_double(u4_at(sp, kst_off + 2));
@@ -654,6 +715,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
             break;
           }
           if (Cell* p{fn_store(ku2_row, static_cast<std::uint16_t>(u4_c))}) {
+            fn_reset(*p);
             p->e_id = Record::kBlank;
             p->u2_xf = u2_at(sp, kst_off);
           }
@@ -665,6 +727,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           break;
         }
         if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+          fn_reset(*p);
           p->e_id = Record::kBlank;
           p->u2_xf = u2_at(sp, 4);
         }
@@ -676,6 +739,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         }
         const std::uint32_t ku4_idx{u4_at(sp, 6)};
         if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+          fn_reset(*p);
           p->e_id = Record::kLabelSst;
           p->u2_xf = u2_at(sp, 4);
           p->u4_sst = ku4_idx;
@@ -688,6 +752,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           break;
         }
         if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+          fn_reset(*p);
           p->e_id = Record::kLabel;
           p->u2_xf = u2_at(sp, 4);
           const std::uint16_t ku2_cch{u2_at(sp, 6)};
@@ -723,6 +788,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           break;
         }
         if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+          fn_reset(*p);
           p->e_id = Record::kBoolErr;
           p->u2_xf = u2_at(sp, 4);
           p->b_err = u1_at(sp, 7) != 0;
@@ -741,6 +807,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           break;
         }
         if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2))}) {
+          fn_reset(*p);
           p->e_id = Record::kFormula;
           p->u2_xf = u2_at(sp, 4);
           if (u2_at(sp, 12) == 0xFFFF) {
@@ -827,6 +894,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           if (ku2_r2 < ku2_r1 || ku2_c2 < ku2_c1) {
             continue;
           }
+          ku2_maxrow = std::max(ku2_maxrow, ku2_r2);
+          ku2_maxcol = std::max(ku2_maxcol, ku2_c2);
           ws.vec_merges.push_back(MergeRange{ku2_r1, ku2_r2, ku2_c1, ku2_c2});
           if (Cell* p{fn_store(ku2_r1, ku2_c1)}) {
             p->u4_rowspan = ku2_r2 - ku2_r1 + 1;
@@ -839,7 +908,11 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         break;
     }
   }
+  if (cur.b_bad) {
+    return core::fail(core::ErrorCode::kParse, "record body truncated");
+  }
 
+  ws.u2_maxcol = ku2_maxcol;
   if (ws.vec_rows.size() <= ku2_maxrow) {
     ws.vec_rows.resize(static_cast<std::size_t>(ku2_maxrow) + 1);
   }

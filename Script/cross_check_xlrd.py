@@ -23,6 +23,13 @@ def dump_lines(path: Path) -> list[str]:
                          text=True, encoding="utf-8")
     if res.returncode != 0:
         raise RuntimeError(res.stdout + res.stderr)
+    res_fast = subprocess.run([str(DUMP), str(path), "--fast"],
+                              capture_output=True, text=True,
+                              encoding="utf-8")
+    if res_fast.returncode != 0:
+        raise RuntimeError(res_fast.stdout + res_fast.stderr)
+    if res.stdout != res_fast.stdout:
+        raise RuntimeError("fast mode dump differs from full mode")
     return [line.rstrip("\r") for line in res.stdout.split("\n")]
 
 

@@ -86,6 +86,12 @@ target_link_libraries(xls_unit PRIVATE cppxls)
 target_compile_options(xls_unit PRIVATE ${CPPXLS_COMPILE_FLAGS})
 target_link_options(xls_unit PRIVATE ${CPPXLS_LINK_FLAGS})
 
+add_executable(xls_bench Test/bench_open.cpp)
+add_dependencies(xls_bench cppxls_std_pcm)
+target_link_libraries(xls_bench PRIVATE cppxls)
+target_compile_options(xls_bench PRIVATE ${CPPXLS_COMPILE_FLAGS})
+target_link_options(xls_bench PRIVATE ${CPPXLS_LINK_FLAGS})
+
 enable_testing()
 
 foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
@@ -95,7 +101,10 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     sst_astral merge_fullcol merge_fullrow blank_cell globals_nobof
     sheet_type_gate sst_flag_only_cont sst_lone_hi_surrogate truncated_record
     sheet_bof_dt sst_count_mismatch biff5_cp1252 small_stream bool_err_cell
-    rstring_cell biff8_formula_string meta_fields)
+    rstring_cell biff8_formula_string meta_fields cell_overwrite
+    boundsheet5_empty_name
+    font5_empty_name format5_empty_name
+    fast_open_parity fast_sst_intact fast_truncated)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 

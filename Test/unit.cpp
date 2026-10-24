@@ -803,9 +803,341 @@ auto case_meta_fields() -> int {
   return 0;
 }
 
+auto case_cell_overwrite() -> int {
+  ByteBuilder label1;
+  label1.u2(0).u2(0).u2(0).u2(2).u1(0).raw("AB");
+  ByteBuilder num1;
+  num1.u2(0).u2(0).u2(0).f8(1.5);
+  ByteBuilder label2;
+  label2.u2(0).u2(1).u2(0).u2(2).u1(0).raw("XY");
+  ByteBuilder blank2;
+  blank2.u2(0).u2(1).u2(9);
+  ByteBuilder num3;
+  num3.u2(0).u2(2).u2(0).f8(9.5);
+  ByteBuilder label3;
+  label3.u2(0).u2(2).u2(0).u2(2).u1(0).raw("PQ");
+  const std::vector<std::byte> vec_stream{globals_then(join(
+      {bof_sheet(), rec(0x0204, label1.take()), rec(0x0203, num1.take()),
+       rec(0x0204, label2.take()), rec(0x0201, blank2.take()),
+       rec(0x0203, num3.take()), rec(0x0204, label3.take()), eof_rec()}))};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res{cppxls::reader::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p_num{sheet_cell(*res, 0, 0)};
+  const cppxls::reader::Cell* p_blank{sheet_cell(*res, 0, 1)};
+  const cppxls::reader::Cell* p_label{sheet_cell(*res, 0, 2)};
+  if (p_num == nullptr || p_num->e_id != cppxls::reader::Record::kNumber
+      || p_num->opt_str || p_num->fp8_value != 1.5
+      || cppxls::reader::cell_text(wb, *p_num).str_value != "1.5") {
+    std::println("number-after-label stale: {}",
+                 p_num == nullptr ? std::string{"<none>"}
+                                  : cppxls::reader::cell_text(wb, *p_num).str_value);
+    return 1;
+  }
+  if (p_blank == nullptr || p_blank->e_id != cppxls::reader::Record::kBlank
+      || p_blank->opt_str
+      || !cppxls::reader::cell_text(wb, *p_blank).str_value.empty()) {
+    std::println("blank-after-label stale: {}",
+                 p_blank == nullptr ? std::string{"<none>"}
+                                    : cppxls::reader::cell_text(wb, *p_blank).str_value);
+    return 1;
+  }
+  if (p_label == nullptr || p_label->e_id != cppxls::reader::Record::kLabel
+      || !p_label->opt_str || *p_label->opt_str != "PQ"
+      || cppxls::reader::cell_text(wb, *p_label).str_value != "PQ") {
+    std::println("label-after-number wrong: {}",
+                 p_label == nullptr || !p_label->opt_str
+                     ? std::string{"<none>"}
+                     : *p_label->opt_str);
+    return 1;
+  }
+  return 0;
 }
 
-constexpr std::array<std::string_view, 35> karr_cases{
+auto case_boundsheet5_empty_name() -> int {
+  ByteBuilder bof5g;
+  bof5g.u2(0x0500).u2(0x0005);
+  ByteBuilder bof5s;
+  bof5s.u2(0x0500).u2(0x0010);
+  ByteBuilder bs;
+  bs.u4(23).u1(0).u1(0).u1(0);
+  ByteBuilder number;
+  number.u2(0).u2(0).u2(0).f8(1.5);
+  const std::vector<std::byte> vec_stream{join(
+      {rec(0x0809, bof5g.take()), rec(0x0085, bs.take()), eof_rec(),
+       rec(0x0809, bof5s.take()), rec(0x0203, number.take()), eof_rec(),
+       pad_rec(kStPad)})};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (wb.vec_sheets.size() != 1 || !wb.vec_sheets[0].str_name.empty()) {
+    std::println("sheets {} name {}", wb.vec_sheets.size(),
+                 wb.vec_sheets.empty() ? "?" : wb.vec_sheets[0].str_name);
+    return 1;
+  }
+  auto res{cppxls::reader::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p{sheet_cell(*res, 0, 0)};
+  if (p == nullptr || p->fp8_value != 1.5) {
+    std::println("cell {}", p == nullptr ? -1.0 : p->fp8_value);
+    return 1;
+  }
+  return 0;
+}
+
+auto case_font5_empty_name() -> int {
+  ByteBuilder bof5g;
+  bof5g.u2(0x0500).u2(0x0005);
+  ByteBuilder font;
+  for (std::size_t st_i{0}; st_i < 7; ++st_i) {
+    font.u2(0);
+  }
+  font.u1(0);
+  const std::vector<std::byte> vec_stream{join(
+      {rec(0x0809, bof5g.take()), rec(0x0031, font.take()), eof_rec(),
+       pad_rec(kStPad)})};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (wb.vec_fonts.size() != 1 || !wb.vec_fonts[0].str_name.empty()) {
+    std::println("fonts {} name {}", wb.vec_fonts.size(),
+                 wb.vec_fonts.empty() ? "?" : wb.vec_fonts[0].str_name);
+    return 1;
+  }
+  return 0;
+}
+
+auto case_format5_empty_name() -> int {
+  ByteBuilder bof5g;
+  bof5g.u2(0x0500).u2(0x0005);
+  ByteBuilder fmt;
+  fmt.u2(0).u1(0);
+  const std::vector<std::byte> vec_stream{join(
+      {rec(0x0809, bof5g.take()), rec(0x041E, fmt.take()), eof_rec(),
+       pad_rec(kStPad)})};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (wb.vec_formats.size() != 1 || !wb.vec_formats[0].str_value.empty()) {
+    std::println("formats {} value {}", wb.vec_formats.size(),
+                 wb.vec_formats.empty() ? "?" : wb.vec_formats[0].str_value);
+    return 1;
+  }
+  return 0;
+}
+
+auto open_wb_mode(const std::vector<std::byte>& vec_ole,
+                  cppxls::reader::OpenMode e_mode)
+    -> cppxls::reader::Workbook {
+  auto res{cppxls::reader::open_workbook_buffer(vec_ole, e_mode)};
+  if (!res) {
+    std::println("open_workbook_buffer failed: {}", res.error().str_message);
+    std::exit(1);
+  }
+  return std::move(*res);
+}
+
+auto cells_equal(const cppxls::reader::Cell& cell_a,
+                 const cppxls::reader::Cell& cell_b) -> bool {
+  return cell_a.e_id == cell_b.e_id && cell_a.u2_row == cell_b.u2_row
+         && cell_a.u2_col == cell_b.u2_col && cell_a.u2_xf == cell_b.u2_xf
+         && cell_a.opt_str == cell_b.opt_str
+         && cell_a.u4_sst == cell_b.u4_sst
+         && cell_a.fp8_value == cell_b.fp8_value
+         && cell_a.u4_colspan == cell_b.u4_colspan
+         && cell_a.u4_rowspan == cell_b.u4_rowspan
+         && cell_a.b_bool == cell_b.b_bool && cell_a.b_err == cell_b.b_err
+         && cell_a.u1_errcode == cell_b.u1_errcode;
+}
+
+auto worksheets_equal(const cppxls::reader::Worksheet& ws_a,
+                      const cppxls::reader::Worksheet& ws_b) -> bool {
+  if (ws_a.u2_maxcol != ws_b.u2_maxcol
+      || ws_a.u2_defcolwidth != ws_b.u2_defcolwidth
+      || ws_a.vec_merges.size() != ws_b.vec_merges.size()
+      || ws_a.vec_colinfo.size() != ws_b.vec_colinfo.size()
+      || ws_a.vec_rows.size() != ws_b.vec_rows.size()) {
+    return false;
+  }
+  for (std::size_t st_i{0}; st_i < ws_a.vec_merges.size(); ++st_i) {
+    const cppxls::reader::MergeRange& ra{ws_a.vec_merges[st_i]};
+    const cppxls::reader::MergeRange& rb{ws_b.vec_merges[st_i]};
+    if (ra.u2_r1 != rb.u2_r1 || ra.u2_r2 != rb.u2_r2
+        || ra.u2_c1 != rb.u2_c1 || ra.u2_c2 != rb.u2_c2) {
+      return false;
+    }
+  }
+  for (std::size_t st_i{0}; st_i < ws_a.vec_colinfo.size(); ++st_i) {
+    const cppxls::reader::ColInfoRec& ca{ws_a.vec_colinfo[st_i]};
+    const cppxls::reader::ColInfoRec& cb{ws_b.vec_colinfo[st_i]};
+    if (ca.u2_first != cb.u2_first || ca.u2_last != cb.u2_last
+        || ca.u2_width != cb.u2_width || ca.u2_xf != cb.u2_xf
+        || ca.u2_flags != cb.u2_flags) {
+      return false;
+    }
+  }
+  for (std::size_t st_r{0}; st_r < ws_a.vec_rows.size(); ++st_r) {
+    const cppxls::reader::RowData& row_a{ws_a.vec_rows[st_r]};
+    const cppxls::reader::RowData& row_b{ws_b.vec_rows[st_r]};
+    if (row_a.u2_index != row_b.u2_index
+        || row_a.vec_cells.size() != row_b.vec_cells.size()) {
+      return false;
+    }
+    for (std::size_t st_c{0}; st_c < row_a.vec_cells.size(); ++st_c) {
+      if (!cells_equal(row_a.vec_cells[st_c], row_b.vec_cells[st_c])) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+auto case_fast_open_parity() -> int {
+  ByteBuilder font;
+  for (std::size_t st_i{0}; st_i < 7; ++st_i) {
+    font.u2(0);
+  }
+  font.u1(5).u1(0).raw("Arial");
+  ByteBuilder format;
+  format.u2(0).u2(4).u1(0).raw("0.00");
+  ByteBuilder xf;
+  xf.u2(0).u2(1);
+  ByteBuilder sst;
+  sst.u4(2).u4(2);
+  sst.u2(3).u1(0).raw("AAA");
+  sst.u2(2).u1(0).raw("BB");
+  ByteBuilder number;
+  number.u2(0).u2(0).u2(0).f8(1.5);
+  ByteBuilder labelsst;
+  labelsst.u2(0).u2(1).u2(0).u4(0);
+  ByteBuilder label;
+  label.u2(1).u2(0).u2(0).u2(2).u1(0).raw("PQ");
+  ByteBuilder boolerr;
+  boolerr.u2(3).u2(0).u2(0).u1(1).u1(0);
+  ByteBuilder rowrec;
+  rowrec.u2(5);
+  ByteBuilder merged;
+  merged.u2(1).u2(0).u2(1).u2(0).u2(0);
+  const std::vector<std::byte> vec_font{rec(0x0231, font.take())};
+  const std::vector<std::byte> vec_format{rec(0x041E, format.take())};
+  const std::vector<std::byte> vec_xf{rec(0x00E0, xf.take())};
+  const std::vector<std::byte> vec_sst{rec(0x00FC, sst.take())};
+  const std::uint32_t ku4_pos{static_cast<std::uint32_t>(
+      bof_globals().size() + 13 + vec_font.size() + vec_format.size()
+      + vec_xf.size() + vec_sst.size() + 4 + (kStPad + 4))};
+  const std::vector<std::byte> vec_stream{
+      join({bof_globals(), boundsheet(ku4_pos), vec_font, vec_format, vec_xf,
+            vec_sst, eof_rec(), pad_rec(kStPad), bof_sheet(), rec(0x0203, number.take()),
+            rec(0x00FD, labelsst.take()), rec(0x0204, label.take()),
+            rec(0x0205, boolerr.take()), rec(0x0208, rowrec.take()),
+            rec(0x00E5, merged.take()), eof_rec()})};
+  const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
+  const cppxls::reader::Workbook wb_full{
+      open_wb_mode(vec_ole, cppxls::reader::OpenMode::eFull)};
+  const cppxls::reader::Workbook wb_fast{
+      open_wb_mode(vec_ole, cppxls::reader::OpenMode::eFastRead)};
+  if (wb_full.vec_fonts.size() != 1 || wb_full.vec_fonts[0].str_name != "Arial"
+      || wb_full.vec_formats.size() != 1
+      || wb_full.vec_formats[0].str_value != "0.00"
+      || wb_full.vec_xfs.size() != 1 || wb_full.vec_xfs[0].u2_format != 1) {
+    std::println("full mode styles malformed");
+    return 1;
+  }
+  if (!wb_fast.vec_fonts.empty() || !wb_fast.vec_formats.empty()
+      || !wb_fast.vec_xfs.empty()) {
+    std::println("fast mode styles not skipped: fonts {} formats {} xfs {}",
+                 wb_fast.vec_fonts.size(), wb_fast.vec_formats.size(),
+                 wb_fast.vec_xfs.size());
+    return 1;
+  }
+  if (wb_fast.vec_sst != wb_full.vec_sst || wb_fast.vec_sst.size() != 2
+      || wb_fast.vec_sheets.size() != wb_full.vec_sheets.size()) {
+    std::println("fast meta mismatch sst {} sheets {}",
+                 wb_fast.vec_sst.size(), wb_fast.vec_sheets.size());
+    return 1;
+  }
+  if (wb_fast.u2_codepage != wb_full.u2_codepage
+      || wb_fast.b_biff5 != wb_full.b_biff5 || wb_fast.b_1904 != wb_full.b_1904
+      || wb_fast.u2_active_sheet != wb_full.u2_active_sheet) {
+    std::println("fast flags mismatch");
+    return 1;
+  }
+  auto res_full{cppxls::reader::parse_worksheet(wb_full, 0)};
+  auto res_fast{cppxls::reader::parse_worksheet(wb_fast, 0)};
+  if (!res_full || !res_fast) {
+    std::println("parse failed: {}",
+                 !res_full ? res_full.error().str_message
+                           : res_fast.error().str_message);
+    return 1;
+  }
+  if (!worksheets_equal(*res_full, *res_fast)) {
+    std::println("worksheet mismatch full vs fast");
+    return 1;
+  }
+  const cppxls::reader::Cell* p_full{sheet_cell(*res_full, 0, 1)};
+  const cppxls::reader::Cell* p_fast{sheet_cell(*res_fast, 0, 1)};
+  if (p_full == nullptr || p_fast == nullptr
+      || cppxls::reader::cell_text(wb_full, *p_full).str_value
+             != cppxls::reader::cell_text(wb_fast, *p_fast).str_value
+      || cppxls::reader::cell_text(wb_fast, *p_fast).str_value != "AAA") {
+    std::println("labelsst text mismatch");
+    return 1;
+  }
+  if (res_fast->vec_rows.size() != 6) {
+    std::println("fast rows {}", res_fast->vec_rows.size());
+    return 1;
+  }
+  return 0;
+}
+
+auto case_fast_sst_intact() -> int {
+  ByteBuilder sst;
+  sst.u4(1).u4(1).u2(2).u1(0).raw("A");
+  ByteBuilder c1;
+  c1.u1(0);
+  ByteBuilder c2;
+  c2.u1(0).raw("B");
+  const std::vector<std::byte> vec_stream{join(
+      {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
+       rec(0x003C, c1.take()), rec(0x003C, c2.take()), eof_rec()})};
+  const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
+  const cppxls::reader::Workbook wb_full{
+      open_wb_mode(vec_ole, cppxls::reader::OpenMode::eFull)};
+  const cppxls::reader::Workbook wb_fast{
+      open_wb_mode(vec_ole, cppxls::reader::OpenMode::eFastRead)};
+  if (wb_full.vec_sst.size() != 1 || wb_full.vec_sst[0] != "AB") {
+    std::println("full sst size {} [0]={}", wb_full.vec_sst.size(),
+                 wb_full.vec_sst.empty() ? "?" : wb_full.vec_sst[0]);
+    return 1;
+  }
+  if (wb_fast.vec_sst != wb_full.vec_sst) {
+    std::println("fast sst size {}", wb_fast.vec_sst.size());
+    return 1;
+  }
+  return 0;
+}
+
+auto case_fast_truncated() -> int {
+  ByteBuilder trunc;
+  trunc.u2(0x0203).u2(100);
+  for (std::size_t st_i{0}; st_i < 10; ++st_i) {
+    trunc.u1(0);
+  }
+  const std::vector<std::byte> vec_stream{
+      join({bof_globals(), boundsheet(0), trunc.take()})};
+  auto res{cppxls::reader::open_workbook_buffer(
+      make_ole(vec_stream, default_spec()),
+      cppxls::reader::OpenMode::eFastRead)};
+  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+    std::println("open rc {}", res ? 0 : static_cast<int>(res.error().u1_code));
+    return 1;
+  }
+  return 0;
+}
+
+}
+
+constexpr std::array<std::string_view, 42> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -815,7 +1147,9 @@ constexpr std::array<std::string_view, 35> karr_cases{
     "sheet_type_gate", "sst_flag_only_cont", "sst_lone_hi_surrogate",
     "truncated_record", "sheet_bof_dt", "sst_count_mismatch", "biff5_cp1252",
     "small_stream", "bool_err_cell", "rstring_cell", "biff8_formula_string",
-    "meta_fields"};
+    "meta_fields", "cell_overwrite", "boundsheet5_empty_name", "font5_empty_name",
+    "format5_empty_name", "fast_open_parity", "fast_sst_intact",
+    "fast_truncated"};
 
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "label_oob") {    return case_label_oob();
@@ -921,6 +1255,27 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "meta_fields") {
     return case_meta_fields();
+  }
+  if (str_case == "cell_overwrite") {
+    return case_cell_overwrite();
+  }
+  if (str_case == "boundsheet5_empty_name") {
+    return case_boundsheet5_empty_name();
+  }
+  if (str_case == "font5_empty_name") {
+    return case_font5_empty_name();
+  }
+  if (str_case == "format5_empty_name") {
+    return case_format5_empty_name();
+  }
+  if (str_case == "fast_open_parity") {
+    return case_fast_open_parity();
+  }
+  if (str_case == "fast_sst_intact") {
+    return case_fast_sst_intact();
+  }
+  if (str_case == "fast_truncated") {
+    return case_fast_truncated();
   }
   std::println("unknown case: {}", str_case);
   return 2;

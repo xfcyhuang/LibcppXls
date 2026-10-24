@@ -125,6 +125,11 @@ struct CellText {
   bool b_quoted{false};
 };
 
+enum class OpenMode : std::uint8_t {
+  eFull,
+  eFastRead,
+};
+
 [[nodiscard]] auto open_workbook_file(const std::filesystem::path& pth_file)
     -> core::Result<Workbook>;
 
@@ -133,6 +138,15 @@ struct CellText {
 
 [[nodiscard]] auto open_workbook_owned(std::vector<std::byte> vec_data)
     -> core::Result<Workbook>;
+
+[[nodiscard]] auto open_workbook_file(const std::filesystem::path& pth_file,
+                                      OpenMode e_mode) -> core::Result<Workbook>;
+
+[[nodiscard]] auto open_workbook_buffer(std::span<const std::byte> sp_data,
+                                        OpenMode e_mode) -> core::Result<Workbook>;
+
+[[nodiscard]] auto open_workbook_owned(std::vector<std::byte> vec_data,
+                                       OpenMode e_mode) -> core::Result<Workbook>;
 
 [[nodiscard]] auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     -> core::Result<Worksheet>;
