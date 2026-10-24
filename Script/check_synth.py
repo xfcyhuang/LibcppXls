@@ -85,7 +85,7 @@ def main() -> int:
         print("usage: check_synth.py <xls_csv_dump.exe>")
         return 2
     CROSS.DUMP = Path(sys.argv[1])
-    out = ROOT / "Build" / "synth"
+    out = Path(sys.argv[1]).resolve().parent / "synth"
     out.mkdir(parents=True, exist_ok=True)
     path = out / "dims-oversize.xls"
     path.write_bytes(dims_oversize())

@@ -1,3 +1,5 @@
+import csv
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -11,13 +13,38 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 DUMP = ROOT / "Build" / "xls_csv_dump.exe"
 
+csv.field_size_limit(10 ** 7)
+
+ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
+
 
 def dump_lines(path: Path) -> list[str]:
     res = subprocess.run([str(DUMP), str(path)], capture_output=True,
                          text=True, encoding="utf-8")
     if res.returncode != 0:
         raise RuntimeError(res.stdout + res.stderr)
-    return res.stdout.splitlines()
+    return [line.rstrip("\r") for line in res.stdout.split("\n")]
+
+
+def unescape(text: str) -> str:
+    if "\\" not in text:
+        return text
+    out = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text) and text[i + 1] in ESCAPES:
+            out.append(ESCAPES[text[i + 1]])
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def parse_row(line: str) -> list[str]:
+    row = next(csv.reader(io.StringIO(line), delimiter=";", quotechar='"'), None)
+    return row if row is not None else []
 
 
 def sheet_lines(lines: list[str], name: str) -> list[str]:
@@ -33,28 +60,49 @@ def sheet_lines(lines: list[str], name: str) -> list[str]:
     return out
 
 
+def take_merges(rows: list[str]):
+    if rows and rows[0].startswith("#merges"):
+        spec = rows[0][len("#merges"):].strip()
+        rows = rows[1:]
+        merges = []
+        if spec:
+            for part in spec.split(";"):
+                merges.append(tuple(int(x) for x in part.split(",")))
+        return rows, merges
+    return rows, None
+
+
 def cells_agree(path: Path) -> list[str]:
     problems = []
-    book = xlrd.open_workbook(str(path))
+    book = xlrd.open_workbook(str(path), formatting_info=True)
     lines = dump_lines(path)
     if not lines[0].startswith("sheets:"):
         return [f"{path.name}: bad header {lines[0]!r}"]
     for si in range(book.nsheets):
         sh = book.sheet_by_index(si)
         rows = sheet_lines(lines, sh.name)
+        rows, merges = take_merges(rows)
+        if merges is None:
+            problems.append(f"{path.name}:{sh.name} merge line missing")
+        else:
+            ours = sorted((r1, r2 + 1, c1, c2 + 1) for r1, r2, c1, c2 in merges)
+            theirs = sorted(tuple(m) for m in sh.merged_cells)
+            if ours != theirs:
+                problems.append(
+                    f"{path.name}:{sh.name} merges dump={ours} xlrd={theirs}")
         for r in range(sh.nrows):
             if r >= len(rows):
                 problems.append(f"{path.name}:{sh.name} row {r} missing in dump")
                 break
-            parts = rows[r].split(";")
+            parts = parse_row(rows[r])
             for c in range(sh.ncols):
                 v = sh.cell_value(r, c)
                 t = sh.cell_type(r, c)
-                m = parts[c].strip(chr(34)) if c < len(parts) else "<missing>"
+                m = unescape(parts[c]) if c < len(parts) else ""
                 if t == xlrd.XL_CELL_ERROR:
                     agree = m == "#ERR"
                 elif t == xlrd.XL_CELL_BOOLEAN:
-                    agree = m in ("true", "false")
+                    agree = m == ("true" if v else "false")
                 elif isinstance(v, float):
                     try:
                         mv = float(m)

@@ -24,7 +24,7 @@ struct RecView {
 
 [[nodiscard]] auto walk_records(std::span<const std::byte> sp_stream,
                                 std::size_t st_from, bool b_stop_at_eof)
-    -> std::vector<RecView> {
+    -> core::Result<std::vector<RecView>> {
   std::vector<RecView> vec_recs;
   std::size_t st_pos{st_from};
   while (st_pos + kStRecHeader <= sp_stream.size()) {
@@ -32,7 +32,7 @@ struct RecView {
     const std::uint16_t ku2_len{u2_at(sp_stream, st_pos + 2)};
     st_pos += kStRecHeader;
     if (st_pos + ku2_len > sp_stream.size()) {
-      break;
+      return core::fail(core::ErrorCode::kParse, "record body truncated");
     }
     vec_recs.push_back(RecView{
         static_cast<Record>(ku2_id),
@@ -79,10 +79,9 @@ auto src_advance(StrSource& src) -> void {
 }
 
 auto src_get_u8(StrSource& src) -> std::optional<std::uint8_t> {
-  if (src.st_pos >= src.sp_cur.size()) {
+  while (src.st_pos >= src.sp_cur.size()) {
     src_advance(src);
-    if (src.b_bad || src.st_pos >= src.sp_cur.size()) {
-      src.b_bad = true;
+    if (src.b_bad) {
       return std::nullopt;
     }
   }
@@ -138,19 +137,21 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
   src.b_chars = true;
   std::uint32_t u4_left{u2_cch};
   while (u4_left > 0 && !src.b_bad) {
-    if (src.st_pos >= src.sp_cur.size()) {
+    while (src.st_pos >= src.sp_cur.size()) {
       src_advance(src);
-      if (src.b_bad || src.st_pos >= src.sp_cur.size()) {
-        src.b_bad = true;
+      if (src.b_bad) {
         break;
       }
+    }
+    if (src.b_bad) {
+      break;
     }
     const std::size_t kst_avail{src.sp_cur.size() - src.st_pos};
     if (!src.b_unicode) {
       const std::size_t kst_take{
           std::min(kst_avail, static_cast<std::size_t>(u4_left))};
-      for (const std::byte b_ch : src.sp_cur.subspan(src.st_pos, kst_take)) {
-        core::latin1_push(str_out, static_cast<std::uint8_t>(b_ch));
+      for (const std::byte byte_ch : src.sp_cur.subspan(src.st_pos, kst_take)) {
+        core::latin1_push(str_out, static_cast<std::uint8_t>(byte_ch));
       }
       src.st_pos += kst_take;
       u4_left -= static_cast<std::uint32_t>(kst_take);
@@ -182,6 +183,11 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
     }
     const std::uint16_t ku2_hi{*o_hi};
     if (ku2_hi >= 0xDC00 && ku2_hi <= 0xDFFF) {
+      core::utf8_push(str_out, 0xFFFD);
+      u4_left -= 1;
+      continue;
+    }
+    if (u4_left < 2) {
       core::utf8_push(str_out, 0xFFFD);
       u4_left -= 1;
       continue;
@@ -245,10 +251,23 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
 }
 
 auto parse_globals(Workbook& wb) -> core::Result<void> {
-  const std::vector<RecView> vec_recs{
-      walk_records(wb.vec_stream, 0, true)};
+  auto res_recs{walk_records(wb.vec_stream, 0, true)};
+  if (!res_recs) {
+    return std::unexpected{res_recs.error()};
+  }
+  const std::vector<RecView>& vec_recs{*res_recs};
   if (vec_recs.empty() || vec_recs.front().e_id != Record::kBof) {
     return core::fail(core::ErrorCode::kParse, "workbook globals bof missing");
+  }
+  if (vec_recs.front().sp_body.size() < 4 ||
+      u2_at(vec_recs.front().sp_body, 2) != 0x0005) {
+    return core::fail(core::ErrorCode::kParse,
+                      "not a workbook globals bof");
+  }
+  for (const RecView& rec : vec_recs) {
+    if (rec.e_id == Record::kCodepage && rec.sp_body.size() >= 2) {
+      wb.u2_codepage = u2_at(rec.sp_body, 0);
+    }
   }
   for (std::size_t st_i{0}; st_i < vec_recs.size(); ++st_i) {
     const RecView& rec{vec_recs[st_i]};
@@ -265,9 +284,6 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
         return core::fail(core::ErrorCode::kUnsupportedEncryption,
                           "FILEPASS: encrypted workbook");
       case Record::kCodepage:
-        if (sp.size() >= 2) {
-          wb.u2_codepage = u2_at(sp, 0);
-        }
         break;
       case Record::kDateMode:
         if (sp.size() >= 2) {
@@ -290,8 +306,8 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
         if (wb.b_biff5) {
           const std::uint8_t ku1_cch{u1_at(sp, 6)};
           if (sp.size() >= 7 + std::size_t{ku1_cch}) {
-            sheet.str_name = core::decode_latin1_span(
-                sp.subspan(7, ku1_cch));
+            sheet.str_name = core::decode_8bit_span(
+                sp.subspan(7, ku1_cch), wb.u2_codepage);
           }
         } else {
           const std::uint8_t ku1_cch{u1_at(sp, 6)};
@@ -336,6 +352,9 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
           wb.vec_sst.push_back(
               read_xl_string(src, ku2_cch, *o_flags));
         }
+        if (src.b_bad) {
+          return core::fail(core::ErrorCode::kParse, "sst body truncated");
+        }
         break;
       }
       case Record::kFont:
@@ -350,8 +369,8 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
         if (wb.b_biff5) {
           const std::uint8_t ku1_cch{u1_at(sp, 14)};
           if (sp.size() >= 15 + std::size_t{ku1_cch}) {
-            font.str_name = core::decode_latin1_span(
-                sp.subspan(15, ku1_cch));
+            font.str_name = core::decode_8bit_span(
+                sp.subspan(15, ku1_cch), wb.u2_codepage);
           }
         } else {
           const std::uint8_t ku1_cch{u1_at(sp, 14)};
@@ -379,8 +398,8 @@ auto parse_globals(Workbook& wb) -> core::Result<void> {
         if (wb.b_biff5) {
           const std::uint8_t ku1_cch{u1_at(sp, 2)};
           if (sp.size() >= 3 + std::size_t{ku1_cch}) {
-            format.str_value = core::decode_latin1_span(
-                sp.subspan(3, ku1_cch));
+            format.str_value = core::decode_8bit_span(
+                sp.subspan(3, ku1_cch), wb.u2_codepage);
           }
         } else {
           const std::uint16_t ku2_cch{u2_at(sp, 2)};
@@ -456,6 +475,15 @@ auto open_workbook_buffer(std::span<const std::byte> sp_data)
   return load_workbook(std::move(*res_ole));
 }
 
+auto open_workbook_owned(std::vector<std::byte> vec_data)
+    -> core::Result<Workbook> {
+  auto res_ole{open_ole_owned(std::move(vec_data))};
+  if (!res_ole) {
+    return std::unexpected{res_ole.error()};
+  }
+  return load_workbook(std::move(*res_ole));
+}
+
 auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     -> core::Result<Worksheet> {
   if (st_idx >= wb.vec_sheets.size()) {
@@ -468,10 +496,17 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
   if (ku4_pos >= wb.vec_stream.size()) {
     return core::fail(core::ErrorCode::kParse, "worksheet offset out of range");
   }
-  const std::vector<RecView> vec_recs{
-      walk_records(wb.vec_stream, ku4_pos, true)};
+  auto res_recs{walk_records(wb.vec_stream, ku4_pos, true)};
+  if (!res_recs) {
+    return std::unexpected{res_recs.error()};
+  }
+  const std::vector<RecView>& vec_recs{*res_recs};
   if (vec_recs.empty() || vec_recs.front().e_id != Record::kBof) {
     return core::fail(core::ErrorCode::kParse, "worksheet bof missing");
+  }
+  if (vec_recs.front().sp_body.size() < 4 ||
+      u2_at(vec_recs.front().sp_body, 2) != 0x0010) {
+    return core::fail(core::ErrorCode::kParse, "not a worksheet bof");
   }
 
   std::uint16_t ku2_maxrow{0};
@@ -658,8 +693,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           const std::uint16_t ku2_cch{u2_at(sp, 6)};
           if (wb.b_biff5) {
             if (sp.size() >= 8 + std::size_t{ku2_cch}) {
-              p->opt_str = core::decode_latin1_span(
-                  sp.subspan(8, ku2_cch));
+              p->opt_str = core::decode_8bit_span(
+                  sp.subspan(8, ku2_cch), wb.u2_codepage);
             }
           } else if (sp.size() < 9) {
             if (ku2_cch == 0) {
@@ -734,8 +769,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           if (p_str != nullptr) {
             if (wb.b_biff5) {
               if (sp.size() >= 2 + std::size_t{ku2_cch}) {
-                p_str->opt_str = core::decode_latin1_span(
-                    sp.subspan(2, ku2_cch));
+                p_str->opt_str = core::decode_8bit_span(
+                    sp.subspan(2, ku2_cch), wb.u2_codepage);
               }
             } else if (sp.size() < 3) {
               if (ku2_cch == 0) {
@@ -812,6 +847,46 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     ws.vec_rows[st_r].u2_index = static_cast<std::uint16_t>(st_r);
   }
   return ws;
+}
+
+auto worksheet_row_count(const Worksheet& ws) -> std::size_t {
+  return ws.vec_rows.size();
+}
+
+auto worksheet_col_count(const Worksheet& ws) -> std::size_t {
+  return static_cast<std::size_t>(ws.u2_maxcol) + 1;
+}
+
+auto cell_text(const Workbook& wb, const Cell& cell) -> CellText {
+  if (cell.e_id == Record::kLabelSst) {
+    if (cell.u4_sst < wb.vec_sst.size()) {
+      return CellText{wb.vec_sst[cell.u4_sst], true};
+    }
+    return CellText{std::string{}, true};
+  }
+  if (cell.opt_str) {
+    return CellText{*cell.opt_str, true};
+  }
+  if (cell.b_err) {
+    return CellText{"#ERR", false};
+  }
+  if (cell.b_bool) {
+    return CellText{cell.fp8_value != 0.0 ? "true" : "false", false};
+  }
+  if (cell.e_id == Record::kLabel || cell.e_id == Record::kBlank) {
+    return CellText{std::string{}, false};
+  }
+  std::array<char, 48> arr_buf{};
+  const auto res_fmt{
+      std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),
+                    cell.fp8_value)};
+  if (res_fmt.ec != std::errc{}) {
+    return CellText{"#FMT", false};
+  }
+  return CellText{std::string{arr_buf.data(),
+                              static_cast<std::size_t>(res_fmt.ptr
+                                                       - arr_buf.data())},
+                  false};
 }
 
 }

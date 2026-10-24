@@ -108,17 +108,35 @@ auto utf16le_bytes(std::u16string_view str16_v) -> std::vector<std::byte> {
 auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
     -> std::vector<std::byte> {
   constexpr std::size_t kStSector{512};
+  constexpr std::size_t kStMini{64};
+  constexpr std::uint32_t ku4End{0xFFFFFFFE};
+  constexpr std::uint32_t ku4Free{0xFFFFFFFF};
+  constexpr std::uint32_t ku4Fat{0xFFFFFFFD};
+  constexpr std::uint64_t ku8Cutoff{4096};
+  const bool b_mini{sp_stream.size() < ku8Cutoff};
+  const std::size_t kst_mini{
+      b_mini ? (sp_stream.size() + kStMini - 1) / kStMini : 0};
+  const std::size_t kst_mini_bytes{kst_mini * kStMini};
   const std::size_t kst_data{
-      (sp_stream.size() + kStSector - 1) / kStSector};
+      b_mini ? (kst_mini_bytes + kStSector - 1) / kStSector
+             : (sp_stream.size() + kStSector - 1) / kStSector};
+  const std::uint32_t ku4_minifat_start{b_mini ? 2U : ku4End};
+  const std::uint32_t ku4_root_start{b_mini ? 3U : ku4End};
+  const std::uint64_t ku8_root_size{b_mini ? kst_mini_bytes : 0};
+  const std::uint32_t ku4_data_start{b_mini ? 3U : 2U};
+
   ByteBuilder fat;
-  fat.u4(0xFFFFFFFD).u4(0xFFFFFFFE);
+  fat.u4(ku4Fat).u4(ku4End);
+  if (b_mini) {
+    fat.u4(ku4End);
+  }
   for (std::size_t st_i{0}; st_i < kst_data; ++st_i) {
     fat.u4(st_i + 1 < kst_data
-               ? static_cast<std::uint32_t>(st_i + 3)
-               : 0xFFFFFFFE);
+               ? ku4_data_start + static_cast<std::uint32_t>(st_i) + 1
+               : ku4End);
   }
   while (fat.vec.size() < kStSector) {
-    fat.u4(0xFFFFFFFF);
+    fat.u4(ku4Free);
   }
   std::vector<std::byte> vec_fat{fat.take()};
 
@@ -151,8 +169,9 @@ auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
     std::copy(meta.vec.begin(), meta.vec.end(),
               dir.vec.begin() + kst_base + 64);
   };
-  push_entry(utf16le_bytes(u"Root Entry"), 5, 1, 0xFFFFFFFE, 0);
-  push_entry(spec.vec_name, 2, 0xFFFFFFFF, spec.u4_start,
+  push_entry(utf16le_bytes(u"Root Entry"), 5, 1, ku4_root_start,
+             ku8_root_size);
+  push_entry(spec.vec_name, 2, ku4Free, b_mini ? 0U : spec.u4_start,
              spec.b_size_from_stream ? sp_stream.size() : spec.u8_size);
   if (!spec.vec_extra_name.empty()) {
     push_entry(spec.vec_extra_name, 2, 0xFFFFFFFF, 0xFFFFFFFE, 0);
@@ -174,9 +193,9 @@ auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
   head.vec.resize(44);
   head.u4(1).u4(1);
   head.vec.resize(60);
-  head.u4(0xFFFFFFFE);
+  head.u4(ku4_minifat_start);
   head.vec.resize(68);
-  head.u4(0xFFFFFFFE).u4(0);
+  head.u4(ku4End).u4(0);
   head.vec.resize(76);
   head.u4(0);
   head.vec.resize(512);
@@ -185,6 +204,18 @@ auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
   std::vector<std::byte> vec_out{std::move(vec_head)};
   vec_out.insert(vec_out.end(), vec_fat.begin(), vec_fat.end());
   vec_out.insert(vec_out.end(), vec_dir.begin(), vec_dir.end());
+  if (b_mini) {
+    ByteBuilder minifat;
+    for (std::size_t st_i{0}; st_i < kst_mini; ++st_i) {
+      minifat.u4(st_i + 1 < kst_mini ? static_cast<std::uint32_t>(st_i + 1)
+                                     : ku4End);
+    }
+    while (minifat.vec.size() < kStSector) {
+      minifat.u4(ku4Free);
+    }
+    std::vector<std::byte> vec_minifat{minifat.take()};
+    vec_out.insert(vec_out.end(), vec_minifat.begin(), vec_minifat.end());
+  }
   vec_out.insert(vec_out.end(), sp_stream.begin(), sp_stream.end());
   vec_out.resize(vec_out.size() + (kst_data * kStSector - sp_stream.size()));
   return vec_out;

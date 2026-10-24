@@ -6,43 +6,39 @@ namespace {
 
 auto quoted_text(std::string_view str_v) -> std::string {
   std::string str_out{'"'};
-  str_out += str_v;
+  for (const char ch : str_v) {
+    switch (ch) {
+      case '"': str_out += "\"\""; break;
+      case '\\': str_out += "\\\\"; break;
+      case '\n': str_out += "\\n"; break;
+      case '\r': str_out += "\\r"; break;
+      case '\t': str_out += "\\t"; break;
+      default: str_out.push_back(ch);
+    }
+  }
   str_out += '"';
   return str_out;
 }
 
-auto cell_text(const cppxls::reader::Workbook& wb,
-               const cppxls::reader::Cell& cell) -> std::string {
-  if (cell.e_id == cppxls::reader::Record::kLabelSst) {
-    if (cell.u4_sst < wb.vec_sst.size()) {
-      return quoted_text(wb.vec_sst[cell.u4_sst]);
+auto cell_field(const cppxls::reader::Workbook& wb,
+                const cppxls::reader::Cell& cell) -> std::string {
+  const cppxls::reader::CellText text{cppxls::reader::cell_text(wb, cell)};
+  if (!text.b_quoted) {
+    return text.str_value;
+  }
+  return quoted_text(text.str_value);
+}
+
+auto merge_field(const cppxls::reader::Worksheet& ws) -> std::string {
+  std::string str_out;
+  for (const cppxls::reader::MergeRange& range : ws.vec_merges) {
+    if (!str_out.empty()) {
+      str_out += ';';
     }
-    return {};
+    str_out += std::format("{},{},{},{}", range.u2_r1, range.u2_r2,
+                           range.u2_c1, range.u2_c2);
   }
-  if (cell.opt_str) {
-    return quoted_text(*cell.opt_str);
-  }
-  if (cell.e_id == cppxls::reader::Record::kLabel) {
-    return {};
-  }
-  if (cell.b_err) {
-    return "#ERR";
-  }
-  if (cell.b_bool) {
-    return cell.fp8_value != 0.0 ? "true" : "false";
-  }
-  if (cell.e_id == cppxls::reader::Record::kBlank) {
-    return {};
-  }
-  std::array<char, 48> arr_buf{};
-  const auto res_fmt{
-      std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),
-                    cell.fp8_value)};
-  if (res_fmt.ec != std::errc{}) {
-    return "#FMT";
-  }
-  return std::string{arr_buf.data(),
-                     static_cast<std::size_t>(res_fmt.ptr - arr_buf.data())};
+  return str_out;
 }
 
 }
@@ -59,8 +55,9 @@ auto main(int argc, char** argv) -> int {
     return 1;
   }
   const cppxls::reader::Workbook& wb{*res_wb};
-  std::println("sheets: {} biff5: {} codepage: {}", wb.vec_sheets.size(),
-               wb.b_biff5, wb.u2_codepage);
+  std::println("sheets: {} biff5: {} codepage: {} active: {}",
+               wb.vec_sheets.size(), wb.b_biff5, wb.u2_codepage,
+               wb.u2_active_sheet);
   for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
     if (wb.vec_sheets[st_i].u1_type != 0) {
       continue;
@@ -72,8 +69,8 @@ auto main(int argc, char** argv) -> int {
       continue;
     }
     std::println("=== {}", wb.vec_sheets[st_i].str_name);
-    const std::size_t kst_cols{
-        static_cast<std::size_t>(res_ws->u2_maxcol) + 1};
+    std::println("#merges {}", merge_field(*res_ws));
+    const std::size_t kst_cols{cppxls::reader::worksheet_col_count(*res_ws)};
     for (const cppxls::reader::RowData& row : res_ws->vec_rows) {
       std::string str_line{};
       std::size_t st_c{0};
@@ -87,7 +84,7 @@ auto main(int argc, char** argv) -> int {
         if (st_c > 0) {
           str_line += ';';
         }
-        str_line += cell_text(wb, cell);
+        str_line += cell_field(wb, cell);
         ++st_c;
       }
       while (st_c < kst_cols) {

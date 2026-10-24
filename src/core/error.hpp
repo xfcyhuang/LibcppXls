@@ -23,24 +23,9 @@ struct Error {
 template <typename T>
 using Result = std::expected<T, Error>;
 
-[[nodiscard]] inline auto fail(ErrorCode e_code, std::string_view str_msg)
-    -> std::unexpected<Error> {
-  return std::unexpected<Error>{Error{e_code, std::string{str_msg}}};
-}
+[[nodiscard]] auto fail(ErrorCode e_code, std::string_view str_msg)
+    -> std::unexpected<Error>;
 
-[[nodiscard]] constexpr auto to_string(ErrorCode e_code) -> std::string_view {
-  using enum ErrorCode;
-  switch (e_code) {
-    case kOk: return "no error";
-    case kOpen: return "unable to open file";
-    case kRead: return "unable to read from file";
-    case kParse: return "unable to parse file";
-    case kOutOfMemory: return "out of memory";
-    case kUnsupportedEncryption: return "unsupported encryption scheme";
-    case kNullArgument: return "null argument";
-    case kStreamNotFound: return "ole stream not found";
-  }
-  std::unreachable();
-}
+[[nodiscard]] auto to_string(ErrorCode e_code) -> std::string_view;
 
 }

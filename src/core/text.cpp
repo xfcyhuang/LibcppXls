@@ -5,6 +5,23 @@ import std;
 
 namespace cppxls::core {
 
+namespace {
+
+constexpr std::array<std::uint16_t, 32> karr_cp1252_high{
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
+
+[[nodiscard]] auto cp1252_to_unicode(std::uint8_t u1_ch) -> std::uint16_t {
+  if (u1_ch >= 0x80 && u1_ch <= 0x9F) {
+    return karr_cp1252_high[u1_ch - 0x80];
+  }
+  return u1_ch;
+}
+
+}
+
 auto utf8_push(std::string& str_out, std::uint32_t u4_cp) -> void {
   if (u4_cp < 0x80) [[likely]] {
     str_out.push_back(static_cast<char>(u4_cp));
@@ -68,8 +85,22 @@ auto decode_utf16_span(std::span<const std::byte> sp_raw) -> std::string {
 auto decode_latin1_span(std::span<const std::byte> sp_raw) -> std::string {
   std::string str_out;
   str_out.reserve(sp_raw.size() * 2);
-  for (const std::byte b_ch : sp_raw) {
-    latin1_push(str_out, static_cast<std::uint8_t>(b_ch));
+  for (const std::byte byte_ch : sp_raw) {
+    latin1_push(str_out, static_cast<std::uint8_t>(byte_ch));
+  }
+  return str_out;
+}
+
+auto decode_8bit_span(std::span<const std::byte> sp_raw,
+                      std::uint16_t u2_codepage) -> std::string {
+  if (u2_codepage != 1252) {
+    return decode_latin1_span(sp_raw);
+  }
+  std::string str_out;
+  str_out.reserve(sp_raw.size() * 2);
+  for (const std::byte byte_ch : sp_raw) {
+    utf8_push(str_out,
+              cp1252_to_unicode(static_cast<std::uint8_t>(byte_ch)));
   }
   return str_out;
 }

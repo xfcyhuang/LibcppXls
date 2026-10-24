@@ -65,6 +65,7 @@ set(CPPXLS_COMPILE_FLAGS ${CPPXLS_WARN_FLAGS} ${CPPXLS_COMMON_FLAGS}
 
 add_library(cppxls STATIC
   src/core/bytes.cpp
+  src/core/error.cpp
   src/core/fs.cpp
   src/core/text.cpp
   src/reader/ole.cpp
@@ -92,9 +93,13 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     grid_sparse merged_underflow bof_check hostile_fat sst_continue_oob
     biff5_formula_string datemode sst_richrun_continue sst_phonetic_continue
     sst_astral merge_fullcol merge_fullrow blank_cell globals_nobof
-    sheet_type_gate)
+    sheet_type_gate sst_flag_only_cont sst_lone_hi_surrogate truncated_record
+    sheet_bof_dt sst_count_mismatch biff5_cp1252 small_stream bool_err_cell
+    rstring_cell biff8_formula_string meta_fields)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
+
+add_test(NAME unit_all COMMAND xls_unit --all)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

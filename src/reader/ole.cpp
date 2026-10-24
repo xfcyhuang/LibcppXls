@@ -116,9 +116,11 @@ constexpr std::size_t kStDirEntry = 128;
 
   std::uint32_t u4_dif_cur{ku4_difat_start};
   std::uint64_t u8_dif_seen{0};
+  const std::uint64_t ku8_dif_limit{
+      std::min<std::uint64_t>(
+          static_cast<std::uint64_t>(ku4_difat_count) + 2, ku8_sectors + 1)};
   while (u4_dif_cur != ku4_end_of_chain && u4_dif_cur != ku4_free_sect &&
-         vec_difat.size() < ku4_fat_count &&
-         u8_dif_seen <= static_cast<std::uint64_t>(ku4_difat_count) + 1) {
+         vec_difat.size() < ku4_fat_count && u8_dif_seen < ku8_dif_limit) {
     const std::span<const std::byte> sp_dif{sector_span(ole, u4_dif_cur)};
     if (sp_dif.empty()) {
       return core::fail(core::ErrorCode::kParse, "bad difat sector");
@@ -267,7 +269,10 @@ auto ole_read_stream(const OleFile& ole, std::string_view str_name)
   if (!res_root) {
     return std::unexpected{res_root.error()};
   }
-  const std::vector<std::byte> vec_root{concat_sectors(ole, *res_root)};
+  std::vector<std::byte> vec_root{concat_sectors(ole, *res_root)};
+  if (ole.u8_root_size > 0 && vec_root.size() > ole.u8_root_size) {
+    vec_root.resize(static_cast<std::size_t>(ole.u8_root_size));
+  }
   auto res_ids{fat_chain(ole.vec_minifat, p_entry->u4_start)};
   if (!res_ids) {
     return std::unexpected{res_ids.error()};

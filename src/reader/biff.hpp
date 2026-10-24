@@ -120,13 +120,27 @@ struct Workbook {
   bool b_biff5{false};
 };
 
+struct CellText {
+  std::string str_value;
+  bool b_quoted{false};
+};
+
 [[nodiscard]] auto open_workbook_file(const std::filesystem::path& pth_file)
     -> core::Result<Workbook>;
 
 [[nodiscard]] auto open_workbook_buffer(std::span<const std::byte> sp_data)
     -> core::Result<Workbook>;
 
+[[nodiscard]] auto open_workbook_owned(std::vector<std::byte> vec_data)
+    -> core::Result<Workbook>;
+
 [[nodiscard]] auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     -> core::Result<Worksheet>;
+
+[[nodiscard]] auto worksheet_row_count(const Worksheet& ws) -> std::size_t;
+
+[[nodiscard]] auto worksheet_col_count(const Worksheet& ws) -> std::size_t;
+
+[[nodiscard]] auto cell_text(const Workbook& wb, const Cell& cell) -> CellText;
 
 }

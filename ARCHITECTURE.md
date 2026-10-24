@@ -70,14 +70,15 @@ LibcppXls/
 - **0 告警 0 错误**：全工程在全部旗级编排（基线 / 消毒器 / 硬化）下编译零 warning、零 error；任何测试失败即不通过
 - 三编排构建：`cmake -B Build`（基线）、`cmake -B BuildAsan -DCPPXLS_ASAN=ON`、`cmake -B BuildHard -DCPPXLS_HARDENED=ON`；各自 `ctest` 全集通过
 - **三方库交叉验证**：与 Python 生态（openpyxl / pandas 等）及其他三方 Excel 读写库对同一批用例文件做读写交叉比对
-- **1:1 完全通过**：读取结果（单元格值、类型、样式、公式等）与三方库逐项一致；写出的文件经三方库回读，内容 1:1 一致；任何一项不符即判不通过
+- **1:1 完全通过**：读取结果（单元格值、类型、合并单元格区间、公式等）与三方库逐项一致；写出的文件经三方库回读，内容 1:1 一致；任何一项不符即判不通过
 - 上述为合并/发布硬性门槛
 
 ### 遗留缺口
 
-- BIFF5 码页未生效：`u2_codepage` 已解析但 8 位字符串恒按 Latin-1 解码，cp936/cp1251 等码页文件中文乱码；std 无码页转换能力，Boost.Locale 的 `from_utf/to_utf` 需编译 boost_locale+ICU（`./liboost/` 未构建），候选路径（构建 Boost.Locale / ICU 类库落 `src/third_party/` / 常用码表自研）待评估后补 ADR
+- BIFF5 码页部分生效：`u2_codepage == 1252` 时按 WHATWG windows-1252 表解码 0x80–0x9F，其余码页（cp936 / cp1251 / cp1250 等）仍按 Latin-1 回落，中文/西里尔文文件乱码；std 无码页转换能力，Boost.Locale 的 `from_utf/to_utf` 需编译 boost_locale+ICU（`./liboost/` 未构建），后续按需在 `decode_8bit_span` 增补码表分支（ADR-033）
 - LABEL / FORMULA 等记录体超 8224 字节时跨 CONTINUE 的拼接仅 SST 路径实现，工作表内长 LABEL 截断（现实文件罕见，xlrd 亦不拼接）
 - OLE 已知差异登记：小于 4096 字节却存于主 FAT 链的流（writer 违反 [MS-CFB]），本库按规范走 ministream 路径并报 `kParse`（minifat 无链即 `broken fat chain`）；xlrd 对此类违规文件宽容回退主链。规范正确性与 xlrd 兼容性二选一，取前者，不追改
+- `Cell` 体 72 字节（`std::optional<std::string>` 40 + `u4_sst` 4 + ...），`opt_str` 与 `u4_sst` 并存属有意取舍：LABEL/RSTRING/公式串复制文本，LABELSST 只存索引共用 SST，避免重复字符串占内存；ADR-014 的稀疏行设计已消掉稠密网格内存问题，暂不为缩小结构体引入 variant 复杂度
 
 ## 七、架构决策记录
 
@@ -111,7 +112,13 @@ LibcppXls/
 | ADR-026 | 全局子流首记录必须为 BOF（否则 `kParse`）；`parse_worksheet` 拒绝非 type-0 boundsheet（chart/macro/VB），`xls_csv_dump` 跳过之 | 原垃圾流静默产出 0 sheet 的 Workbook（xlrd 报 `Expected BOF record`）；chart 等子流被当 worksheet 解析有误读风险。xlrd 在 book 级直接忽略非 worksheet 条目（`_all_sheets_map = -1`），1:1 镜像。回归用例 `globals_nobof`/`sheet_type_gate` |
 | ADR-027 | 新增 `open_ole_owned(vector&&)` 移动所有权入口（`open_workbook_file` 峰值内存 2×→1×）；`read_file_bytes`/`open_ole_file`/`open_workbook_file` 签名改 `std::filesystem::path`；流拼接按目标字节数早停预留 | 原整文件双份拷贝无必要；窄字符路径在 Windows 打不开非 ASCII 文件名，`ifstream(fs::path)` 原生走宽字符 API（std 已覆盖，无引入第三方必要） |
 | ADR-028 | `cross_check_xlrd.py` 接受 `--dump=<exe>` 参数并由 CTest 以 `$<TARGET_FILE:xls_csv_dump>` 注入；`error.hpp` 移除自包含 include；`to_string(ErrorCode)` 收口 `std::unreachable()`；硬化编排链接旗移除 `-pie`（勘误 ADR-021） | 原脚本硬编码 `Build/xls_csv_dump.exe`，BuildAsan/BuildHard 编排下对拍实为测基线二进制（消毒器编排交叉验证空转）；自包含 include 为笔误；穷举 switch 后返回属规范 §四「不可达路径」；llvm-mingw（PE 目标）不支持 ELF 式 `-pie`，链接驱动报 `argument unused` 告警，PE 的等价物 `--dynamicbase,--nxcompat` 已配且保留，`-fPIE` 编译旗不变 |
-| ADR-029 | 单元测试维持手写用例调度（`xls_unit <case>`），不引入 Catch2/GTest | `../cpp26.md` §七为「推荐」非强制；手写调度零依赖、CTest 直集成、与既有 26 用例形态一致；若后续用例规模显著增长再评估 |
+| ADR-029 | 单元测试维持手写用例调度（`xls_unit <case>`），不引入 Catch2/GTest | `../cpp26.md` §七为「推荐」非强制；手写调度零依赖、CTest 直集成、与既有用例形态一致（用例表 + `--all` 兜底）；若后续用例规模显著增长再评估 |
+| ADR-030 | SST 字符段「仅含 flag 字节」的 CONTINUE 不再判流结束（`src_get_u8` 与字符循环改为循环推进至有效数据）；串尾孤立高代理项在 `u4_left < 2` 时补 U+FFFD 且不再读越界码元；`cstUnique` 与实际串数不符改报 `kParse`（回归用例 `sst_flag_only_cont`/`sst_lone_hi_surrogate`/`sst_count_mismatch`，`sst_continue_oob` 期望值由 `"A"` 更正为 `"AB"`） | 原 `src_get_u8` 换段后 `st_pos(1) >= size(1)` 即置 `b_bad`，把合法的 flag-only 段当流结束，长串静默截断（xlrd `unpack_SST_table` 在 `charsavail==0` 时继续换表，实测返回 `"AB"`）；原 `u4_left==1` 仍读第二码元并 `-= 2`，无符号下溢 0xFFFFFFFE 后把下一串头部吞进当前串（实测输出 `"�堀"` 且第二串丢失）；SST 截断原为静默接受部分字符串（xlrd 抛异常），与 ADR-031 同口径改显式报错 |
+| ADR-031 | 损坏输入显式报错：`walk_records` 返回 `Result`，记录体越过流尾报 `kParse`（原静默 `break` 返回半截数据）；`parse_globals` 校验首记录 BOF 的 dt=0x0005、`parse_worksheet` 校验 dt=0x0010（回归用例 `truncated_record`/`sheet_bof_dt`） | 实测截断记录原返回成功且丢尾部数据（xlrd 抛 `struct.error`）；boundsheet 指向 globals BOF 时原产出空工作表（xlrd 报 `BOF not workbook/worksheet`）。签名变更连带 `parse_globals`/`parse_worksheet` 两处调用点 |
+| ADR-032 | DIFAT 链遍历上界取 `min(difat_count + 2, 扇区数 + 1)`；`ole_read_stream` 的 ministream 按 root 条目声明尺寸裁剪（`u8_root_size > 0` 时生效） | 原上界仅由攻击者可控的 `u4_difat_count` 决定：2048 字节文件构造 DIFAT 扇区全 FREE 且末项自指，实测 4000 万次迭代 3.31s，外推 `0xFFFFFFFF` 约 355s 纯 CPU（修复后同文件 0.025s）；合法 DIFAT 链长度不可能超过扇区数。`u8_root_size` 原只写不读，读越 root 声明范围属越界信任 |
+| ADR-033 | BIFF5 8 位字符串按 `Workbook::u2_codepage` 解码：新增 `core::decode_8bit_span`，cp1252 用 32 项 `constexpr` 表覆盖 0x80–0x9F（WHATWG 映射，未定义字节落 C1 控制符不抛错），其余码页回落 Latin-1；CODEPAGE 记录改在全局记录主循环前预扫描，确保先于 BOUNDSHEET/FONT/FORMAT 生效；BIFF8 压缩串仍按 Latin-1（MS-XLS 规定压缩串为 Unicode 0x00–0xFF，不随码页） | 实测 cp1252 文件 0x93/0x94/0x80 原解码为 `U+0093/U+0094/U+0080`（C1 控制符），xlrd 为 `“ ” €`；码表自研成本约 30 行，无需 ICU（回归用例 `biff5_cp1252`） |
+| ADR-034 | 测试与对拍增强：`make_ole` 支持 <4096 字节流构造 ministream（原恒写主 FAT，小流必走 ministream 而报 `broken fat chain`，ministream 路径零覆盖）；`xls_unit` 增 `--list`/`--all`（同一名字表驱动，`--all` 兜住漏注册用例）；`cross_check_xlrd.py` 改用 `csv` 解析并识别反斜杠转义（分号/引号/换行/制表符不再误判）、布尔断言核对真值、`formatting_info=True` 并逐表比对 `merged_cells`；`xls_csv_dump` 增 `#merges` 行、字符串按 CSV 双引号规则转义、反斜杠与换行/回车/制表符转义；`check_synth.py` 输出目录改到被测 exe 同级 | 原小流构造不出合法 CFB（实测 55 字节流报 `broken fat chain`）；原布尔断言只查 `true`/`false` 字样不核对真值；原对拍未开 `formatting_info`，合并单元格从未与 xlrd 比对（补测后 3 个矩形与 span 完全一致）；原 `split(";")` 在含分号/引号/换行的字符串上误判；原 `Build/synth` 硬编码使三编排共用输出目录 |
+| ADR-035 | API 与规范收口：新增 `open_workbook_owned(vector&&)`（免整文件拷贝）、`cell_text(wb, cell)` 与 `CellText{str_value, b_quoted}`（消除每个调用方重解 LABELSST/特殊结果，`xls_csv_dump` 改为调用）、`worksheet_row_count`/`worksheet_col_count`（`u2_maxcol` 是最大列索引、`vec_rows.size()` 是行数，语义易混）；`error.hpp` 的 `fail`/`to_string` 实现移入 `src/core/error.cpp`（ADR-021 同口径，头文件仅声明）；字节循环变量 `b_ch` 改 `byte_ch`（`b_` 前缀专用于 bool）；`meta_fields` 用例覆盖 WINDOW1/DEFCOLWIDTH/COLINFO 三个原无消费者的字段 | 落实规范 §六「头文件仅放声明」与 §二命名前缀一致性；减少调用方重复实现与字段误用 |
 
 ## 八、文档维护约定
 
