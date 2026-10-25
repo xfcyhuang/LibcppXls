@@ -22,8 +22,6 @@ constexpr std::uint16_t ku2_rec_bof = 0x0809;
 constexpr std::size_t kst_pw_units_max = 255;
 constexpr std::size_t kst_xor_pw_units_max = 15;
 
-// [MS-OFFCRYPTO] 3.2.5 Data Obfuscation Method: 15 pad bytes, 15 initial
-// codes, 105 matrix words, all transcribed from the specification tables.
 constexpr std::array<std::uint8_t, 15> karr_xor_pad{
     0xBB, 0xFF, 0xFF, 0xBA, 0xFF, 0xFF, 0xB9, 0x80, 0x00, 0xBE, 0x0F,
     0x00, 0xBF, 0x0F, 0x00};
@@ -46,8 +44,6 @@ constexpr std::array<std::uint16_t, 105> karr_xor_matrix{
     0x1DAD, 0x3331, 0x6662, 0xCCC4, 0x89A9, 0x0373, 0x06E6, 0x0DCC, 0x1021,
     0x2042, 0x4084, 0x8108, 0x1231, 0x2462, 0x48C4};
 
-// Botan 摘要/流密码经 botanc 薄封装接入（见 core/botan.hpp）；本文件
-// 保持 `import std;` 翻译单元，不直接包含 Botan 头。
 struct HashCtx {
   void* p_ctx{nullptr};
   bool b_md5{true};
@@ -187,7 +183,6 @@ auto collect_runs(const std::vector<std::byte>& vec_stream)
       continue;
     }
     if (ku2_id == ku2_rec_boundsheet && ku2_len >= 4) {
-      // lbPlyPos (first payload word) MUST stay plaintext; rest encrypted.
       vec_runs.push_back(
           CipherRun{kst_body + 4, static_cast<std::size_t>(ku2_len) - 4,
                     true});
@@ -251,7 +246,6 @@ auto xor_key_method1(std::u16string_view str16_pw) -> std::uint16_t {
   std::uint16_t u2_key{karr_xor_initial.at(str16_pw.size() - 1)};
   std::size_t st_elem{0x68};
   for (std::size_t st_c{str16_pw.size()}; st_c-- > 0;) {
-    // Spec operates on the full code point; only the shift masks to 8 bits.
     std::uint32_t u4_ch{str16_pw[st_c]};
     for (int i{0}; i < 7; ++i) {
       if ((u4_ch & 0x40) != 0) {
@@ -356,7 +350,7 @@ auto copy_to_arr(std::array<std::byte, 16>& arr_dst,
   std::copy(sp_src.begin(), sp_src.end(), arr_dst.begin());
 }
 
-}  // namespace
+}
 
 auto rc4_block_key(std::span<const std::byte> sp_pw16,
                    std::span<const std::byte> sp_salt, std::uint32_t u4_block)
@@ -564,6 +558,12 @@ auto decrypt_workbook_stream(std::vector<std::byte>& vec_stream,
   } else {
     apply_rc4(vec_stream, info, kstr16_pw);
   }
+  vec_stream[st_body_off - 4] = std::byte{0};
+  vec_stream[st_body_off - 3] = std::byte{0};
+  std::fill(
+      vec_stream.begin() + static_cast<std::ptrdiff_t>(st_body_off),
+      vec_stream.begin() + static_cast<std::ptrdiff_t>(st_body_off + st_body_len),
+      std::byte{0});
   return {};
 }
 

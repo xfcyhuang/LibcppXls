@@ -17,6 +17,7 @@ using core::OutBytes;
 
 constexpr std::uint16_t ku2_max_col = 255;
 constexpr std::size_t kst_merge_per_rec = 1027;
+constexpr std::size_t kst_merge_count_max = 4096;
 constexpr std::size_t kst_label_body_max = 8224;
 constexpr std::size_t kst_label_chars_max = (kst_label_body_max - 9) / 2;
 constexpr std::size_t kst_name_units_max = 31;
@@ -104,6 +105,10 @@ auto xf_count(const WriteWorkbook& wb) -> std::size_t {
 auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
                      std::size_t kst_fonts) -> core::Result<void> {
   const bool b_validate{e_mode == SaveMode::eFull};
+  if (ws.vec_merges.size() > kst_merge_count_max) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "too many merges: " + ws.str_name);
+  }
   if (b_validate) {
     for (const core::MergeRange& range : ws.vec_merges) {
       if (range.u2_r2 < range.u2_r1 || range.u2_c2 < range.u2_c1) {
@@ -113,6 +118,24 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
       if (range.u2_c2 > ku2_max_col) {
         return core::fail(core::ErrorCode::kInvalid,
                           "merge column out of range: " + ws.str_name);
+      }
+    }
+    std::vector<core::MergeRange> vec_sorted{ws.vec_merges};
+    std::sort(vec_sorted.begin(), vec_sorted.end(),
+              [](const core::MergeRange& a, const core::MergeRange& b) {
+                return a.u2_r1 != b.u2_r1 ? a.u2_r1 < b.u2_r1
+                                          : a.u2_c1 < b.u2_c1;
+              });
+    for (std::size_t st_i{0}; st_i < vec_sorted.size(); ++st_i) {
+      for (std::size_t st_j{st_i + 1}; st_j < vec_sorted.size(); ++st_j) {
+        if (vec_sorted[st_j].u2_r1 > vec_sorted[st_i].u2_r2) {
+          break;
+        }
+        if (vec_sorted[st_j].u2_c1 <= vec_sorted[st_i].u2_c2 &&
+            vec_sorted[st_i].u2_c1 <= vec_sorted[st_j].u2_c2) {
+          return core::fail(core::ErrorCode::kInvalid,
+                            "merge ranges overlap: " + ws.str_name);
+        }
       }
     }
     for (const WriteCell& cell : ws.vec_cells) {

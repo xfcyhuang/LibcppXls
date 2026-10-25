@@ -249,3 +249,46 @@
 - **#32 [MINOR] LABEL CONTINUE**：StrSource 复用（BIFF8 走 `read_xl_string` 8/16 位切换续读、BIFF5 逐字节 `ansi_push`）。新用例 `label_continue`（LABEL 记录内 3 单元 + CONTINUE 3 单元，断言 "ABCDEF"）。
 
 验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿**（91 单测 + unit_all + xlrd/synth/write/encrypted 四对拍），重编译零 warning；#25 崩溃面以修复前构建 SEGFAULT 实证锁死回归，#24 崩溃路径经代码逐轮推演 + ASan 编排全绿复验。上轮（第十二轮修复后）新增 0，本轮新增 1 BLOCKER + 3 CRITICAL + 1 MAJOR + 4 MINOR 已全部修复。**审查已收敛，可结束。**
+
+## 第十四轮（2026-10-25）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（20 文件 5781 行，第三方 botan 副本除外），对照 `../cpp26.md` 规范。四模块（core / formula / reader / writer）并行独立审查 + 逐条人工复核（候选发现逐行回读源码取证：字节偏移手推、[MS-XLS]/[MS-OFFCRYPTO]/[MS-CFB] 规格比对、xlrd/POI/msoffcrypto 参考实现比对、真实样本与 Win32 MoveFileExW 序列实证）。基线 #1–32 复核无回归；第十三轮修复（#24–#32）全部经独立复核确认无新引入缺陷（#27 归并四分支矩阵、#21/#32 FORMULA/LABEL 分支、#29 NaN 规范化、#25 迭代 emit 状态机、#26/#28 rel 标志与模回绕、#30 salt 截断、#31 原子写主路径——除下表 #33/#34 所指回退分支外均确认正确）。产出 **1 CRITICAL + 4 MAJOR + 5 MINOR**。
+
+33. **[CRITICAL] `write_file_bytes` rename 失败回退路径无条件删除原文件（`core/fs.cpp:51-56`，#31 修复引入）**：rename 失败时先 `std::filesystem::remove(pth_file)` 再重试 rename。触发：Windows 下源 `.tmp` 被杀毒/索引/备份进程短暂持锁（rename 源被锁 → 第一次 rename 失败 → remove 原文件成功 → 第二次 rename 仍失败（锁未释放）→ 清理 tmp 也失败（被锁）→ 返回 kWrite 时**原文件已删、新内容困死在被锁的 .tmp 中**）；已在本机以 MoveFileExW 序列模拟实证最终态「目标文件不存在」。两实例并发保存同路径亦确定性触发（B 的 rename 因 tmp 已被 A 移走而 ENOENT 失败 → 经本路径删掉 A 刚发布的文件）。remove 与重试 rename 之间另有崩溃窗口（原文件与正式文件同时丢失）。本平台（LLVM/Win32）`filesystem::rename` 实测对已存在目标原生替换成功，该 remove-重试块整体无存在必要。违反 #31 自述契约「原文件全程不动」。修复：删除整个 remove-重试块，rename 失败仅清理 tmp 返回 kWrite。
+34. **[MAJOR] 临时文件名固定为 `原名.tmp`，并发保存同路径互毁（`core/fs.cpp:31-32`）**：两进程（或线程）并发 `write_file_bytes` 同一目标时共享同一 tmp 路径，A/B 交错截断写入 → rename 发布的是交错混合内容，后 rename 者失败并可能经 #33 路径删除已发布文件。文件持久化库跨实例同路径保存属正常使用面。修复：唯一临时名（如 `原名.<pid>.<随机>`，同目录保 rename 原子性；随机源可复用 crypt 现有字节生成），或 `std::ios::noreplace` 打开 + 冲突换名重试。
+35. **[MINOR] `decrypt_workbook_stream` 不幂等，二次调用静默损坏（`core/crypt.cpp:531-568`）**：FILEPASS 记录本身明文且解密后原样残留，对同一已解密缓冲再次调用时 `find_file_pass` 再次命中、`verify_password` 再次通过，XOR（ROR5 叠加）与 RC4（密钥流再异或）均非对合，静默损坏数据且返回成功。库内调用点（reader）仅调一次，属导出接口防御缺口（同类 #23/#30）。修复：解密成功后将 FILEPASS 记录区清零保长（msoffcrypto 同法），或在接口层固化单次调用契约。
+36. **[MINOR] 代码文件含注释，违反 `../cpp26.md` 硬规则「代码文件一律不写注释」**：`core/crypt.cpp:25-26/49-50/190/254/359`、`core/botan.hpp:3-4`、`core/botan.cpp:15` 共 8 处（系 c301c64 加密模块引入，第十二/十三轮「无注释合规」结论对此二文件有误）。修复：删除（其中 :25 引用的 "[MS-OFFCRYPTO] 3.2.5" 章节号亦不准确，XOR 表/算法实为 2.3.7.2/2.3.7.3）。
+37. **[MAJOR] tAttrChoose 载荷布局错建，合法 CHOOSE 公式解码失败或错乱（`formula/rpn.cpp:599-616`）**：[MS-XLS] 2.5.198.59 布局为 `ptg(1)+grbit(1)+data(2)+rgxtab(cxtab×2)`，data 即 cxtab；实现丢弃 data（line 604 `u2_next()` 弃值），再把 rgxtab[0]（首跳转偏移，如 `=CHOOSE(1,A1,B2)` 的 13）当条目数（line 609），再跳 `2+nc×2`（line 613）——共消费 `8+nc×2` 字节而非 `4+cxtab×2`。触发：任意含 tAttrChoose 的 rgce（Excel 保存 `=CHOOSE(...)` 即写）；典型结果 `need` 失败整条公式文本丢失（同 #20 语义），大公式中越过检查后 st_pos 落在 token 中部可静默产出错误文本。xlrd 佐证：`grbit,itab=unpack('<BH'); pos+=2*itab`。修复：捕获 data 字段为 cxtab，仅 `need(cxtab*2)` 后 `st_pos += cxtab*2`，删去 nc 读与额外 +2。
+38. **[MAJOR] ptgSpace（0x18）完全未处理，含空格的合法公式解码失败（`formula/rpn.cpp:751-760`）**：[MS-XLS] 2.5.198.58，用户在公式中键入空格时 Excel 持久化 `[0x18][type:1][cch:1]`；0x18 不在常量表与任何分支，落入 `<0x20` 拒绝 → `=SUM( A1 )` 类极常见人工公式整条文本丢失（nullopt，opt_formula 留空）。修复：主循环 attr 分支旁增加 `if (ku1_ptg==0x18) { if(!need(2)) break; st_pos+=2; continue; }`（输出不重建空格，语义无损）。
+39. **[MAJOR] ptgArray（0x20/0x40/0x60）未处理，数组常量公式解码失败（`formula/rpn.cpp` 第二 switch 无 id 0x00 分支；词法器拒 `{`）**：`={1,2;3,4}`、`VLOOKUP(x,y,{2,3})` 类公式 rgce 含 ptgArray（7 字节保留载荷，常量数据存于 rgce 之后的 ARRAY 表，`decode_rpn` 的 rgce span 拿不到）→ `b_ok=false` 整条文本丢失。两侧均失败干净无字节损坏。与 ptgName/tRef3D 既定覆盖声明同类，但数组常量比定义名更常见。修复二选一：扩展接口把 FORMULA 记录 rgce 后续数组表字节传入解码并渲染常量文本；或并入覆盖声明（在架构文件与 README 记录 ptgArray 同 ptgName 处理）。
+40. **[MINOR] decode 产出文本超出 encode 子文法，往返不对称（`formula/rpn.cpp` 解码 658-668/678-680/715-716 vs 词法/解析 948/1518-1546）**：ptgIsect 产 `"A1 B2"`（词法器弃空格 → 编码报尾 token）、ptgRange 链产 `"A1:B2:C3"`（解析器仅支持单冒号对）、ptgMissArg 产空参数 `"IF(A1,,B2)"`（无空参数分支）——均失败干净不产错字节。修复（任选）：词法保留单词空格作 isect、kIdent 分支冒号链循环、空参数产 kMissArg 节点发 0x16；或文档声明编码子集。
+41. **[MINOR] ptgNum 非有限值落文本 `"nan"`/`"inf"`（`formula/rpn.cpp:269-278/744-750`）**：`to_chars` 对 NaN/±Inf 成功返回（ec==0）并写 `nan`/`inf`，非 Excel 合法字面量，再编码报「identifier unknown」。Excel 从不写出此位型，仅畸形文件触发。修复：`num_text` 入口 `if (!std::isfinite(fp8_v)) return "0";` 或解码侧置 b_ok=false。
+
+42. **[MINOR] eFull 写出对重叠/重复 MERGEDCELLS 区间不校验（`writer/biff.cpp:108-116/288-299`）**：校验仅倒序（r2<r1/c2<c1）与 c2>255；源文件含重叠或重复合并区间时（reader 仅滤倒序不滤重叠，#27 后坐标全保留），原样写出两条条目，Excel 判非法合并触发修复提示；自家 reader/xlrd 均不校验故对拍不可见（与 #10 表名查重同类防御缺口）。修复：eFull 校验块对 `vec_merges` 增去重与重叠检测（排序后线性扫），命中报 kInvalid（"merge ranges overlap/duplicate: " + 表名）。
+
+驳回项（不立案）：reader 模块四文件（ole/biff）全量复审 0 新发现（fat 链内存放大、codepage 预扫污染、目录名奇数长度、`need_sectors` 回绕四个怀疑均被逐行证伪）；writer ROW 记录 grbit 布局初疑行隐藏错误，经真实产物 hex + xlrd 2.0.2 源码双重取证推翻（@12=0、@14=0x000F 全行可见，与真实文件一致）；XOR 密码码页转换主张第十三轮已驳回维持。
+
+其余维度结论（四模块合计）：生命周期/悬垂、UB（81 处 `u*_at` 边界维持）、所有权、容器/迭代器、异常安全、移动、浮点（除 #41）、模板、C++26 专项（无 execution/contracts/reflection/simd/占位符）、性能均未发现问题；并发维度 #34（库内单线程立场其余成立）；错误处理 #33/#35。XOR 解密全路径（#24 后）对 len 1..15 奇偶逐值与 [MS-OFFCRYPTO] 2.3.7.2/2.3.7.3 伪码等价推演并经真实 Excel XOR 文件 420 格端到端实证；RC4 写侧密钥派生与 FILEPASS 布局与 [MS-OFFCRYPTO] 2.3.6.1/2.3.6.2 逐步核对一致；CFB 头/FAT/DIFAT 扩展/目录项/mini 阈值 4095|4096 边界/预算扩容路径逐项复核维持第九至十三轮结论。
+
+规范符合性复核（风格项，不入缺陷表）：`import std;`、无 try/catch、无 C 风格转换、无函数指针、无裸 new/delete（botanc 封装层内除外，既定形态）合规；注释违规即 #36（升表因系硬规则且前两轮结论有误）。另记：`formula/rpn.cpp:265/741` 使用 `std::to_string`（cpp26.md 输出节要求 to_chars，第十一轮「to_chars 选型合规」结论对此二行有误），风格项不入表，可随手替换。
+
+验证：本轮纯审查无代码改动，三编排 96/96 维持第十三轮修复后状态。上轮（第十三轮修复后）新增 0，本轮新增 0 BLOCKER + 1 CRITICAL + 4 MAJOR + 5 MINOR，未收敛；#33 为数据损毁面须优先修复，#37/#38/#39 为真实文件公式文本丢失面（同 #20/#21 严重性带）。
+
+### 第十四轮修复（同日）
+
+33–42 全部修复（见上）：
+
+- **#33 [CRITICAL] rename 回退删原文件**：删除 `fs.cpp` 的 remove-目标-再重试块；rename 失败仅清理临时文件返回 `kWrite`，原文件全程不动。本平台（LLVM/Win32）`filesystem::rename` 实测原生替换已存在目标，回退块无存在必要。
+- **#34 [MAJOR] 固定临时名**：`temp_suffix()` 以 `std::random_device` 两次 32 位抽取得十六进制后缀（与 crypt `random_bytes` 同源随机），临时名 `目标.<hex>.tmp`，同目录保证 rename 原子性。`fs_atomic_write` 强化为目录级扫描（前缀 `fs_atomic_case.` 且以 `.tmp` 结尾的残留即失败）。
+- **#35 [MINOR] 解密不幂等**：解密成功后将 FILEPASS 记录中和——id 两字节与体清零、**保留 len 字段**。首版整记录（58 字节）清零破坏记录游走对齐（58%4=2，后续 WINDOW1 头错位被 `crypt_roundtrip` 回归当场拦下），保 len 后记录游走完整（探针复验：`pos 8 id 0x0000 len 54` → `pos 66 id 0x003d`），`find_file_pass` 不再命中、二次调用恒 no-op 成功。新用例 `crypt_idempotent`（XOR 流两次解密，第二次后字节与第一次快照逐字节一致）。
+- **#36 [MINOR] 注释违规**：crypt.cpp 5 处、botan.hpp 2 行、botan.cpp 尾注共 8 处删除；src 树代码文件注释归零（实测 grep 复核）。
+- **#37 [MAJOR] tAttrChoose 布局**：attr 分支捕获 data 字段为 cxtab，`need(cxtab*2)` 后 `st_pos += cxtab*2`，删去 rgxtab[0] 当条目数与额外 +2 的错读。新用例 `formula_attr_choose`（`=CHOOSE(1,A1,B2)` rgce 含 2 条跳表解码得全文本；截断 2 字节拒绝）。
+- **#38 [MAJOR] ptgSpace**：新增 `ku1_ptg_space=0x18` 分支跳 2 字节（输出不重建空格，语义无损）。新用例 `formula_ptg_space`（`SUM(1)` 前导空格 token、`1+2` 操作数间空格 token 两断言）。
+- **#39 [MAJOR] ptgArray**：`decode_rpn` 增第五参 `sp_array`（默认 `{}`，既有调用不动），reader 三调用点（FORMULA@22/SHRFMLA@10/ARRAY@14）传 rgce 后续尾段；rgce 内跳 7 字节保留 token，常量块按 POI `ArrayPtg`/`ConstantValueParser` 取证布局解码（`cols-1(1)+rows-1(2)+元素[grbit+载荷]`，五型：空/数值/字符串 8|16 位/布尔/错误），渲染 `{1,2;TRUE,#DIV/0!}` 型文本，字符串值带引号转义、未知 grbit 或非有限数值整条降级。新用例 `formula_array_const`（2×2 混合型、1×2 空+字符串、无尾段拒绝三断言）。编码侧 `{` 字面量维持子集（失败干净），边界登记入 ARCHITECTURE.md 遗留缺口。
+- **#40 [MINOR] 编码子文法**：补空参数（调用实参循环遇 `,`/`)` 直接产 kMissArg 节点发 0x16，`IF(A1,,B2)`/`IF(A1,)`/`IF(,A1)` 往返字节稳定）与冒号区链（kIdent 分支循环，首对 ptgArea + 后续 ptgRange 二元链，`A1:B2:C3`/`SUM(A1:B2:C3,,5)` 往返字节稳定；解码侧 ptgRange 右操作数原子免括号使链文本无冗余括号）。交集运算符（空格 isect）维持编码子集（需词法器保留空格语义，风险收益比不划算，失败干净），登记 ARCHITECTURE.md。新用例 `formula_roundtrip_gaps`（5 条公式文本与字节双重稳定断言）。
+- **#41 [MINOR] ptgNum 非有限**：ptgNum 分支 `std::isfinite` 门控，NaN/±Inf 整条降级（fail-closed，较报告原建议「落 "0"」更严——不发明值）。新用例 `formula_nonfinite`（NaN 拒、Inf 拒、1.5 正常）。
+- **#42 [MINOR] merge 重叠/重复**：eFull 校验块增排序（r1,c1）+ 行窗扫描的重叠检测（重复区间为重叠子集，命中报 `kInvalid` "merge ranges overlap: 表名"）；另增合并数 4096 上限（`serialize_sheet` 顶部、两模式同生效，兼护重叠校验 O(n²) 面不被海量区间放大，与 #18 字体上限同构）。新用例 `write_merge_overlap`（重叠拒、重复拒、并列过、4097 条拒）。
+
+测试基建：`karr_cases` 91→98（8 新用例 + `fs_atomic_write` 强化），`--list`/`--all` 同步；排障记录两条（探针实证）：`ByteBuilder::take()` 移动语义使 `rgce.vec` 复用变空向量致 `resize(SIZE_MAX)` 抛 `length_error`（测试侧改为 take 前拷贝）；#35 首版对齐缺陷如上。
+
+验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（单元 98 用例全过 + unit_all + xlrd/synth/write/encrypted 四对拍），重编译零 warning。上轮新增 0，本轮新增 1 CRITICAL + 4 MAJOR + 5 MINOR 已全部修复。**审查已收敛，可结束。**

@@ -163,6 +163,7 @@ constexpr std::uint8_t ku1_ptg_percent = 0x14;
 constexpr std::uint8_t ku1_ptg_paren = 0x15;
 constexpr std::uint8_t ku1_ptg_missarg = 0x16;
 constexpr std::uint8_t ku1_ptg_str = 0x17;
+constexpr std::uint8_t ku1_ptg_space = 0x18;
 constexpr std::uint8_t ku1_ptg_attr = 0x19;
 constexpr std::uint8_t ku1_ptg_err = 0x1C;
 constexpr std::uint8_t ku1_ptg_bool = 0x1D;
@@ -181,6 +182,7 @@ constexpr std::uint8_t ku1_ptg_ref_err = 0x0A;
 constexpr std::uint8_t ku1_ptg_area_err = 0x0B;
 constexpr std::uint8_t ku1_ptg_refn = 0x0C;
 constexpr std::uint8_t ku1_ptg_arean = 0x0D;
+constexpr std::uint8_t ku1_ptg_array = 0x00;
 
 constexpr int kInt4_prec_cmp = 1;
 constexpr int kInt4_prec_concat = 2;
@@ -363,6 +365,8 @@ struct RpnReader {
   std::uint16_t u2_row{0};
   std::uint16_t u2_col{0};
   bool b_biff5{false};
+  std::span<const std::byte> sp_extra{};
+  std::size_t st_extra{0};
   std::vector<Node> vec_stack;
   RpnText result{};
   bool b_ok{true};
@@ -389,6 +393,32 @@ struct RpnReader {
   auto f8_next() -> double {
     const double kFp{core::f8_at(sp, st_pos)};
     st_pos += 8;
+    return kFp;
+  }
+
+  auto need_extra(std::size_t st_n) -> bool {
+    b_ok = b_ok && st_extra + st_n <= sp_extra.size();
+    return b_ok;
+  }
+
+  auto u1_extra() -> std::uint8_t {
+    const std::uint8_t ku1_v{
+        std::to_integer<std::uint8_t>(sp_extra[st_extra])};
+    st_extra += 1;
+    return ku1_v;
+  }
+
+  auto u2_extra() -> std::uint16_t {
+    const std::uint16_t ku2_v{static_cast<std::uint16_t>(
+        std::to_integer<std::uint8_t>(sp_extra[st_extra]) |
+        (std::to_integer<std::uint8_t>(sp_extra[st_extra + 1]) << 8))};
+    st_extra += 2;
+    return ku2_v;
+  }
+
+  auto f8_extra() -> double {
+    const double kFp{core::f8_at(sp_extra, st_extra)};
+    st_extra += 8;
     return kFp;
   }
 
@@ -560,6 +590,111 @@ struct RpnReader {
               kInt4_prec_atom});
   }
 
+  auto array_text() -> std::string {
+    if (!need_extra(3)) {
+      return {};
+    }
+    const std::size_t kst_cols{std::size_t{u1_extra()} + 1};
+    const std::size_t kst_rows{std::size_t{u2_extra()} + 1};
+    std::string str_out{"{"};
+    for (std::size_t st_r{0}; st_r < kst_rows; ++st_r) {
+      for (std::size_t st_c{0}; st_c < kst_cols; ++st_c) {
+        if (st_r != 0 && st_c == 0) {
+          str_out.push_back(';');
+        } else if (st_r != 0 || st_c != 0) {
+          str_out.push_back(',');
+        }
+        if (!need_extra(1)) {
+          return {};
+        }
+        switch (u1_extra()) {
+          case 0x00: {
+            if (!need_extra(8)) {
+              return {};
+            }
+            st_extra += 8;
+            break;
+          }
+          case 0x01: {
+            if (!need_extra(8)) {
+              return {};
+            }
+            const double kfp{f8_extra()};
+            if (!std::isfinite(kfp)) {
+              b_ok = false;
+              return {};
+            }
+            str_out += num_text(kfp);
+            break;
+          }
+          case 0x02: {
+            if (!need_extra(3)) {
+              return {};
+            }
+            const std::uint16_t ku2_cch{u2_extra()};
+            const std::uint8_t ku1_flags{u1_extra()};
+            std::string str_raw;
+            if ((ku1_flags & 0x01) != 0) {
+              if (!need_extra(std::size_t{ku2_cch} * 2)) {
+                return {};
+              }
+              const std::size_t kst_start{st_extra};
+              st_extra += std::size_t{ku2_cch} * 2;
+              str_raw = u16_units_to_utf8(sp_extra.subspan(kst_start),
+                                          ku2_cch);
+            } else {
+              if (!need_extra(ku2_cch)) {
+                return {};
+              }
+              str_raw.reserve(ku2_cch);
+              for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
+                core::latin1_push(str_raw, u1_extra());
+              }
+            }
+            str_out += quote_text(str_raw);
+            break;
+          }
+          case 0x04: {
+            if (!need_extra(8)) {
+              return {};
+            }
+            const std::uint8_t ku1_b{u1_extra()};
+            if (ku1_b > 1) {
+              b_ok = false;
+              return {};
+            }
+            st_extra += 7;
+            str_out += ku1_b != 0 ? "TRUE" : "FALSE";
+            break;
+          }
+          case 0x10: {
+            if (!need_extra(8)) {
+              return {};
+            }
+            const std::uint16_t ku2_code{u2_extra()};
+            if (ku2_code > 0xFF) {
+              b_ok = false;
+              return {};
+            }
+            const auto o_text{err_text(static_cast<std::uint8_t>(ku2_code))};
+            if (!o_text) {
+              b_ok = false;
+              return {};
+            }
+            st_extra += 6;
+            str_out += *o_text;
+            break;
+          }
+          default:
+            b_ok = false;
+            return {};
+        }
+      }
+    }
+    str_out.push_back('}');
+    return str_out;
+  }
+
   auto push_call(std::string_view str_name, std::uint32_t u4_args) -> void {
     std::vector<Node> vec_args_rev;
     vec_args_rev.reserve(u4_args);
@@ -596,21 +731,24 @@ struct RpnReader {
         result.u2_base_col = u2_next();
         continue;
       }
+      if (ku1_ptg == ku1_ptg_space) {
+        if (!need(2)) {
+          break;
+        }
+        st_pos += 2;
+        continue;
+      }
       if (ku1_ptg == ku1_ptg_attr) {
         if (!need(3)) {
           break;
         }
         const std::uint8_t ku1_type{u1_next()};
-        u2_next();
+        const std::uint16_t ku2_data{u2_next()};
         if ((ku1_type & 0x04) != 0) {
-          if (!need(2)) {
+          if (!need(std::size_t{ku2_data} * 2)) {
             break;
           }
-          const std::uint16_t ku2_nc{u2_next()};
-          if (!need(2 + std::size_t{ku2_nc} * 2)) {
-            break;
-          }
-          st_pos += 2 + std::size_t{ku2_nc} * 2;
+          st_pos += std::size_t{ku2_data} * 2;
         }
         continue;
       }
@@ -675,9 +813,19 @@ struct RpnReader {
           push(Node{o_left->str + "," + o_right->str, 0});
           continue;
         }
-        case ku1_ptg_range:
-          push_binary(":", kInt4_prec_atom);
+        case ku1_ptg_range: {
+          const auto o_right{pop()};
+          const auto o_left{pop()};
+          if (!o_left || !o_right) {
+            break;
+          }
+          push(Node{wrap_left(*o_left, kInt4_prec_atom) + ":" +
+                        (o_right->int4_prec < kInt4_prec_atom
+                             ? "(" + o_right->str + ")"
+                             : o_right->str),
+                    kInt4_prec_atom});
           continue;
+        }
         case ku1_ptg_uplus: {
           const auto o_v{pop()};
           if (!o_v) {
@@ -745,7 +893,12 @@ struct RpnReader {
           if (!need(8)) {
             break;
           }
-          push(Node{num_text(f8_next()), kInt4_prec_atom});
+          const double kfp{f8_next()};
+          if (!std::isfinite(kfp)) {
+            b_ok = false;
+            break;
+          }
+          push(Node{num_text(kfp), kInt4_prec_atom});
           continue;
         }
         default:
@@ -760,6 +913,14 @@ struct RpnReader {
       }
       const std::uint8_t ku1_id{static_cast<std::uint8_t>(ku1_ptg & 0x1F)};
       switch (ku1_id) {
+        case ku1_ptg_array: {
+          if (!need(7)) {
+            break;
+          }
+          st_pos += 7;
+          push(Node{array_text(), kInt4_prec_atom});
+          continue;
+        }
         case ku1_ptg_func: {
           if (!need(2)) {
             break;
@@ -1171,6 +1332,7 @@ struct Ast {
     kPct,
     kBin,
     kParen,
+    kMissArg,
   };
   E e_kind{E::kNum};
   double fp8_num{0.0};
@@ -1488,11 +1650,18 @@ struct Parser {
           node.u2_func = p_def->u2_index;
           if (peek().e_kind != Tok::E::kRP) {
             while (true) {
-              auto res_arg{parse_cmp()};
-              if (!res_arg) {
-                return res_arg;
+              if (peek().e_kind == Tok::E::kComma ||
+                  peek().e_kind == Tok::E::kRP) {
+                Ast miss;
+                miss.e_kind = Ast::E::kMissArg;
+                node.vec_args.push_back(std::move(miss));
+              } else {
+                auto res_arg{parse_cmp()};
+                if (!res_arg) {
+                  return res_arg;
+                }
+                node.vec_args.push_back(std::move(*res_arg));
               }
-              node.vec_args.push_back(std::move(*res_arg));
               if (peek().e_kind == Tok::E::kComma) {
                 st_pos += 1;
                 continue;
@@ -1524,15 +1693,35 @@ struct Parser {
           if (!o_ref2) {
             return fail_msg("formula range second ref invalid");
           }
-          st_pos += 1;
           if (o_ref->u2_row > o_ref2->u2_row ||
               o_ref->u2_col > o_ref2->u2_col) {
             return fail_msg("formula range inverted");
           }
+          st_pos += 1;
           Ast node;
           node.e_kind = Ast::E::kRange;
           node.ref_a = *o_ref;
           node.ref_b = *o_ref2;
+          while (peek().e_kind == Tok::E::kColon) {
+            st_pos += 1;
+            if (peek().e_kind != Tok::E::kIdent) {
+              return fail_msg("formula range ref missing");
+            }
+            const auto o_next{parse_ref_word(peek().str_text)};
+            if (!o_next) {
+              return fail_msg("formula range ref invalid");
+            }
+            st_pos += 1;
+            Ast right;
+            right.e_kind = Ast::E::kRef;
+            right.ref_a = *o_next;
+            Ast bin;
+            bin.e_kind = Ast::E::kBin;
+            bin.u1_op = ku1_ptg_range;
+            bin.vec_kids.push_back(std::move(node));
+            bin.vec_kids.push_back(std::move(right));
+            node = std::move(bin);
+          }
           return node;
         }
         Ast node;
@@ -1602,6 +1791,10 @@ auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
         continue;
       case Ast::E::kErr:
         out.u1(ku1_ptg_err).u1(p_node->u1_err);
+        vec_stack.pop_back();
+        continue;
+      case Ast::E::kMissArg:
+        out.u1(ku1_ptg_missarg);
         vec_stack.pop_back();
         continue;
       case Ast::E::kRef: {
@@ -1686,7 +1879,8 @@ auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
 }
 
 auto decode_rpn(std::span<const std::byte> sp_rpn, std::uint16_t u2_row,
-                std::uint16_t u2_col, bool b_biff5) -> std::optional<RpnText> {
+                std::uint16_t u2_col, bool b_biff5,
+                std::span<const std::byte> sp_array) -> std::optional<RpnText> {
   if (sp_rpn.empty()) {
     return std::nullopt;
   }
@@ -1695,6 +1889,7 @@ auto decode_rpn(std::span<const std::byte> sp_rpn, std::uint16_t u2_row,
   reader.u2_row = u2_row;
   reader.u2_col = u2_col;
   reader.b_biff5 = b_biff5;
+  reader.sp_extra = sp_array;
   return reader.run();
 }
 

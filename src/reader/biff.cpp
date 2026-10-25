@@ -987,7 +987,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           if (ku4_cce > 0 && sp.size() >= 22 &&
               sp.size() - 22 >= ku4_cce) {
             const auto o_dec{formula::decode_rpn(
-                sp.subspan(22, ku4_cce), ku2_row, ku2_col, wb.b_biff5)};
+                sp.subspan(22, ku4_cce), ku2_row, ku2_col, wb.b_biff5,
+                sp.subspan(22 + std::size_t{ku4_cce}))};
             if (o_dec) {
               if (o_dec->b_shared) {
                 vec_shared_pend.push_back(SharedPend{
@@ -1008,7 +1009,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           const std::uint32_t ku4_cce{u2_at(sp, 8)};
           if (ku4_cce > 0 && 10 + std::size_t{ku4_cce} <= sp.size()) {
             const auto o_dec{formula::decode_rpn(
-                sp.subspan(10, ku4_cce), ku2_r1, ku2_c1, wb.b_biff5)};
+                sp.subspan(10, ku4_cce), ku2_r1, ku2_c1, wb.b_biff5,
+                sp.subspan(10 + std::size_t{ku4_cce}))};
             if (o_dec && !o_dec->str_formula.empty()) {
               map_shared[fn_shared_key(ku2_r1, ku2_c1)] =
                   std::move(o_dec->str_formula);
@@ -1024,7 +1026,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           const std::uint32_t ku4_cce{u2_at(sp, 12)};
           if (ku4_cce > 0 && 14 + std::size_t{ku4_cce} <= sp.size()) {
             const auto o_dec{formula::decode_rpn(
-                sp.subspan(14, ku4_cce), ku2_r1, ku2_c1, wb.b_biff5)};
+                sp.subspan(14, ku4_cce), ku2_r1, ku2_c1, wb.b_biff5,
+                sp.subspan(14 + std::size_t{ku4_cce}))};
             if (o_dec && !o_dec->str_formula.empty()) {
               map_shared[fn_shared_key(ku2_r1, ku2_c1)] =
                   std::move(o_dec->str_formula);

@@ -2698,7 +2698,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 91> karr_cases{
+constexpr std::array<std::string_view, 98> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -2730,7 +2730,10 @@ constexpr std::array<std::string_view, 91> karr_cases{
     "crypt_vectors", "crypt_roundtrip", "crypt_errors",
     "xor_even_password", "rc4_salt_clamp", "formula_long_chain",
     "formula_rel_flags", "merge_span_coords", "write_formula_nan",
-    "label_continue", "fs_atomic_write"};
+    "label_continue", "fs_atomic_write",
+    "formula_attr_choose", "formula_ptg_space", "formula_array_const",
+    "formula_roundtrip_gaps", "formula_nonfinite", "crypt_idempotent",
+    "write_merge_overlap"};
 
 auto case_crypt_vectors() -> int {
   using cppxls::core::CryptInfo;
@@ -3234,10 +3237,232 @@ auto case_fs_atomic_write() -> int {
     return 1;
   }
   std::filesystem::remove(pth, ec_remove);
-  std::filesystem::path pth_tmp{pth};
-  pth_tmp += ".tmp";
-  if (std::filesystem::exists(pth_tmp)) {
-    std::println("temp file left behind");
+  std::filesystem::directory_iterator it_dir{"."};
+  for (const auto& entry : it_dir) {
+    const std::string str_name{entry.path().filename().string()};
+    if (str_name.starts_with("fs_atomic_case.") && str_name.ends_with(".tmp")) {
+      std::println("temp file left behind: {}", str_name);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+auto case_formula_attr_choose() -> int {
+  ByteBuilder rgce;
+  rgce.u1(0x1E).u2(1);
+  rgce.u1(0x19).u1(0x04).u2(2).u2(13).u2(23);
+  rgce.u1(0x44).u2(0).u2(0xC000);
+  rgce.u1(0x44).u2(1).u2(0xC001);
+  rgce.u1(0x42).u1(3).u2(100);
+  const std::vector<std::byte> vec_full{rgce.vec};
+  const auto o_dec{cppxls::formula::decode_rpn(rgce.take(), 4, 4, false)};
+  if (!o_dec || o_dec->str_formula != "CHOOSE(1,A1,B2)") {
+    std::println("choose decode [{}]",
+                 o_dec ? o_dec->str_formula : std::string{"failed"});
+    return 1;
+  }
+  std::vector<std::byte> vec_cut{vec_full};
+  vec_cut.resize(vec_cut.size() - 2);
+  if (cppxls::formula::decode_rpn(vec_cut, 4, 4, false)) {
+    std::println("truncated choose accepted");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_ptg_space() -> int {
+  ByteBuilder rgce_sum;
+  rgce_sum.u1(0x18).u1(0x28).u1(1).u1(0x1E).u2(1).u1(0x42).u1(1).u2(4);
+  const auto o_sum{cppxls::formula::decode_rpn(rgce_sum.take(), 0, 0, false)};
+  if (!o_sum || o_sum->str_formula != "SUM(1)") {
+    std::println("space sum [{}]",
+                 o_sum ? o_sum->str_formula : std::string{"failed"});
+    return 1;
+  }
+  ByteBuilder rgce_add;
+  rgce_add.u1(0x1E).u2(1).u1(0x18).u1(0x21).u1(1).u1(0x1E).u2(2).u1(0x03);
+  const auto o_add{cppxls::formula::decode_rpn(rgce_add.take(), 0, 0, false)};
+  if (!o_add || o_add->str_formula != "1+2") {
+    std::println("space add [{}]",
+                 o_add ? o_add->str_formula : std::string{"failed"});
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_array_const() -> int {
+  ByteBuilder rgce;
+  rgce.u1(0x40);
+  for (int i{0}; i < 7; ++i) {
+    rgce.u1(0);
+  }
+  ByteBuilder extra;
+  extra.u1(1).u2(1);
+  extra.u1(0x01).f8(1.0);
+  extra.u1(0x01).f8(2.5);
+  extra.u1(0x04).u1(1).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
+  extra.u1(0x10).u2(7).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
+  const auto o_arr{cppxls::formula::decode_rpn(rgce.take(), 0, 0, false,
+                                               extra.take())};
+  if (!o_arr || o_arr->str_formula != "{1,2.5;TRUE,#DIV/0!}") {
+    std::println("array decode [{}]",
+                 o_arr ? o_arr->str_formula : std::string{"failed"});
+    return 1;
+  }
+  ByteBuilder rgce2;
+  rgce2.u1(0x40);
+  for (int i{0}; i < 7; ++i) {
+    rgce2.u1(0);
+  }
+  ByteBuilder extra2;
+  extra2.u1(1).u2(0);
+  extra2.u1(0x00).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
+  extra2.u1(0x02).u2(1).u1(0x00).u1('a');
+  const auto o_arr2{cppxls::formula::decode_rpn(rgce2.take(), 0, 0, false,
+                                                extra2.take())};
+  if (!o_arr2 || o_arr2->str_formula != "{,\"a\"}") {
+    std::println("array decode 2 [{}]",
+                 o_arr2 ? o_arr2->str_formula : std::string{"failed"});
+    return 1;
+  }
+  ByteBuilder rgce3;
+  rgce3.u1(0x40);
+  for (int i{0}; i < 7; ++i) {
+    rgce3.u1(0);
+  }
+  if (cppxls::formula::decode_rpn(rgce3.take(), 0, 0, false)) {
+    std::println("array without extra accepted");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_roundtrip_gaps() -> int {
+  for (const std::string_view kstr :
+       {"IF(A1,,B2)", "IF(A1,)", "IF(,A1)", "A1:B2:C3",
+        "SUM(A1:B2:C3,,5)"}) {
+    const auto res_enc{cppxls::formula::encode_rpn(kstr)};
+    if (!res_enc) {
+      std::println("encode failed: {} ({})", kstr,
+                   res_enc.error().str_message);
+      return 1;
+    }
+    const auto o_dec{cppxls::formula::decode_rpn(*res_enc, 0, 0, false)};
+    if (!o_dec || o_dec->str_formula != kstr) {
+      std::println("decode {}: got {}", kstr,
+                   o_dec ? o_dec->str_formula : std::string{"failed"});
+      return 1;
+    }
+    const auto res_enc2{cppxls::formula::encode_rpn(o_dec->str_formula)};
+    if (!res_enc2 || *res_enc2 != *res_enc) {
+      std::println("re-encode differs: {}", kstr);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+auto case_formula_nonfinite() -> int {
+  ByteBuilder rgce_nan;
+  rgce_nan.u1(0x1F).f8(std::numeric_limits<double>::quiet_NaN());
+  if (cppxls::formula::decode_rpn(rgce_nan.take(), 0, 0, false)) {
+    std::println("nan ptgNum accepted");
+    return 1;
+  }
+  ByteBuilder rgce_inf;
+  rgce_inf.u1(0x1F).f8(std::numeric_limits<double>::infinity());
+  if (cppxls::formula::decode_rpn(rgce_inf.take(), 0, 0, false)) {
+    std::println("inf ptgNum accepted");
+    return 1;
+  }
+  ByteBuilder rgce_ok;
+  rgce_ok.u1(0x1F).f8(1.5);
+  const auto o_ok{cppxls::formula::decode_rpn(rgce_ok.take(), 0, 0, false)};
+  if (!o_ok || o_ok->str_formula != "1.5") {
+    std::println("finite ptgNum [{}]",
+                 o_ok ? o_ok->str_formula : std::string{"failed"});
+    return 1;
+  }
+  return 0;
+}
+
+auto case_crypt_idempotent() -> int {
+  const std::u16string str16_pw{u"pw"};
+  ByteBuilder xor_stream;
+  xor_stream.u2(0x0809).u2(4).u2(0x0600).u2(0x0005);
+  const std::uint16_t ku2_verify{static_cast<std::uint16_t>(
+      cppxls::core::xor_verify_word(str16_pw) ^ 0xCE4B)};
+  xor_stream.u2(0x002F).u2(6).u2(0x0000).u2(0x0000).u2(ku2_verify);
+  xor_stream.u2(0x0203).u2(14).u2(0).u2(0).u2(0).f8(1.0);
+  xor_stream.u2(0x000A).u2(0);
+  std::vector<std::byte> vec_xor{xor_stream.vec};
+  const auto res_dec{cppxls::core::decrypt_workbook_stream(
+      vec_xor, std::optional<std::u16string_view>{
+                   std::u16string_view{str16_pw}})};
+  if (!res_dec) {
+    std::println("first decrypt failed: {}", res_dec.error().str_message);
+    return 1;
+  }
+  const std::vector<std::byte> vec_snapshot{vec_xor};
+  const auto res_dec2{cppxls::core::decrypt_workbook_stream(
+      vec_xor, std::optional<std::u16string_view>{
+                   std::u16string_view{str16_pw}})};
+  if (!res_dec2) {
+    std::println("second decrypt failed: {}", res_dec2.error().str_message);
+    return 1;
+  }
+  if (vec_xor != vec_snapshot) {
+    std::println("second decrypt mutated stream");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_merge_overlap() -> int {
+  const auto fn_wb{[](std::vector<cppxls::core::MergeRange> vec_merges) {
+    cppxls::writer::WriteWorkbook wb;
+    cppxls::writer::WriteSheet sheet;
+    sheet.str_name = "S";
+    sheet.vec_cells = {
+        cppxls::writer::WriteCell{.u2_row = 0, .u2_col = 0, .fp8_value = 1.0}};
+    sheet.vec_merges = std::move(vec_merges);
+    wb.vec_sheets = {std::move(sheet)};
+    return wb;
+  }};
+  const auto res_overlap{cppxls::writer::write_workbook_bytes(fn_wb(
+      {cppxls::core::MergeRange{0, 1, 0, 1},
+       cppxls::core::MergeRange{1, 2, 0, 1}}))};
+  if (res_overlap ||
+      res_overlap.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("overlap merges not rejected");
+    return 1;
+  }
+  const auto res_dup{cppxls::writer::write_workbook_bytes(fn_wb(
+      {cppxls::core::MergeRange{0, 1, 0, 1},
+       cppxls::core::MergeRange{0, 1, 0, 1}}))};
+  if (res_dup || res_dup.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("duplicate merges not rejected");
+    return 1;
+  }
+  const auto res_ok{cppxls::writer::write_workbook_bytes(fn_wb(
+      {cppxls::core::MergeRange{0, 1, 0, 1},
+       cppxls::core::MergeRange{0, 1, 3, 4}}))};
+  if (!res_ok) {
+    std::println("disjoint merges rejected: {}", res_ok.error().str_message);
+    return 1;
+  }
+  std::vector<cppxls::core::MergeRange> vec_many;
+  for (std::size_t st_r{0}; st_r <= 4096; ++st_r) {
+    vec_many.push_back(
+        cppxls::core::MergeRange{static_cast<std::uint16_t>(st_r),
+                                 static_cast<std::uint16_t>(st_r), 0, 0});
+  }
+  const auto res_many{
+      cppxls::writer::write_workbook_bytes(fn_wb(std::move(vec_many)))};
+  if (res_many ||
+      res_many.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("too many merges not rejected");
     return 1;
   }
   return 0;
@@ -3514,6 +3739,27 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "fs_atomic_write") {
     return case_fs_atomic_write();
+  }
+  if (str_case == "formula_attr_choose") {
+    return case_formula_attr_choose();
+  }
+  if (str_case == "formula_ptg_space") {
+    return case_formula_ptg_space();
+  }
+  if (str_case == "formula_array_const") {
+    return case_formula_array_const();
+  }
+  if (str_case == "formula_roundtrip_gaps") {
+    return case_formula_roundtrip_gaps();
+  }
+  if (str_case == "formula_nonfinite") {
+    return case_formula_nonfinite();
+  }
+  if (str_case == "crypt_idempotent") {
+    return case_crypt_idempotent();
+  }
+  if (str_case == "write_merge_overlap") {
+    return case_write_merge_overlap();
   }
   std::println("unknown case: {}", str_case);
   return 2;

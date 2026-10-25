@@ -12,7 +12,7 @@ namespace {
 using HashPtr = std::unique_ptr<Botan::HashFunction>;
 using StreamPtr = std::unique_ptr<Botan::StreamCipher>;
 
-}  // namespace
+}
 
 void* md5_new() {
   return new HashPtr{Botan::HashFunction::create_or_throw("MD5")};

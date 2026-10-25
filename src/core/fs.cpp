@@ -26,10 +26,28 @@ auto read_file_bytes(const std::filesystem::path& pth_file)
   return vec_data;
 }
 
+namespace {
+
+auto temp_suffix() -> std::string {
+  std::random_device rnd{};
+  std::array<char, 32> arr_buf{};
+  std::string str_out;
+  for (int i{0}; i < 2; ++i) {
+    const auto res_hex{std::to_chars(arr_buf.data(),
+                                     arr_buf.data() + arr_buf.size(),
+                                     rnd(), 16)};
+    str_out.append(arr_buf.data(),
+                   static_cast<std::size_t>(res_hex.ptr - arr_buf.data()));
+  }
+  return str_out;
+}
+
+}
+
 auto write_file_bytes(const std::filesystem::path& pth_file,
                       std::span<const std::byte> sp_data) -> Result<void> {
   std::filesystem::path pth_tmp{pth_file};
-  pth_tmp += ".tmp";
+  pth_tmp += "." + temp_suffix() + ".tmp";
   {
     std::ofstream fs_out{pth_tmp, std::ios::binary | std::ios::trunc};
     if (!fs_out) {
@@ -48,12 +66,6 @@ auto write_file_bytes(const std::filesystem::path& pth_file,
   }
   std::error_code ec_rename{};
   std::filesystem::rename(pth_tmp, pth_file, ec_rename);
-  if (ec_rename) {
-    std::error_code ec_remove{};
-    std::filesystem::remove(pth_file, ec_remove);
-    ec_rename.clear();
-    std::filesystem::rename(pth_tmp, pth_file, ec_rename);
-  }
   if (ec_rename) {
     std::error_code ec_cleanup;
     std::filesystem::remove(pth_tmp, ec_cleanup);
