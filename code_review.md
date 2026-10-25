@@ -292,3 +292,37 @@
 测试基建：`karr_cases` 91→98（8 新用例 + `fs_atomic_write` 强化），`--list`/`--all` 同步；排障记录两条（探针实证）：`ByteBuilder::take()` 移动语义使 `rgce.vec` 复用变空向量致 `resize(SIZE_MAX)` 抛 `length_error`（测试侧改为 take 前拷贝）；#35 首版对齐缺陷如上。
 
 验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（单元 98 用例全过 + unit_all + xlrd/synth/write/encrypted 四对拍），重编译零 warning。上轮新增 0，本轮新增 1 CRITICAL + 4 MAJOR + 5 MINOR 已全部修复。**审查已收敛，可结束。**
+
+## 第十五轮（2026-10-25）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（24 文件 6013 行，第三方 botan 副本除外），对照 `../cpp26.md` 规范。四模块（core / formula / reader / writer）并行独立审查 + 逐条人工复核（[MS-XLS] 官方页原文取证、LibreOffice `excform.cxx` 源码取证、msoffcrypto 6.0.0 逐算法对拍、测试夹具逐字节复核）。基线 #1–42 复核无回归；第十三/十四轮修复态全部确认在位。产出 **1 CRITICAL + 1 MAJOR + 7 MINOR**。
+
+43. **[CRITICAL] tAttrChoose 跳表少跳 2 字节，真实 CHOOSE 公式全部解码失败（`formula/rpn.cpp:747-752`，#37 修复不完整）**：[MS-XLS] PtgAttrChoose 明文：cOffset「specifies a value which is **1 less than** the number of elements in rgOffset」（rgOffset 含 cOffset+1 项：首项 + 每分支一项）；Rgce 文法 choose-expression 同构（first offset 与 (n+1)th offset 并存）。现码 `need(ku2_data*2); st_pos += ku2_data*2` 只跳 2×cOffset，少跳 2 字节——rgce 错位 → 后续 token 错读 → `b_ok=false` → 任意真实 Excel `=CHOOSE(...)` 公式整条文本丢失（同 #20/#37 严重性带）。LibreOffice `excform.cxx` AttrChoose 分支 `++nData; aIn.Ignore(nData * nFactor)`（跳 (cOffset+1)×2）交叉实证。#37 引据的 xlrd `pos += 2*itab` 系其 dump 调试工具的同型缺陷（xlrd 2.0.2 formula.py 已剥离 ptg 反编译，本不构成基准）。**回归用例 `formula_attr_choose` 向量本身按错误布局构造**（unit.cpp:3254 cOffset=2 只给 2 项 rgOffset，规格应 3 项）——修复须同步向量（`.u2(13).u2(23).u2(33)`）。最小修复：
+
+   ```cpp
+   if ((ku1_type & 0x04) != 0) {
+     const std::size_t kst_jump{std::size_t{ku2_data} + 1};
+     if (!need(kst_jump * 2)) {
+       break;
+     }
+     st_pos += kst_jump * 2;
+   }
+   ```
+
+44. **[MAJOR] BIFF5 引用类 token 一律按 BIFF8 布局解析，BIFF5 公式文本丢失/错乱（`formula/rpn.cpp:982-1052` tRef/tArea/tRefN/tAreaN 四分支）**：tRef `need(4)`/tArea `need(8)` 及 N 类同构，均为 BIFF8 布局（col u2 含 0x8000/0x4000 相对标志）；BIFF2-5 实为 **tRef 3 字节（rw u2 含行相对标志 0x8000/列相对标志 0x4000、行值掩码 0x3FFF + col u1）、tArea 6 字节（2×u2 行 + 2×u1 列）**。reader 三调用点（biff.cpp:990/1012/1029）透传 `wb.b_biff5` 且不按版本门控，biff5 仅 ptgStr 分支（rpn.cpp:453）生效——BIFF5（Excel 5/95）文件绝大多数公式（含单元格引用）错位 1-2 字节：通常 `need` 拒绝整条文本丢失，特定字节序下产出错误列号文本。附带差异：BIFF5 N 类相对引用字段语义（单元格上下文存绝对坐标、差值减基点；名称上下文 col 字节直接存相对偏移、行 14 位含 bit13 符号——LibreOffice `ExcRelToScRel` 两分支实证）。LibreOffice `excform.cxx` `case 0x24/0x25`（`ReaduInt16()+ReaduInt8()`、行掩码 0x3FFF）与 ooodocs 3.3.3 双源取证。修复：四分支按 `b_biff5` 分流尺寸与字段语义。
+45. **[MINOR] 0x18 是 PtgElf*/PtgSxName 族，非「ptgSpace」，跳 2 字节错位（`formula/rpn.cpp:734-739` + 常量 :166，#38 前提证伪）**：[MS-XLS] Ptg 索引表明文：首字节 0x18 时第二字节 MUST ∈ {0x01,0x02,0x03,0x06,0x07,0x0A,0x0B,0x0D,0x0F,0x10,0x1D}（PtgElfLel/ElfRw/ElfCol/ElfRwV/ElfColV/ElfRadical/ElfRadicalS/ElfColS/ElfColSV/ElfRadicalLel/SxName），**不存在 PtgSpace token**；空格真身是 PtgAttrSpace/PtgAttrSpaceSemi（0x19 0x40/0x41，4 字节），通用 attr 路径 `need(3)` 恰好正确消费——空格公式的实际支持来自 attr 路径而非 #38 的 0x18 分支。0x18 族变长布局（ElfRw 7 字节等）被固定跳 2（连 ptg 共 3 字节）后续读错位；触发面：UsesELFs=1 的 Excel 97-2000 文件（自然语言引用/透视公式，规格注 178 明言 SHOULD NOT be used）。现处理比 fail-closed 更糟（可产错误文本而非干净失败）。修复：0x18 分支改 `b_ok=false`（并入覆盖声明），删 `ku1_ptg_space` 常量；夹具 `formula_ptg_space`（unit.cpp:3276/3284，第二字节 0x28/0x21 均非合法 Elf 子类，纯按臆造规格构造）改 0x19 0x40 真布局。
+46. **[MINOR] push_call 对低优先级实参不加括号，union 实参文本歧义（`formula/rpn.cpp:708-716` 拼 713 + tList :807-814）**：tList（PtgUnion 0x10）节点 prec=0、文本含逗号，作函数实参时裸拼接——rgce `[tRef tArea tList tFuncVar]`（文法允许 union 直接作 val，无强制 PtgParen）解码得 `SUM(A1,B1:B2)`，再编码成功且变为 2 实参，静默语义改变。真实 Excel 产物因 union 语法必经用户括号（伴随 tParen、prec=atom）不受扰，仅 craft/畸形 rgce 触发。修复：push_call 实参 `prec < kInt4_prec_atom` 时加括号（与 kRange 右操作数同法）。
+47. **[MINOR] tRef/tArea 绝对分支列域 >0xFF 不校验，产出非法列文本（`formula/rpn.cpp:491-493` push_ref / :583-591 push_area_abs）**：N 类绝对分支已校验并失败（:509-512 / :548-551），非 N 类 tRef/tArea 无域检查——craft 文件 col 字段 0x3FFF 产出越界列文本（不可再编码，但解码产出非法引用文本与 fail-closed 原则相悖）。修复：两处补 `(cl & 0x3FFF) > 0xFF → b_ok=false`。
+48. **[MINOR] mem 族 token 不推进 rgcb 游标，mem+array 共存时常量错位（`formula/rpn.cpp:1002-1016` 只走 st_pos，st_extra 不动）**：RgbExtra 中 tMemArea 对应 PtgExtraMem（cce u2 + crgn u2 + crgn×8，LibreOffice `ReadExtensionMemArea` 实证），解码未消费——同公式 tMemArea 先于 ptgArray 出现时（rgcb 顺序 MUST 与 rgce 一致）`array_text` 从错误偏移读取，数组常量解码错误或假失败。修复：mem_area 分支按布局推进 st_extra，或登记「mem+array 共存不支持」。
+49. **[MINOR] iftab=0xFFFF UDF 名调用解码文本不可再编码，未入覆盖声明（`formula/rpn.cpp:943-969`）**：decode 产 `MyFunc(a)` 文本，encode `fn_def_name` 仅认内置表必拒——与 #40 同类不对称，但不在既定覆盖声明清单（ptgName/3D/`{`/isect）。修复：声明清单补记，或 decode 对 0xFFFF 直接 nullopt 保持对称。
+50. **[MINOR] mini FAT 未用项填 0 而非 FREESECT（`writer/cfb.cpp:138-147`，pad_to 零填实证 bytes.cpp:83-88）**：链项 [0, kst_mini) 写链后 `pad_to` 以 0x00 补齐扇区尾部，[kst_mini, kst_minifat×128) 恒为 0——违反 [MS-CFB] 2.3.2「未用 mini FAT 项 MUST 置 0xFFFFFFFF」（主 FAT 路径 :115 已正确预填 ku4Free，仅 mini 路径违规）。自有 reader/xlrd 只走链不游未用项故测试全绿（同 #8 csectMiniFat 自洽掩理），项目对写出面一贯取规范正确性立场。修复：mini OutBytes 先整扇区填 ku4Free 再写链，或链后对未用区间显式写 ku4Free。
+51. **[撤销 2026-10-25]** **botan.cpp 标准库头 #include（`core/botan.cpp:5-6`）不立案**：初审按「第三方豁免仅覆盖 botan_all.h 不覆盖标准库头」升表；项目规范澄清（已补入 ../cpp26.md import std 条款）：**第三方库及其边界封装文件允许以 #include 引入标准库头**——botan.cpp 为 botanc C 边界垫层 TU，与 botan.hpp 的 stddef/stdint 同属边界形态，豁免适用。第十二轮「import std 合规」结论对此文件按澄清后的规范成立，非误。
+52. **[MINOR] 三目取函数地址调用违反「严禁函数指针」（`core/crypt.cpp:73-77`）**：`(b_md5 ? botanc::md5_update : botanc::sha1_update)(p_ctx, …)` 三目两操作数退化为函数指针调用，违反 cpp26.md「函数指针处理：默认使用函数封装器，严禁使用函数指针」。修复：if/else 两分支直呼（或 botanc 增 `hash_update(bool, …)` 封装）。
+
+驳回项（不立案）：⓪ botan.cpp std 头 #include（见 #51 撤销，规范澄清豁免）；① NUMBER 路径 NaN 位型原样落盘（writer/biff.cpp:300-305）——主张与 #29 同型，但 NUMBER 记录无 FORMULA 的 0xFFFF 特殊结果标记机制，自家 reader 与 xlrd 均按 IEEE754 位透传，「跨库误判/sNaN 不友好」无可复现错误输出实证，机制不成立；② lbPlyPos >4GB u4 截断——第四轮 #9 已明示接受残留（第六轮基线复核确认），不重复报；③ tFunc（0x21）解码文本再编码恒产 tFuncVar（0x42）——Excel 等价 token、文本稳定，观察项；④ core 模块 Rc4Ctx 循环内构造理论 OOM 半解密、`vec_mask` 2× 流峰值内存——项目禁 try/catch 形态下不可修/不显著，观察项。
+
+其余维度结论（四模块合计）：生命周期/悬垂、UB（reader 71 处 `u*_at` 调用点边界式逐处核验、formula `need/need_extra` 全预检、`xor_key/array_method1` 界域证明）、所有权（botanc RAII 配对）、容器/迭代器（延迟行归并八组合矩阵复推通过）、并发（单线程既定；fs 随机后缀并发安全复验）、异常安全、移动、浮点（#29 NaN 规范化 FORMULA 路径两模式在位）、字符串编码（XOR/RC4 全算法与 msoffcrypto 6.0.0 逐算法一致含 pad 索引 `(i+count+tail*4)%16`、CryptoAPI 40 位密钥零填充、明文记录清单）、错误处理（fs 五分支全走查：失败仅清 tmp 不动原文件；FILEPASS 保 len 中和与记录游走经 msoffcrypto 同形态对拍）、模板、C++26 专项（无 execution/contracts/reflection/simd/占位符）、性能（#42 重叠校验排序+行窗算法含重复/包含/跨行交错全路径推演通过，4096 上限两模式封死 O(n²) 放大面）除上表外均未发现问题。第十四轮修复态验证：#33/#34（fs 原子写、random_device 走 Win32 rand_s 非退化形态）、#35（中和幂等）、#39（数组常量五型与 SerAr 结构逐字段吻合）、#40、#25/#26/#28、#32（LABEL CONTINUE 两路算术）、#42 全部确认在位；#37/#38 前提错误即 #43/#45。
+
+规范符合性复核（风格项，不入表）：rpn.cpp:267/889 两处 `std::to_string` 残留（第十四轮已记，行号随增量漂移，建议随手换 to_chars）；`OutBytes`/`RpnReader`/`Parser` 成员函数、`eFull/eFastRead` 枚举值、局部变量前缀维持第三至十四轮既有基线立场不阻塞；其余（无注释、无 try/catch、无 C 风格转换、无裸 new/delete、[[nodiscard]]）合规——#52 为硬规则违例升表项；botan.cpp std 头豁免见 #51 撤销。
+
+验证：本轮纯审查无代码改动，三编排 96/96 维持第十四轮修复后状态（ASan+UBSan 编排全绿复跑确认工作树）。上轮（第十四轮修复后）新增 0，本轮新增 1 CRITICAL + 1 MAJOR + 7 MINOR（#51 撤销后），**未收敛**；#43 为真实文件公式文本丢失面（同 #20/#37 带）须优先修复（连同夹具向量纠偏），#44 次之（BIFF5 支持面），#45 须同步纠正 #38 的错误规格引据记录。
