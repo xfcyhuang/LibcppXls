@@ -2698,7 +2698,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 98> karr_cases{
+constexpr std::array<std::string_view, 99> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -2730,7 +2730,7 @@ constexpr std::array<std::string_view, 98> karr_cases{
     "crypt_vectors", "crypt_roundtrip", "crypt_errors",
     "xor_even_password", "rc4_salt_clamp", "formula_long_chain",
     "formula_rel_flags", "merge_span_coords", "write_formula_nan",
-    "label_continue", "fs_atomic_write",
+    "label_continue", "string_continue", "fs_atomic_write",
     "formula_attr_choose", "formula_ptg_space", "formula_array_const",
     "formula_roundtrip_gaps", "formula_nonfinite", "crypt_idempotent",
     "write_merge_overlap"};
@@ -3210,6 +3210,83 @@ auto case_label_continue() -> int {
   if (p == nullptr || !p->opt_str || *p->opt_str != "ABCDEF") {
     std::println("label continue [{}]",
                  p && p->opt_str ? *p->opt_str : std::string{"missing"});
+    return 1;
+  }
+  return 0;
+}
+
+auto case_string_continue() -> int {
+  const auto fn_formula{[]() -> ByteBuilder {
+    ByteBuilder f;
+    f.u2(0).u2(0).u2(0);
+    f.u1(0).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0xFF).u1(0xFF);
+    f.u2(0).u4(0).u2(0);
+    return f;
+  }};
+  ByteBuilder str8;
+  str8.u2(6).u1(0x01).utf16(u"ABC");
+  ByteBuilder cont8;
+  cont8.u1(0x01).utf16(u"DEF");
+  const std::vector<std::byte> vec_stream8{globals_then(join(
+      {bof_sheet(), rec(0x0006, fn_formula().take()),
+       rec(0x0207, str8.take()), rec(0x003C, cont8.take()), eof_rec()}))};
+  const cppxls::reader::Workbook wb8{
+      open_wb(make_ole(vec_stream8, default_spec()))};
+  auto res8{cppxls::reader::parse_worksheet(wb8, 0)};
+  if (!res8) {
+    std::println("parse failed: {}", res8.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p8{sheet_cell(*res8, 0, 0)};
+  if (p8 == nullptr || !p8->opt_str || *p8->opt_str != "ABCDEF") {
+    std::println("string continue [{}]",
+                 p8 && p8->opt_str ? *p8->opt_str : std::string{"missing"});
+    return 1;
+  }
+  ByteBuilder str_cut;
+  str_cut.u2(6).u1(0x01).utf16(u"ABC");
+  const std::vector<std::byte> vec_stream_cut{globals_then(join(
+      {bof_sheet(), rec(0x0006, fn_formula().take()),
+       rec(0x0207, str_cut.take()), eof_rec()}))};
+  const cppxls::reader::Workbook wb_cut{
+      open_wb(make_ole(vec_stream_cut, default_spec()))};
+  auto res_cut{cppxls::reader::parse_worksheet(wb_cut, 0)};
+  if (!res_cut) {
+    std::println("parse cut failed: {}", res_cut.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p_cut{sheet_cell(*res_cut, 0, 0)};
+  if (p_cut == nullptr || !p_cut->opt_str || !p_cut->opt_str->empty()) {
+    std::println("string cut [{}]",
+                 p_cut && p_cut->opt_str ? *p_cut->opt_str
+                                         : std::string{"missing"});
+    return 1;
+  }
+  ByteBuilder bof5g;
+  bof5g.u2(0x0500).u2(0x0005);
+  ByteBuilder bof5s;
+  bof5s.u2(0x0500).u2(0x0010);
+  ByteBuilder str5;
+  str5.u2(4).raw("AB");
+  ByteBuilder cont5;
+  cont5.raw("CD");
+  const std::uint32_t ku4_pos{25};
+  const std::vector<std::byte> vec_stream5{join(
+      {rec(0x0809, bof5g.take()), boundsheet(ku4_pos), eof_rec(),
+       rec(0x0809, bof5s.take()), rec(0x0006, fn_formula().take()),
+       rec(0x0207, str5.take()), rec(0x003C, cont5.take()), eof_rec(),
+       pad_rec(kStPad)})};
+  const cppxls::reader::Workbook wb5{
+      open_wb(make_ole(vec_stream5, default_spec()))};
+  auto res5{cppxls::reader::parse_worksheet(wb5, 0)};
+  if (!res5) {
+    std::println("parse biff5 failed: {}", res5.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p5{sheet_cell(*res5, 0, 0)};
+  if (p5 == nullptr || !p5->opt_str || *p5->opt_str != "ABCD") {
+    std::println("string continue biff5 [{}]",
+                 p5 && p5->opt_str ? *p5->opt_str : std::string{"missing"});
     return 1;
   }
   return 0;
@@ -3736,6 +3813,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "label_continue") {
     return case_label_continue();
+  }
+  if (str_case == "string_continue") {
+    return case_string_continue();
   }
   if (str_case == "fs_atomic_write") {
     return case_fs_atomic_write();

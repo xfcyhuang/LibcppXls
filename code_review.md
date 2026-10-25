@@ -334,3 +334,29 @@
 - **#43 [CRITICAL] tAttrChoose 跳表项数**：`formula/rpn.cpp` attr 分支改 `kst_jump = (cOffset+1)·2`（rgce 内 token 总长 4+2·(cOffset+1)）。四源定谳：[MS-XLS] PtgAttrChoose「cOffset … 1 less than the number of elements in rgOffset」+ Rgce 文法 first/(n+1)th offset + LibreOffice `excform.cxx` `++nData; Ignore(nData·2)` + xlwt `ExcelFormulaParser` `struct.pack("<%dH" % (nc+1), *jump_pos)`（jump_pos 首项 `2·nc+2` 恰 token 尺寸−4；ADR-042 旁注原模型本即正确，ADR-043 误订正，本批恢复）。**夹具 `formula_attr_choose` 向量纠偏**：cOffset=2 补足 3 项 rgOffset（`.u2(13).u2(23).u2(33)`）——原向量按错误布局构造、对旧码自洽假阳性；纠偏后旧码错位解析必拒、新码通过，双向锁死。截断 -2 拒绝断言不变（funcvar iftab 掉失即 `need` 拒）。ADR-044 登记。
 
 验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（`formula_attr_choose` 纠偏向量在套内），重编译零 warning。#44–#50/#52 未修（非本轮范围），待后续批次。
+
+## 第十六轮（2026-10-25）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（24 文件 6013 行，第三方 botan 副本除外），对照 `../cpp26.md` 规范。全模块逐行人工审查 + 外部取证（LibreOffice `excform.cxx` `ReadExtensionArray` 原文取证、msoffcrypto/POI 布局比对、[MS-XLS] 5.3.1 明文记录集复核）。基线 #1–43 修复态确认在位；#44–#50/#52 未修维持（不重报）。产出 **0 BLOCKER + 0 CRITICAL + 0 MAJOR + 1 MINOR**。
+
+53. **[MINOR] STRING（0x0207）长串 CONTINUE 拼接未实现（`reader/biff.cpp:1039-1072` kString 分支，#32 同类遗留）**：#32 修复只覆盖 LABEL/RString 分支，FORMULA 字符串结果的 STRING 记录仍只在记录内取串（`sp.size() >= 3 + kst_chars` 否则静默落空）。触发：FORMULA kind=0 字符串结果超记录容量（cch 大于记录剩余字节，串体跨 CONTINUE，[MS-XLS] 2.5.3 允许）——`opt_str` 保持 FORMULA 分支置的空串，`cell_text` 输出 `""`；xlrd 对同构输入输出记录内截断部分串，跨库输出分歧。现实频率低（字符串公式结果 >8220 字符），与 #32 同带。修复：照 #32 模式构造 `StrSource`（BIFF8 `b_chars=true` 经 `read_xl_string` 续读、BIFF5 逐字节 `ansi_push`），成功后回写 `cur.st_pos`；并同步审查 kString 的 BIFF5 路径（`2 + cch` 门槛外同样无续接）。
+
+驳回项（不立案）：
+- ⓪ **数组常量 SerAr 布局重疑（#43 型自洽夹具风险排查）**：对 `formula_array_const` 夹具按"夹具即按实现信念构造"风险重新取证——LibreOffice `excform.cxx` `ExcelToSc::ReadExtensionArray`（master 原文）逐字节比对：`nc(1)+1 / rw(2)+1`、EMPTY `grbit+Ignore(8)`、DOUBLE `grbit+8`、STRING `cch(2)+flags(1)+串体`、BOOL `byte+Ignore(7)`、ERROR `byte+Ignore(7)`——与 `rpn.cpp array_text` 五型消费量（8/8/3+体/8/8 载荷，即 grbit 后 8/8/…/8）完全一致，非自洽假阳性，维持第十五轮结论。
+- ① **LABEL BIFF8 续接路径 `read_xl_string` 传掩码 flags（仅 bit0）**：rich/ext 位被掩致 runs/ext 未显式跳过，但 `cur.st_pos` 取 `src.st_next`（整记录粒度）隐式跳过尾部 runs/ext 字节，LABEL 串为记录链末数据，无后续串依赖 st_pos 定位——行为正确，非缺陷。
+- ② **collect_runs 对 sheet 级 BOF 亦豁免**：[MS-XLS] 5.3.1 明文集即按记录 id 判定（全部 BOF），msoffcrypto 同形态（plaintext_headers 含 0x0809 无首记录限定）；第十三/十五轮真实加密文件 420 格端到端已实证，非缺陷。
+- ③ **BIFF5 FORMULA 头 22 字节疑虑**：POI `FormulaRecord` options@14/chn@16/cce@20 对 BIFF5-8 同构（第十一轮取证维持），非缺陷。
+
+其余维度结论：生命周期/悬垂（全 span 即期、emit 显式堆栈存 Ast 裸指针随 `res_ast` 生存期稳定、`vec_stack` 增长无失效面）、UB（`u*_at`/`need`/`need_extra` 全调用点边界复核、`xor_key/array_method1` 界域重推演 1..15 奇偶全覆盖、`st_pos+st_n` 无 size_t 溢出面）、所有权（botanc RAII 配对）、容器/迭代器（延迟行归并四分支 + span/val 继承矩阵复推、`map_pend` rehash 不涉 `vec_rows` 引用）、并发（单线程既定；fs 随机后缀维持 #34 修复态）、异常安全（无 throw、失败路径无半提交）、移动（`stream.vec` resize-后-memcpy 顺序正确）、浮点（#29 NaN 规范化两模式在位、ptgNum/array 常量 isfinite 门控在位）、字符串编码（SST 代理对跨界、BOUNDSHEET/FONT/FORMAT BIFF5/8 双路、`encode_utf16` 过长/代理拒绝路径复核）、错误处理（`[[nodiscard]]` 全覆盖、writer 校验链完整）、模板/编译期、C++26 专项（无 execution/contracts/reflection/simd/占位符）、性能（`st_est` 预算、`fn_def` 二分、`push_call` reserve）均未发现问题。
+
+规范符合性复核（风格项，不入表）：src 树代码文件零注释、零 try/catch、零 C 风格转换、零裸 new/delete（botanc 边界垫层豁免维持 #51 口径）、`import std;` 合规均复验；`rpn.cpp:267/890` 两处 `std::to_string` 残留维持第十五轮随手替换建议；`OutBytes`/`RpnReader`/`Parser` 成员函数、`eFull/eFastWrite` 枚举值、局部变量前缀维持第三至十五轮既有基线立场不阻塞。
+
+验证：本轮纯审查无代码改动，三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3** 复跑确认工作树。上轮（第十五轮修复后）新增 0，本轮新增 0 BLOCKER / 0 CRITICAL / 0 MAJOR / 1 MINOR。**本轮新增 BLOCKER / CRITICAL 数量为 0，审查已收敛，可结束。**
+
+### 第十六轮修复（同日）
+
+53 修复（见上）：
+
+- **#53 [MINOR] STRING 记录 CONTINUE 拼接**：`reader/biff.cpp` kString 分支照 #32 模式补 StrSource 续接——BIFF8 路径（记录内 `3+2n`/`3+n` 容量不足时）构造 `StrSource{st_pos=3, b_unicode 按 flags, b_chars=true}` 经 `read_xl_string` 跨 CONTINUE 续读（每 CONTINUE 首字节重读 8/16 位标志）；BIFF5 路径（`2+cch` 不足时）逐字节 `src_get_u8` + `ansi_push` 按码页解码；两路成功后回写 `cur.st_pos = src.st_next` 跳过已消费 CONTINUE，失败（含 CONTINUE 缺失）维持既有「`opt_str` 空」语义不动 `cur.st_pos`。新用例 `string_continue`（BIFF8 跨 CONTINUE 得 "ABCDEF"、CONTINUE 缺失落空文本不误读、BIFF5 跨 CONTINUE 得 "ABCD" 三断言；`karr_cases` 98→99）。
+
+验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（单元 99 用例全过），重编译零 warning；旧码对第一断言输出 `[missing]` 必拒，修复后通过，回归锁死。上轮新增 1 MINOR 已修复。**审查已收敛，可结束。**
