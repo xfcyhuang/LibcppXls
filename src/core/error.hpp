@@ -11,6 +11,7 @@ enum class ErrorCode : std::uint8_t {
   kParse,
   kOutOfMemory,
   kUnsupportedEncryption,
+  kWrongPassword,
   kNullArgument,
   kStreamNotFound,
   kInvalid,

@@ -59,4 +59,24 @@ enum class SaveMode : std::uint8_t {
                                        const WriteWorkbook& wb,
                                        SaveMode e_mode) -> core::Result<void>;
 
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb,
+                                        std::string_view str_password)
+    -> core::Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
+                                       const WriteWorkbook& wb,
+                                       std::string_view str_password)
+    -> core::Result<void>;
+
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb,
+                                        SaveMode e_mode,
+                                        std::string_view str_password)
+    -> core::Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
+                                       const WriteWorkbook& wb,
+                                       SaveMode e_mode,
+                                       std::string_view str_password)
+    -> core::Result<void>;
+
 }

@@ -63,8 +63,22 @@ add_custom_target(cppxls_std_pcm DEPENDS ${CPPXLS_STD_PCM})
 set(CPPXLS_COMPILE_FLAGS ${CPPXLS_WARN_FLAGS} ${CPPXLS_COMMON_FLAGS}
   -fmodule-file=std=${CPPXLS_STD_PCM})
 
+add_library(cppxls_botan STATIC src/third_party/botan/botan_all.cpp)
+set_target_properties(cppxls_botan PROPERTIES CXX_STANDARD 20)
+target_include_directories(cppxls_botan PUBLIC src/third_party/botan)
+target_compile_options(cppxls_botan PRIVATE -w ${CPPXLS_COMMON_FLAGS})
+if(CPPXLS_ASAN)
+  target_compile_options(cppxls_botan PRIVATE -fsanitize=address,undefined
+    -fno-omit-frame-pointer)
+elseif(CPPXLS_HARDENED)
+  target_compile_options(cppxls_botan PRIVATE -D_FORTIFY_SOURCE=3
+    -fstack-protector-strong)
+endif()
+
 add_library(cppxls STATIC
+  src/core/botan.cpp
   src/core/bytes.cpp
+  src/core/crypt.cpp
   src/core/error.cpp
   src/core/fs.cpp
   src/core/text.cpp
@@ -73,7 +87,8 @@ add_library(cppxls STATIC
   src/reader/biff.cpp
   src/writer/cfb.cpp
   src/writer/biff.cpp)
-add_dependencies(cppxls cppxls_std_pcm)
+add_dependencies(cppxls cppxls_std_pcm cppxls_botan)
+target_link_libraries(cppxls PUBLIC cppxls_botan)
 target_include_directories(cppxls PUBLIC src)
 target_compile_options(cppxls PRIVATE ${CPPXLS_COMPILE_FLAGS})
 
@@ -134,7 +149,8 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     formula_rpn_roundtrip formula_encode_invalid formula_read_basic
     formula_read_shared formula_read_array formula_write_read
     formula_write_invalid formula_depth_limit formula_mem_token
-    formula_shared_overwrite)
+    formula_shared_overwrite
+    crypt_vectors crypt_roundtrip crypt_errors)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 
@@ -151,7 +167,11 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME cross_check_write
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_write_xlrd.py
             $<TARGET_FILE:xls_write_demo> $<TARGET_FILE:xls_csv_dump>)
+  add_test(NAME cross_check_encrypted
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_encrypted.py
+            $<TARGET_FILE:xls_write_demo> $<TARGET_FILE:xls_csv_dump>)
   set_tests_properties(cross_check_xlrd cross_check_synth cross_check_write
+                       cross_check_encrypted
     PROPERTIES
     ENVIRONMENT PYTHONIOENCODING=utf-8
     SKIP_RETURN_CODE 77)

@@ -2,7 +2,7 @@
 
 基于 **C++26** 的 Excel 二进制格式（`.xls`，OLE2/CFB 容器 + BIFF5/8 记录流）读写库。
 
-- 零第三方依赖：标准库以 `import std;` 引入，UTF-16/Latin-1/cp1252 编码转换自研
+- 依赖极简：标准库以 `import std;` 引入；唯一外部代码为 Botan 3.14 最小化裁剪副本（仅 MD5/SHA-1/RC4 三算法，`src/third_party/botan`，Simplified BSD）；UTF-16/Latin-1/cp1252 编码转换自研
 - 错误一律以返回值传播（`std::expected`），全库无 `try`/`catch`/`throw`
 - 自由函数 + 聚合 `struct` 编码，无类继承体系
 - 工具链：llvm-mingw Clang 23 + CMake；三编排（基线 / ASan+UBSan / 硬化）零告警
@@ -28,9 +28,16 @@
 - 文本恒写非压缩 UTF-16 内联 LABEL，Unicode 表名与单元格文本（CJK/emoji/代理对）逐字节往返
 - 输入校验：列越界、合并区间倒挂、表名空/超长/非法字符/查重、内联串超 4107 码元、空工作簿
 
+**文件加密（`src/core/crypt`，读 + 写）**
+
+- 读取带打开密码的 .xls：FILEPASS 三种方案全支持——XOR 混淆（BIFF5/8）、RC4（v1.1，MD5 派生）、RC4 CryptoAPI（SHA-1 派生，40/128 位）；`open_workbook_*` 追加 `str_password` 重载，密码错误报 `kWrongPassword`、未给密码报 `kUnsupportedEncryption`，加密流先整段解密再进原解析管线（明文区豁免：BOF/FILEPASS/InterfaceHdr/UsrExcl/FileLock/RRDInfo/RRDHead 记录头与 BOUNDSHEET lbPlyPos）
+- 写入带打开密码的 .xls：`write_workbook_*` 追加 `str_password` 重载，RC4 标准加密（v1.1）——随机盐/验证子、FILEPASS 紧随全局 BOF、其余流按 1024 字节分块重键加密，全/快两种 SaveMode 均可，Excel 97+ 与 LibreOffice 可直接打开
+- 摘要/流密码走 Botan（`src/third_party/botan` 最小化 amalgamation，经 `core/botan.hpp` 薄封装以隔离 `import std;` 翻译单元），密钥派生带规范已知答案向量测试；密码 1–255 个 UTF-16 码元（XOR 读取限 15），空密码写报 `kInvalid`
+
 **质量基线**
 
-- 77 个合成 BIFF/CFB 单元测试 + 三编排 ctest 81/81 全绿
+- 83 个合成 BIFF/CFB 单元测试 + 三编排 ctest 88/88 全绿（含加密向量/回环/错误路径用例）
+- 加密交叉对拍：msoffcrypto-tool 独立解密本库写出的加密文件，Workbook 流与明文写出逐字节一致（lbPlyPos 位移除外）；msoffcrypto 仓库两枚真实 Excel 加密样本（XOR、RC4 CryptoAPI）解析输出与解密后明文逐行一致
 - 与 xlrd 2.0.2 交叉对拍：读取结果与写出文件回读逐项 1:1 一致（含字体表/单元格字体映射/公式缓存值）
 - xlwt 1.3.0 真文件公式冒烟：SUM/IF/ROUND/MAX/MIN/COUNT、一元负号、百分比、比较、字符串连接等 RPN 解码与源公式一致
-- 八轮结构化代码审查（14 维度扫描 + 边界穷举），记录见 `code_review.md`
+- 十一轮结构化代码审查（14 维度扫描 + 边界穷举），记录见 `code_review.md`

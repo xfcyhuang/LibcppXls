@@ -70,9 +70,9 @@ auto fixture() -> cppxls::writer::WriteWorkbook {
 }
 
 auto main(int argc, char** argv) -> int {
-  if (argc < 2 || argc > 4) {
+  if (argc < 2 || argc > 5) {
     std::println("usage: xls_write_demo <out.xls> [mini-out.xls]"
-                 " [fast-out.xls]");
+                 " [fast-out.xls] [encrypted-out.xls]");
     return 2;
   }
   const auto res{cppxls::writer::write_workbook_file(argv[1], fixture())};
@@ -96,12 +96,21 @@ auto main(int argc, char** argv) -> int {
       return 1;
     }
   }
-  if (argc == 4) {
+  if (argc >= 4) {
     const auto res_fast{cppxls::writer::write_workbook_file(
         argv[3], fixture(), cppxls::writer::SaveMode::eFastWrite)};
     if (!res_fast) {
       std::println("error: {} ({})", res_fast.error().str_message,
                    cppxls::core::to_string(res_fast.error().u1_code));
+      return 1;
+    }
+  }
+  if (argc >= 5) {
+    const auto res_enc{cppxls::writer::write_workbook_file(
+        argv[4], fixture(), "Password1234_")};
+    if (!res_enc) {
+      std::println("error: {} ({})", res_enc.error().str_message,
+                   cppxls::core::to_string(res_enc.error().u1_code));
       return 1;
     }
   }

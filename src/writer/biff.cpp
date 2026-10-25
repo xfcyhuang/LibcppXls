@@ -1,6 +1,7 @@
 import std;
 
 #include "core/bytes.hpp"
+#include "core/crypt.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -309,8 +310,9 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
 }
 
 auto globals_size(const std::vector<std::u16string>& vec_names,
-                  const WriteWorkbook& wb) -> std::size_t {
-  std::size_t st_total{34 + 24 * xf_count(wb)};
+                  const WriteWorkbook& wb,
+                  std::size_t kst_file_pass) -> std::size_t {
+  std::size_t st_total{34 + 24 * xf_count(wb) + kst_file_pass};
   if (wb.vec_fonts.empty()) {
     st_total += font_rec_size(default_font());
   } else {
@@ -326,10 +328,14 @@ auto globals_size(const std::vector<std::u16string>& vec_names,
 
 auto serialize_globals(const std::vector<std::u16string>& vec_names,
                        const std::vector<std::uint32_t>& vec_positions,
-                       const WriteWorkbook& wb, bool b_validate)
+                       const WriteWorkbook& wb, bool b_validate,
+                       const std::vector<std::byte>& vec_file_pass)
     -> core::Result<std::vector<std::byte>> {
   OutBytes out;
   out.bytes(bof_rec(0x0005));
+  if (!vec_file_pass.empty()) {
+    out.bytes(vec_file_pass);
+  }
 
   OutBytes win;
   win.u2(0x0078)
@@ -388,7 +394,10 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
 
 }
 
-auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
+namespace {
+
+auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
+                      const std::u16string* p_pw)
     -> core::Result<std::vector<std::byte>> {
   if (wb.vec_sheets.empty()) {
     return core::fail(core::ErrorCode::kInvalid,
@@ -401,6 +410,14 @@ auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
     return core::fail(core::ErrorCode::kInvalid, "too many fonts");
   }
   const bool b_validate{e_mode == SaveMode::eFull};
+  std::vector<std::byte> vec_file_pass;
+  if (p_pw != nullptr) {
+    auto res_pass{core::make_file_pass_record(*p_pw)};
+    if (!res_pass) {
+      return std::unexpected{res_pass.error()};
+    }
+    vec_file_pass = std::move(*res_pass);
+  }
   std::vector<std::u16string> vec_names;
   vec_names.reserve(wb.vec_sheets.size());
   std::set<std::u16string> set_seen;
@@ -423,7 +440,7 @@ auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
     vec_names.push_back(str16);
   }
 
-  std::size_t st_est{globals_size(vec_names, wb)};
+  std::size_t st_est{globals_size(vec_names, wb, vec_file_pass.size())};
   for (const WriteSheet& ws : wb.vec_sheets) {
     st_est += 60 + ws.vec_cells.size() * 20;
     for (const WriteCell& cell : ws.vec_cells) {
@@ -438,7 +455,8 @@ auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
               (ws.vec_merges.size() / kst_merge_per_rec + 1) * 6;
   }
 
-  const std::size_t kst_globals{globals_size(vec_names, wb)};
+  const std::size_t kst_globals{
+      globals_size(vec_names, wb, vec_file_pass.size())};
   OutBytes stream;
   stream.vec.reserve(st_est);
   stream.vec.resize(kst_globals);
@@ -452,8 +470,8 @@ auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
     }
   }
 
-  auto res_globals{
-      serialize_globals(vec_names, vec_positions, wb, b_validate)};
+  auto res_globals{serialize_globals(vec_names, vec_positions, wb, b_validate,
+                                     vec_file_pass)};
   if (!res_globals) {
     return std::unexpected{res_globals.error()};
   }
@@ -462,27 +480,84 @@ auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
                       "globals size invariant broken");
   }
   std::memcpy(stream.vec.data(), res_globals->data(), kst_globals);
+  if (p_pw != nullptr) {
+    auto res_crypt{core::encrypt_workbook_stream(stream.vec, *p_pw)};
+    if (!res_crypt) {
+      return std::unexpected{res_crypt.error()};
+    }
+  }
   return build_cfb("Workbook", std::move(stream.vec));
 }
 
-auto write_workbook_file(const std::filesystem::path& pth_file,
-                         const WriteWorkbook& wb, SaveMode e_mode)
-    -> core::Result<void> {
-  auto res_bytes{write_workbook_bytes(wb, e_mode)};
+}
+
+namespace {
+
+auto write_file_impl(const std::filesystem::path& pth_file,
+                     const WriteWorkbook& wb, SaveMode e_mode,
+                     const std::u16string* p_pw) -> core::Result<void> {
+  auto res_bytes{write_bytes_impl(wb, e_mode, p_pw)};
   if (!res_bytes) {
     return std::unexpected{res_bytes.error()};
   }
   return core::write_file_bytes(pth_file, *res_bytes);
 }
 
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb, SaveMode e_mode,
+                         std::string_view str_password)
+    -> core::Result<void> {
+  if (str_password.empty()) {
+    return core::fail(core::ErrorCode::kInvalid, "password must not be empty");
+  }
+  const std::u16string str16_pw{core::encode_utf16(str_password)};
+  return write_file_impl(pth_file, wb, e_mode, &str16_pw);
+}
+
 auto write_workbook_bytes(const WriteWorkbook& wb)
     -> core::Result<std::vector<std::byte>> {
-  return write_workbook_bytes(wb, SaveMode::eFull);
+  return write_bytes_impl(wb, SaveMode::eFull, nullptr);
 }
 
 auto write_workbook_file(const std::filesystem::path& pth_file,
                          const WriteWorkbook& wb) -> core::Result<void> {
-  return write_workbook_file(pth_file, wb, SaveMode::eFull);
+  return write_file_impl(pth_file, wb, SaveMode::eFull, nullptr);
+}
+
+auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
+    -> core::Result<std::vector<std::byte>> {
+  return write_bytes_impl(wb, e_mode, nullptr);
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb, SaveMode e_mode)
+    -> core::Result<void> {
+  return write_file_impl(pth_file, wb, e_mode, nullptr);
+}
+
+auto write_workbook_bytes(const WriteWorkbook& wb,
+                          std::string_view str_password)
+    -> core::Result<std::vector<std::byte>> {
+  return write_workbook_bytes(wb, SaveMode::eFull, str_password);
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb,
+                         std::string_view str_password)
+    -> core::Result<void> {
+  return write_workbook_file(pth_file, wb, SaveMode::eFull, str_password);
+}
+
+auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode,
+                          std::string_view str_password)
+    -> core::Result<std::vector<std::byte>> {
+  if (str_password.empty()) {
+    return core::fail(core::ErrorCode::kInvalid, "password must not be empty");
+  }
+  const std::u16string str16_pw{core::encode_utf16(str_password)};
+  return write_bytes_impl(wb, e_mode, &str16_pw);
 }
 
 }

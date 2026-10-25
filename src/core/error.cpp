@@ -18,6 +18,7 @@ auto to_string(ErrorCode e_code) -> std::string_view {
     case kParse: return "unable to parse file";
     case kOutOfMemory: return "out of memory";
     case kUnsupportedEncryption: return "unsupported encryption scheme";
+    case kWrongPassword: return "wrong password";
     case kNullArgument: return "null argument";
     case kStreamNotFound: return "ole stream not found";
     case kInvalid: return "invalid argument";
