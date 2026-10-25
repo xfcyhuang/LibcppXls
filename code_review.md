@@ -326,3 +326,11 @@
 规范符合性复核（风格项，不入表）：rpn.cpp:267/889 两处 `std::to_string` 残留（第十四轮已记，行号随增量漂移，建议随手换 to_chars）；`OutBytes`/`RpnReader`/`Parser` 成员函数、`eFull/eFastRead` 枚举值、局部变量前缀维持第三至十四轮既有基线立场不阻塞；其余（无注释、无 try/catch、无 C 风格转换、无裸 new/delete、[[nodiscard]]）合规——#52 为硬规则违例升表项；botan.cpp std 头豁免见 #51 撤销。
 
 验证：本轮纯审查无代码改动，三编排 96/96 维持第十四轮修复后状态（ASan+UBSan 编排全绿复跑确认工作树）。上轮（第十四轮修复后）新增 0，本轮新增 1 CRITICAL + 1 MAJOR + 7 MINOR（#51 撤销后），**未收敛**；#43 为真实文件公式文本丢失面（同 #20/#37 带）须优先修复（连同夹具向量纠偏），#44 次之（BIFF5 支持面），#45 须同步纠正 #38 的错误规格引据记录。
+
+### 第十五轮修复（同日）
+
+43 修复（见上）：
+
+- **#43 [CRITICAL] tAttrChoose 跳表项数**：`formula/rpn.cpp` attr 分支改 `kst_jump = (cOffset+1)·2`（rgce 内 token 总长 4+2·(cOffset+1)）。四源定谳：[MS-XLS] PtgAttrChoose「cOffset … 1 less than the number of elements in rgOffset」+ Rgce 文法 first/(n+1)th offset + LibreOffice `excform.cxx` `++nData; Ignore(nData·2)` + xlwt `ExcelFormulaParser` `struct.pack("<%dH" % (nc+1), *jump_pos)`（jump_pos 首项 `2·nc+2` 恰 token 尺寸−4；ADR-042 旁注原模型本即正确，ADR-043 误订正，本批恢复）。**夹具 `formula_attr_choose` 向量纠偏**：cOffset=2 补足 3 项 rgOffset（`.u2(13).u2(23).u2(33)`）——原向量按错误布局构造、对旧码自洽假阳性；纠偏后旧码错位解析必拒、新码通过，双向锁死。截断 -2 拒绝断言不变（funcvar iftab 掉失即 `need` 拒）。ADR-044 登记。
+
+验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（`formula_attr_choose` 纠偏向量在套内），重编译零 warning。#44–#50/#52 未修（非本轮范围），待后续批次。

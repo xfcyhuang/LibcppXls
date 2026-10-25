@@ -3251,7 +3251,7 @@ auto case_fs_atomic_write() -> int {
 auto case_formula_attr_choose() -> int {
   ByteBuilder rgce;
   rgce.u1(0x1E).u2(1);
-  rgce.u1(0x19).u1(0x04).u2(2).u2(13).u2(23);
+  rgce.u1(0x19).u1(0x04).u2(2).u2(13).u2(23).u2(33);
   rgce.u1(0x44).u2(0).u2(0xC000);
   rgce.u1(0x44).u2(1).u2(0xC001);
   rgce.u1(0x42).u1(3).u2(100);

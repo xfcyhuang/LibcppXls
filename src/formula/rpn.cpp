@@ -745,10 +745,11 @@ struct RpnReader {
         const std::uint8_t ku1_type{u1_next()};
         const std::uint16_t ku2_data{u2_next()};
         if ((ku1_type & 0x04) != 0) {
-          if (!need(std::size_t{ku2_data} * 2)) {
+          const std::size_t kst_jump{(std::size_t{ku2_data} + 1) * 2};
+          if (!need(kst_jump)) {
             break;
           }
-          st_pos += std::size_t{ku2_data} * 2;
+          st_pos += kst_jump;
         }
         continue;
       }
