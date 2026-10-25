@@ -396,3 +396,26 @@
 - 用例 6 新增（`karr_cases` 99→105）：`shrfmla_member_shift`（B1*2→B5*2 五行逐格，旧码恒模板必拒）/`biff5_ref_tokens`（tRef abs `$D$1+1`·rel `C2`、tRefN 增量 `B4`、tArea `$B$2:$C$3`，旧码按 BIFF8 宽度错位必拒）/`biff5_ptgstr_codepage`（cp1252 0x80→`"€"`）/`formula_continue_rgce`（cce 溢出 CONTINUE 恢复 `1+2`）/`sheet_name_bad_chars`/`row_reserved3_flag`（写出流模式扫描 0x0208 断字节 13=1，miyRw/ixfe 双字段防误配）。
 
 验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（单元 105 用例全过），重编译零 warning（逐文件强制重编核验）。上轮新增 0/0/0/1，本轮新增 1 CRITICAL + 1 MAJOR + 5 MINOR（另 #44/#52 重开补落、#61 悬置、#50 销案）。ADR-045 登记。
+
+## 第十八轮（2026-10-25）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（17 自有文件 6417 行，第三方 botan 副本除外），对照 `../cpp26.md` 规范。全模块逐行人工审查，重点对第十七轮新增面（`fn_splice_rgce` 三接入点、`decode_rpn_member` 平移管线、BIFF5 四型引用分支、表名/ROW/lbPlyPos 三写侧收口）做回归向复核。基线 #1–60 修复态确认在位；#45–#49 维持未修（不重报）；#61 悬置维持。产出 **0 BLOCKER + 0 CRITICAL + 0 MAJOR + 0 MINOR**。
+
+第十七轮新面逐项复核结论：
+
+- **`fn_splice_rgce`（rpn.cpp #57）**：StrSource 裸字节相位（`b_chars=false`、空 CONTINUE 跳过、非 CONTINUE 记录即 `b_bad`）三点接入（FORMULA@22/SHRFMLA@10/ARRAY@14）游标推进核验——成功才回写 `cur.st_pos = st_next`，失败路径主循环以 kContinue 落 default 分支静默忽略残留 CONTINUE、不损后续记录（如迟到 STRING）对齐；`sp_tail` 取末段余量与 rgcb 再跨段降级面（罕见面）与 ADR-045 登记一致。rgce 副本/尾段副本入 `SharedDef` 拷贝存，无跨记录悬垂。
+- **共享公式成员平移（#55）**：`shift_row/shift_col` 仅对相对分量生效、绝对分量原值返回；N-型 token 以渲染格（成员格）为基自平移（`push_refn5/push_arean5` 用 `this->u2_row/u2_col`），与 BIFF8 坐标+Δ 模型、xlrd `rownamerel` 基+Δ 渲染同构；resolve 循环失败回退模板文本、`e_id==kFormula` 门防值覆写格误挂公式，全部在位。BIFF5 tRef 的「坐标语义」经 xlrd `adjust_cell_addr_biff_le7` 在公式格上下文 base=0 恒等变换再核（其平移仅作用于 NAME 语境），第十七轮模型无误。
+- **BIFF5 引用四分支（#44）**：tRef 3B/tArea 6B 实际坐标（行字 0x8000/0x4000 标志 + 0x3FFF 行掩码 + 列整字节）、N-型 bit13 符号扩展/int8 列增量（`kint4_raw >= 0x2000 ? -0x4000 : 0`、`static_cast<int8_t>`）逐分支复核；`u2_cl_field << 2` 提升为 int 无溢出面，`static_cast<int16_t>(...) >> 2` 14 位符号扩展正确。
+- **crypt XOR 界域终验**：`xor_array_method1` 对 `st_pad = 15 - n` 与 `st_out` 的回绕疑点按 n=1（奇）与 n=15（奇）及偶数路径全推演——n∈[1,15] 时 `arr_out` 下标恒在 [0,15]、`karr_xor_pad` 下标恒在 [0,14]，无越界；n=0/n>15 的越界路径调用侧不可达（`decrypt_workbook_stream` 对 eXor 先行 `empty || >15` 双门再 verify/apply，`apply_xor`/`xor_array_method1` 均为内部静态；公开 `verify_password` 的 eXor 分支只走 `xor_verify_word`，任意长度无界域面）。`xor_key_method1` 的 `karr_xor_initial.at(n-1)`/`karr_xor_matrix.at(0x68−7i)` 同受 n∈[1,15] 门保护（0x68−104=0 恰矩阵首项）。
+- **写侧收口（#58/#59/#60）**：表名 U+0000/U+0003 含入 + 首尾撇号、ROW 体 `.u1(0).u1(1)`（字节 13 reserved3=1）、表循环 `stream.vec.size() > 0xFFFFFFFF` 先于 `vec_positions.push_back` 门，均在位；末表推流超 4GiB 时各 lbPlyPos 均在门内记录、CFB 侧 sector id 仍 u32 域内，无连带。
+
+驳回项（不立案）：
+
+- ⓪ **`encode_rpn` 上限 8204 与 FORMULA 记录体上限 8224−22=8202 的内部不一致**：rgce 长 8203/8204 的公式编码通过后必被 `serialize_sheet` 的 `kst_body > kst_rec_body_max` 拒绝——两端均干净失败（`kInvalid`），无坏文件产出，纯上限常数不咬合，观察项。
+- ① **eFastWrite 契约面（LABEL u2 长度回绕/ROW col_last+1 回绕/表名·字体跳检）**：ADR-040 既定契约（非法输入不报错直接落盘、合法性由调用方保证），合法输入下输出与 eFull 字节一致由 `write_fast_parity` 锁定，不报。
+- ② **collect_runs 尾部截断**：加密流记录游走越尾即停，余尾不解密——随后 `parse_globals` 同一记录游走必 `b_bad` 报 `kParse`，失败一致无半成品面。
+- ③ **rpn.cpp:267/1051 两处 `std::to_string`**：规范建议 to_chars，第十五至十七轮已记随手替换建议，纯风格低于门槛，维持。
+
+其余维度结论（全模块合计）：生命周期/悬垂（全 span 即期、`SpliceRgce`/`SharedDef` 拷贝存无悬垂、`Parser::peek` 静态哨兵 Tok 安全）、UB（`u*_at`/`need`/`need_extra` 全调用点门限复核、`u16 << 2` 整型提升无溢出、`emit` 显式栈 `Ast` 裸指针随 `res_ast` 生存期稳定、`stream.vec.resize(kst_globals)` 后 memcpy 定长核验）、所有权（botanc RAII 配对、`OleFile` 移动单拷贝）、容器/迭代器（延迟行归并 span/val 优先级矩阵、`map_pend` rehash 不涉 `vec_rows` 引用、`vec_final` 双路去重）、并发（单线程既定；fs 随机后缀维持）、异常安全（无 throw、失败路径无半提交、写侧 globals 不变量门在位）、移动（`stream.vec` 接管、`res_globals` 拷贝前尺寸校验）、浮点（NaN 规范化、ptgNum/数组常量 isfinite 门控）、字符串编码（SST 代理对跨界三态、`encode_utf16_to` 过长/代理/续字节全拒、BIFF5 ptgStr 码页路径）、错误处理（`[[nodiscard]]` 全覆盖、三编排全绿）、模板/编译期、C++26 专项（无 execution/contracts/reflection/simd/占位符使用面）、性能（`fn_def` 二分、`st_est` 预算、`push_call` reserve、writer 单缓冲）均未发现问题。
+
+验证：工作树即第十七轮修复提交（ade7a39），三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest 实测 **96/96 全绿 ×3**。上轮新增 1 CRITICAL + 1 MAJOR + 5 MINOR 已全数修复（#44/#52 补落 + #55–#60），本轮新增 **0**。悬置清单：#45（0x18 ptgSpace 规格引据纠偏）/#46（push_call 低优先级实参括号）/#47（tRef/tArea 绝对列域 >0xFF 校验）/#48（mem 族 rgcb 游标）/#49（UDF 名覆盖声明）/#61（XOR 密码非 Latin-1 码元待规格定谳）——均 MINOR 级遗留，不阻塞收敛。**本轮新增 BLOCKER / CRITICAL 数量为 0，审查已收敛，可结束。**
