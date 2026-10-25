@@ -195,3 +195,23 @@
 - **#21 [MINOR] SharedPend 覆写残留**：`reader/biff.cpp` FORMULA 分支 `fn_reset` 后 `std::erase_if` 清同坐标旧 pend。新用例 `formula_shared_overwrite`。
 
 验证：三编排 ctest 84/84 全绿，重编译零 warning。上轮新增 1 CRITICAL + 1 MAJOR + 1 MINOR 已全部修复。**审查已收敛，可结束。**
+
+## 第十二轮（2026-10-25）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（20 文件，5665 行），对照 `../cpp26.md` 规范，重点为 c301c64 加密增量（`core/crypt.{hpp,cpp}` 新模块、`core/botan.{hpp,cpp}` Botan 薄封装、读侧三方案解密 FILEPASS{XOR/RC4/RC4 CryptoAPI}、写侧 RC4 加密与打开/保存密码 API 重载）。契约推断 + 14 维度扫描 + 边界穷举产出 **1 CRITICAL + 1 MINOR**。
+
+22. **[CRITICAL] XOR 空密码下溢 `array::at` 抛异常致进程终止（`core/crypt.cpp` xor_key_method1）**：`karr_xor_initial.at(str16_pw.size() - 1)` 在空密码时 `size()-1` 回绕 SIZE_MAX，`std::array::at` 抛 `std::out_of_range`，项目无 try/catch，直接 terminate。触发：`decrypt_workbook_stream(stream, optional<u16string_view>{u""})` + 恶意构造 XOR FILEPASS（type=0，verify 字填 0xCE4B——空密码校验字 `xor_verify_word("")^0xCE4B` 恰为 0，攻击者完全可控）；探针实证（修复前）：`libc++abi: terminating due to uncaught exception of type std::out_of_range: array::at`。`open_workbook_*` 高层把空串密码折叠为「无密码」（错误路径安全），仅 `core::decrypt_workbook_stream` 导出接口直达——恶意 xls 附件 + 用户空密码尝试即崩溃面。依据：`std::array::at` 异常条款；[MS-OFFCRYPTO] 3.2.5 XOR 密码 1–15 字符（空非法）。修复：`decrypt_workbook_stream` XOR 分支长度检查改区间式（`kstr16_pw.empty() || size > 15` 报 `kWrongPassword` "FILEPASS: xor password length out of range"）。回归用例并入 `crypt_errors`（构造 XOR 流 + 空密码视图断言 `kWrongPassword`）。
+23. **[MINOR] `encrypt_workbook_stream` 对 XOR 方案静默用 RC4 加密（`core/crypt.cpp`）**：函数无条件 `apply_rc4`，FILEPASS 为 eXor 时落入 capi 分支（`u4_key_bits` 默认 128），错误算法 + 错误密钥派生，静默产出损坏数据。库内唯一调用点（writer）自产 eRc4 FILEPASS 不可达，属导出接口防御缺口（计划反噪音规则 4）。修复：解析后、验证前加 `e_kind == eXor` 拒绝（`kUnsupportedEncryption` "FILEPASS: xor save not supported"，本库仅生成 RC4 FILEPASS）。回归用例并入 `crypt_errors`（XOR 流 + 任意密码断言 `kUnsupportedEncryption`）。
+
+其余维度结论：生命周期/悬垂（`HashCtx`/`Rc4Ctx` RAII 配对、构造抛异常无泄漏、span 全即期）、UB（`u*_at`/`need` 全调用点预检复核）、所有权（botanc 裸指针仅经 RAII 包装存活）、容器失效、并发（单线程无共享）、异常安全（bad_alloc 直传符合项目策略，`create_or_throw` 对内建算法名不可达）、整数（`u4_key_bits/8`、cryptoapi `header_size+60` 64 位无回绕、`st_block*kst_block` 溢出需 2^54 字节流）、移动、浮点、字符串编码（SST CONTINUE 标志字节仅字符段重同步、`read_xl_string` 代理对边界、BOUNDSHEET lbPlyPos 明文豁免与 [MS-XLS] 5.3.1 明文记录集逐一核对）、错误处理（`[[nodiscard]]` 全覆盖）、模板/编译期、C++26 专项（无 execution/contracts/simd/占位符；botanc 为常规函数非函数指针，`import std;` 与 Botan 头经薄封装隔离合规）、性能（`collect_runs` O(n)、`fn_def` 二分、`rc4_keystream` 1024 分块）均未发现问题。边界穷举：空流/空密码（#22）/`u2_cch=65535`/fat 链环上限/DIFAT 109+127/0 字节流 mini/MULRK first==last/ptgRefN 14 位有符号越界拒/FORMULA 覆写（#21 态）/#19 深度上限态——除上表外全部通过。cryptoapi 验证区 `+60` 需求（实际 56 字节）为保守拒绝面，真实样本（`rc4cryptoapi_password.xls`）通过，不报。
+
+规范符合性复核（风格项，不入缺陷表）：`HashCtx`/`Rc4Ctx`/`OutBytes` 成员函数结构体维持既有基线立场；`import std;`、代码文件无注释、无 try/catch、无 C 风格转换、无函数指针、无裸 new/delete（botanc 内部 `new`/`delete` 为封装层既定形态，对外 RAII 收敛）均合规。
+
+### 第十二轮修复（同日）
+
+22–23 全部修复（见上）：
+
+- **#22 [CRITICAL] XOR 空密码崩溃**：`decrypt_workbook_stream` XOR 分支检查改 `kstr16_pw.empty() || kstr16_pw.size() > kst_xor_pw_units_max`，报 `kWrongPassword`。回归用例并入 `crypt_errors`（构造 BOF+FILEPASS(xor,verify=0xCE4B)+NUMBER+EOF 流，空密码视图断言拒绝且进程存活）。
+- **#23 [MINOR] XOR 静默 RC4 加密**：`encrypt_workbook_stream` 在 `parse_file_pass` 后、`verify_password` 前对 `e_kind == eXor` 报 `kUnsupportedEncryption`。回归用例并入 `crypt_errors`（同流断言拒绝）。
+
+验证：三编排（基线 build / ASan+UBSan build-asan / 硬化 build-hard）ctest **88/88 全绿**（84 单测 + unit_all + xlrd/synth/write/encrypted 四对拍），重编译零 warning；#22 以独立探针程序复验——修复前同输入 `terminating due to uncaught exception`，修复后返回 `kWrongPassword / "FILEPASS: xor password length out of range"`，`encrypt_workbook_stream` 返回 `kUnsupportedEncryption / "FILEPASS: xor save not supported"`。上轮（第十一轮修复后）新增 0，本轮新增 1 CRITICAL + 1 MINOR 已全部修复。**审查已收敛，可结束。**

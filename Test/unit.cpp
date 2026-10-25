@@ -2964,6 +2964,29 @@ auto case_crypt_errors() -> int {
                  res_short_pw.error().str_message);
     return 1;
   }
+  ByteBuilder xor_stream;
+  xor_stream.u2(0x0809).u2(4).u2(0x0600).u2(0x0005);
+  xor_stream.u2(0x002F).u2(6).u2(0x0000).u2(0x0000).u2(0xCE4B);
+  xor_stream.u2(0x0203).u2(14).u2(0).u2(0).u2(0).f8(1.0);
+  xor_stream.u2(0x000A).u2(0);
+  std::vector<std::byte> vec_xor{xor_stream.vec};
+  const auto res_xor_empty{cppxls::core::decrypt_workbook_stream(
+      vec_xor, std::optional<std::u16string_view>{std::u16string_view{}})};
+  if (res_xor_empty ||
+      res_xor_empty.error().u1_code !=
+          cppxls::core::ErrorCode::kWrongPassword) {
+    std::println("empty xor password not rejected (ok={})",
+                 res_xor_empty.has_value());
+    return 1;
+  }
+  const auto res_xor_save{cppxls::core::encrypt_workbook_stream(
+      vec_xor, u"pw")};
+  if (res_xor_save ||
+      res_xor_save.error().u1_code !=
+          cppxls::core::ErrorCode::kUnsupportedEncryption) {
+    std::println("xor save not rejected (ok={})", res_xor_save.has_value());
+    return 1;
+  }
   return 0;
 }
 
