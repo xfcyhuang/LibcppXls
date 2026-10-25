@@ -464,77 +464,90 @@ struct RpnReader {
 
   auto push_ref_rel(std::uint16_t u2_rw_field, std::uint16_t u2_cl_field)
       -> void {
-    const std::int32_t kint4_dr{
-        static_cast<std::int16_t>(u2_rw_field)};
-    const std::int32_t kint4_dc{
-        static_cast<std::int16_t>(static_cast<std::uint16_t>(
-            u2_cl_field << 2)) >>
-        2};
-    const std::int64_t kint8_row{
-        static_cast<std::int64_t>(u2_row) + kint4_dr};
-    const std::int64_t kint8_col{
-        static_cast<std::int64_t>(u2_col) + kint4_dc};
-    if (kint8_row < 0 || kint8_row > 0xFFFF || kint8_col < 0 ||
-        kint8_col > 0xFF) {
+    const bool kb_row_rel{(u2_cl_field & 0x8000) != 0};
+    const bool kb_col_rel{(u2_cl_field & 0x4000) != 0};
+    std::uint16_t u2_row_out{};
+    if (kb_row_rel) {
+      const std::int64_t kint8_v{
+          static_cast<std::int64_t>(u2_row) +
+          static_cast<std::int16_t>(u2_rw_field)};
+      u2_row_out = static_cast<std::uint16_t>(
+          ((kint8_v % 0x10000) + 0x10000) % 0x10000);
+    } else {
+      u2_row_out = u2_rw_field;
+    }
+    if (!kb_col_rel && (u2_cl_field & 0x3FFF) > 0xFF) {
       b_ok = false;
       return;
     }
-    std::string str_out{col_text(static_cast<std::uint32_t>(kint8_col))};
-    str_out += std::to_string(static_cast<std::uint64_t>(kint8_row) + 1);
-    push(Node{std::move(str_out), kInt4_prec_atom});
+    std::uint16_t u2_col_out{};
+    if (kb_col_rel) {
+      const std::int32_t kint4_dc{
+          static_cast<std::int16_t>(static_cast<std::uint16_t>(
+              u2_cl_field << 2)) >>
+          2};
+      const std::int64_t kint8_v{
+          static_cast<std::int64_t>(u2_col) + kint4_dc};
+      u2_col_out =
+          static_cast<std::uint16_t>(((kint8_v % 0x100) + 0x100) % 0x100);
+    } else {
+      u2_col_out = static_cast<std::uint16_t>(u2_cl_field & 0x3FFF);
+    }
+    const std::uint16_t ku2_flags{
+        static_cast<std::uint16_t>((kb_row_rel ? 0x8000 : 0) |
+                                   (kb_col_rel ? 0x4000 : 0) | u2_col_out)};
+    push(Node{ref_text(u2_row_out, ku2_flags), kInt4_prec_atom});
   }
 
   auto push_area_rel(std::uint16_t u2_r1, std::uint16_t u2_r2,
                      std::uint16_t u2_c1, std::uint16_t u2_c2) -> void {
-    const auto fn_rel14{[](std::uint16_t u2_v) -> std::int32_t {
-      return static_cast<std::int16_t>(
-                 static_cast<std::uint16_t>(u2_v << 2)) >>
-             2;
+    const auto fn_row{[](std::uint16_t u2_base, std::uint16_t u2_field,
+                         bool b_rel) -> std::uint16_t {
+      if (!b_rel) {
+        return u2_field;
+      }
+      const std::int64_t kint8_v{
+          static_cast<std::int64_t>(u2_base) +
+          static_cast<std::int16_t>(u2_field)};
+      return static_cast<std::uint16_t>(((kint8_v % 0x10000) + 0x10000) %
+                                        0x10000);
     }};
-    const auto o_r1{[&]() -> std::optional<std::uint32_t> {
-      const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u2_row) +
-          static_cast<std::int16_t>(u2_r1)};
-      if (kint8_v < 0 || kint8_v > 0xFFFF) {
-        return std::nullopt;
+    const auto fn_col{[](std::uint16_t u2_base, std::uint16_t u2_field,
+                         bool b_rel) -> std::optional<std::uint16_t> {
+      if (!b_rel) {
+        if ((u2_field & 0x3FFF) > 0xFF) {
+          return std::nullopt;
+        }
+        return static_cast<std::uint16_t>(u2_field & 0x3FFF);
       }
-      return static_cast<std::uint32_t>(kint8_v);
-    }()};
-    const auto o_r2{[&]() -> std::optional<std::uint32_t> {
+      const std::int32_t kint4_dc{
+          static_cast<std::int16_t>(static_cast<std::uint16_t>(
+              u2_field << 2)) >>
+          2};
       const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u2_row) +
-          static_cast<std::int16_t>(u2_r2)};
-      if (kint8_v < 0 || kint8_v > 0xFFFF) {
-        return std::nullopt;
-      }
-      return static_cast<std::uint32_t>(kint8_v);
-    }()};
-    const auto o_c1{[&]() -> std::optional<std::uint32_t> {
-      const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u2_col) + fn_rel14(u2_c1)};
-      if (kint8_v < 0 || kint8_v > 0xFF) {
-        return std::nullopt;
-      }
-      return static_cast<std::uint32_t>(kint8_v);
-    }()};
-    const auto o_c2{[&]() -> std::optional<std::uint32_t> {
-      const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u2_col) + fn_rel14(u2_c2)};
-      if (kint8_v < 0 || kint8_v > 0xFF) {
-        return std::nullopt;
-      }
-      return static_cast<std::uint32_t>(kint8_v);
-    }()};
-    if (!o_r1 || !o_r2 || !o_c1 || !o_c2 || *o_r1 > *o_r2 || *o_c1 > *o_c2) {
+          static_cast<std::int64_t>(u2_base) + kint4_dc};
+      return static_cast<std::uint16_t>(((kint8_v % 0x100) + 0x100) % 0x100);
+    }};
+    const bool kb_r1_rel{(u2_c1 & 0x8000) != 0};
+    const bool kb_r2_rel{(u2_c2 & 0x8000) != 0};
+    const bool kb_c1_rel{(u2_c1 & 0x4000) != 0};
+    const bool kb_c2_rel{(u2_c2 & 0x4000) != 0};
+    const std::uint16_t ku2_r1{fn_row(u2_row, u2_r1, kb_r1_rel)};
+    const std::uint16_t ku2_r2{fn_row(u2_row, u2_r2, kb_r2_rel)};
+    const auto o_c1{fn_col(u2_col, u2_c1, kb_c1_rel)};
+    const auto o_c2{fn_col(u2_col, u2_c2, kb_c2_rel)};
+    if (!o_c1 || !o_c2 || ku2_r1 > ku2_r2 || *o_c1 > *o_c2) {
       b_ok = false;
       return;
     }
-    std::string str_out{col_text(*o_c1)};
-    str_out += std::to_string(*o_r1 + 1);
-    str_out.push_back(':');
-    str_out += col_text(*o_c2);
-    str_out += std::to_string(*o_r2 + 1);
-    push(Node{std::move(str_out), kInt4_prec_atom});
+    const std::uint16_t ku2_f1{
+        static_cast<std::uint16_t>((kb_r1_rel ? 0x8000 : 0) |
+                                   (kb_c1_rel ? 0x4000 : 0) | *o_c1)};
+    const std::uint16_t ku2_f2{
+        static_cast<std::uint16_t>((kb_r2_rel ? 0x8000 : 0) |
+                                   (kb_c2_rel ? 0x4000 : 0) | *o_c2)};
+    push(Node{ref_text(ku2_r1, ku2_f1) + ":" + ref_text(ku2_r2, ku2_f2),
+              kInt4_prec_atom});
   }
 
   auto push_area_abs(std::uint16_t u2_r1, std::uint16_t u2_r2,
@@ -1543,103 +1556,131 @@ auto ref_word_flags(const RefField& ref) -> std::pair<std::uint16_t, std::uint16
 }
 
 auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
-  switch (node.e_kind) {
-    case Ast::E::kNum: {
-      const double kFp{node.fp8_num};
-      if (kFp >= 0.0 && kFp <= 65535.0 &&
-          kFp == std::floor(kFp) &&
-          kFp == static_cast<double>(static_cast<std::int64_t>(kFp))) {
-        out.u1(ku1_ptg_int)
-            .u2(static_cast<std::uint16_t>(static_cast<std::int64_t>(kFp)));
-        return {};
-      }
-      out.u1(ku1_ptg_num).f8(kFp);
-      return {};
+  struct Frame {
+    const Ast* p_node;
+    std::uint32_t u4_step;
+  };
+  std::vector<Frame> vec_stack;
+  vec_stack.push_back(Frame{&node, 0});
+  while (!vec_stack.empty()) {
+    if (out.vec.size() > 8204) {
+      return core::fail(core::ErrorCode::kInvalid, "formula rgce too long");
     }
-    case Ast::E::kStr: {
-      const std::u16string str16{core::encode_utf16(node.str_text)};
-      if (str16.size() > 255) {
-        return core::fail(core::ErrorCode::kInvalid,
-                          "formula string literal too long");
-      }
-      out.u1(ku1_ptg_str)
-          .u1(static_cast<std::uint8_t>(str16.size()))
-          .u1(0x01)
-          .u16s(str16);
-      return {};
-    }
-    case Ast::E::kBool:
-      out.u1(ku1_ptg_bool).u1(node.b_bool ? 1 : 0);
-      return {};
-    case Ast::E::kErr:
-      out.u1(ku1_ptg_err).u1(node.u1_err);
-      return {};
-    case Ast::E::kRef: {
-      const auto [ku2_rw, ku2_cl] = ref_word_flags(node.ref_a);
-      out.u1(0x24).u2(ku2_rw).u2(ku2_cl);
-      return {};
-    }
-    case Ast::E::kRange: {
-      const auto [ku2_rw1, ku2_cl1] = ref_word_flags(node.ref_a);
-      const auto [ku2_rw2, ku2_cl2] = ref_word_flags(node.ref_b);
-      out.u1(0x25)
-          .u2(ku2_rw1)
-          .u2(ku2_rw2)
-          .u2(ku2_cl1)
-          .u2(ku2_cl2);
-      return {};
-    }
-    case Ast::E::kCall: {
-      for (const Ast& arg : node.vec_args) {
-        auto res_arg{emit(arg, out)};
-        if (!res_arg) {
-          return res_arg;
+    const Ast* p_node{vec_stack.back().p_node};
+    const std::uint32_t ku4_step{vec_stack.back().u4_step};
+    switch (p_node->e_kind) {
+      case Ast::E::kNum: {
+        const double kFp{p_node->fp8_num};
+        if (kFp >= 0.0 && kFp <= 65535.0 &&
+            kFp == std::floor(kFp) &&
+            kFp == static_cast<double>(static_cast<std::int64_t>(kFp))) {
+          out.u1(ku1_ptg_int)
+              .u2(static_cast<std::uint16_t>(static_cast<std::int64_t>(kFp)));
+          vec_stack.pop_back();
+          continue;
         }
+        out.u1(ku1_ptg_num).f8(kFp);
+        vec_stack.pop_back();
+        continue;
       }
-      out.u1(0x42)
-          .u1(static_cast<std::uint8_t>(node.vec_args.size()))
-          .u2(node.u2_func);
-      return {};
+      case Ast::E::kStr: {
+        const std::u16string str16{core::encode_utf16(p_node->str_text)};
+        if (str16.size() > 255) {
+          return core::fail(core::ErrorCode::kInvalid,
+                            "formula string literal too long");
+        }
+        out.u1(ku1_ptg_str)
+            .u1(static_cast<std::uint8_t>(str16.size()))
+            .u1(0x01)
+            .u16s(str16);
+        vec_stack.pop_back();
+        continue;
+      }
+      case Ast::E::kBool:
+        out.u1(ku1_ptg_bool).u1(p_node->b_bool ? 1 : 0);
+        vec_stack.pop_back();
+        continue;
+      case Ast::E::kErr:
+        out.u1(ku1_ptg_err).u1(p_node->u1_err);
+        vec_stack.pop_back();
+        continue;
+      case Ast::E::kRef: {
+        const auto [ku2_rw, ku2_cl] = ref_word_flags(p_node->ref_a);
+        out.u1(0x24).u2(ku2_rw).u2(ku2_cl);
+        vec_stack.pop_back();
+        continue;
+      }
+      case Ast::E::kRange: {
+        const auto [ku2_rw1, ku2_cl1] = ref_word_flags(p_node->ref_a);
+        const auto [ku2_rw2, ku2_cl2] = ref_word_flags(p_node->ref_b);
+        out.u1(0x25)
+            .u2(ku2_rw1)
+            .u2(ku2_rw2)
+            .u2(ku2_cl1)
+            .u2(ku2_cl2);
+        vec_stack.pop_back();
+        continue;
+      }
+      case Ast::E::kCall: {
+        if (ku4_step < p_node->vec_args.size()) {
+          vec_stack.back().u4_step = ku4_step + 1;
+          vec_stack.push_back(
+              Frame{&p_node->vec_args[ku4_step], 0});
+          continue;
+        }
+        out.u1(0x42)
+            .u1(static_cast<std::uint8_t>(p_node->vec_args.size()))
+            .u2(p_node->u2_func);
+        vec_stack.pop_back();
+        continue;
+      }
+      case Ast::E::kUnPos:
+      case Ast::E::kUnNeg:
+      case Ast::E::kPct:
+      case Ast::E::kParen: {
+        if (ku4_step == 0) {
+          vec_stack.back().u4_step = 1;
+          vec_stack.push_back(Frame{&p_node->vec_kids.front(), 0});
+          continue;
+        }
+        switch (p_node->e_kind) {
+          case Ast::E::kUnPos:
+            out.u1(ku1_ptg_uplus);
+            break;
+          case Ast::E::kUnNeg:
+            out.u1(ku1_ptg_uminus);
+            break;
+          case Ast::E::kPct:
+            out.u1(ku1_ptg_percent);
+            break;
+          default:
+            out.u1(ku1_ptg_paren);
+            break;
+        }
+        vec_stack.pop_back();
+        continue;
+      }
+      case Ast::E::kBin: {
+        if (ku4_step == 0) {
+          vec_stack.back().u4_step = 1;
+          vec_stack.push_back(Frame{&p_node->vec_kids.front(), 0});
+          continue;
+        }
+        if (ku4_step == 1) {
+          vec_stack.back().u4_step = 2;
+          vec_stack.push_back(Frame{&p_node->vec_kids.back(), 0});
+          continue;
+        }
+        out.u1(p_node->u1_op);
+        vec_stack.pop_back();
+        continue;
+      }
+      default:
+        break;
     }
-    case Ast::E::kUnPos:
-    case Ast::E::kUnNeg:
-    case Ast::E::kPct:
-    case Ast::E::kParen: {
-      auto res_child{emit(node.vec_kids.front(), out)};
-      if (!res_child) {
-        return res_child;
-      }
-      switch (node.e_kind) {
-        case Ast::E::kUnPos:
-          out.u1(ku1_ptg_uplus);
-          return {};
-        case Ast::E::kUnNeg:
-          out.u1(ku1_ptg_uminus);
-          return {};
-        case Ast::E::kPct:
-          out.u1(ku1_ptg_percent);
-          return {};
-        default:
-          out.u1(ku1_ptg_paren);
-          return {};
-      }
-    }
-    case Ast::E::kBin: {
-      auto res_left{emit(node.vec_kids.front(), out)};
-      if (!res_left) {
-        return res_left;
-      }
-      auto res_right{emit(node.vec_kids.back(), out)};
-      if (!res_right) {
-        return res_right;
-      }
-      out.u1(node.u1_op);
-      return {};
-    }
-    default:
-      break;
+    return core::fail(core::ErrorCode::kInvalid, "formula ast malformed");
   }
-  return core::fail(core::ErrorCode::kInvalid, "formula ast malformed");
+  return {};
 }
 
 }
@@ -1662,6 +1703,9 @@ auto encode_rpn(std::string_view str_formula)
   std::string_view str_body{str_formula};
   if (!str_body.empty() && str_body.front() == '=') {
     str_body.remove_prefix(1);
+  }
+  if (str_body.size() > 8192) {
+    return core::fail(core::ErrorCode::kInvalid, "formula too long");
   }
   auto res_toks{lex(str_body)};
   if (!res_toks) {

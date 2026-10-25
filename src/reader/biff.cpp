@@ -868,6 +868,28 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
             if (sp.size() >= 8 + std::size_t{ku2_cch}) {
               p->opt_str = core::decode_8bit_span(
                   sp.subspan(8, ku2_cch), wb.u2_codepage);
+            } else {
+              StrSource src{.sp_stream = sp_stream,
+                            .st_next = cur.st_pos,
+                            .sp_cur = sp,
+                            .st_pos = 8,
+                            .b_unicode = false,
+                            .b_bad = false,
+                            .b_chars = false};
+              std::string str_out;
+              std::uint32_t u4_left{ku2_cch};
+              while (u4_left > 0 && !src.b_bad) {
+                const auto o_ch{src_get_u8(src)};
+                if (!o_ch) {
+                  break;
+                }
+                core::ansi_push(str_out, *o_ch, wb.u2_codepage);
+                u4_left -= 1;
+              }
+              if (!src.b_bad && u4_left == 0) {
+                p->opt_str = std::move(str_out);
+                cur.st_pos = src.st_next;
+              }
             }
           } else if (sp.size() < 9) {
             if (ku2_cch == 0) {
@@ -886,6 +908,21 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
                             sp.subspan(9, kst_chars))
                       : core::decode_latin1_span(
                             sp.subspan(9, kst_chars));
+            } else {
+              StrSource src{.sp_stream = sp_stream,
+                            .st_next = cur.st_pos,
+                            .sp_cur = sp,
+                            .st_pos = 9,
+                            .b_unicode = (ku1_flags & 0x01) != 0,
+                            .b_bad = false,
+                            .b_chars = true};
+              const std::string str_out{
+                  read_xl_string(src, ku2_cch,
+                                 static_cast<std::uint8_t>(ku1_flags & 0x01))};
+              if (!src.b_bad) {
+                p->opt_str = str_out;
+                cur.st_pos = src.st_next;
+              }
             }
           }
         }
@@ -1120,6 +1157,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         cell_out = *p_val;
       } else if (p_main_same != nullptr) {
         cell_out = *p_main_same;
+      } else if (p_span != nullptr) {
+        cell_out = *p_span;
       }
       if (p_span != nullptr) {
         cell_out.u4_rowspan = p_span->u4_rowspan;

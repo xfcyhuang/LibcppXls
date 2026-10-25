@@ -261,12 +261,15 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
           return core::fail(core::ErrorCode::kInvalid,
                             "formula record too long: " + ws.str_name);
         }
+        const double kfp8_cached{std::isnan(cell.fp8_value)
+                                     ? std::numeric_limits<double>::quiet_NaN()
+                                     : cell.fp8_value};
         out.u2(ku2_rec_formula)
             .u2(static_cast<std::uint16_t>(kst_body))
             .u2(cell.u2_row)
             .u2(cell.u2_col)
             .u2(fn_cell_xf(cell))
-            .f8(cell.fp8_value)
+            .f8(kfp8_cached)
             .u2(0x0003)
             .u4(0)
             .u2(static_cast<std::uint16_t>(res_rpn->size()))

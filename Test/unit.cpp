@@ -1,6 +1,7 @@
 import std;
 
 #include "core/crypt.hpp"
+#include "core/fs.hpp"
 #include "reader/biff.hpp"
 #include "reader/ole.hpp"
 #include "synth.hpp"
@@ -2697,7 +2698,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 83> karr_cases{
+constexpr std::array<std::string_view, 91> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -2726,7 +2727,10 @@ constexpr std::array<std::string_view, 83> karr_cases{
     "formula_write_invalid",
     "formula_depth_limit", "formula_mem_token",
     "formula_shared_overwrite",
-    "crypt_vectors", "crypt_roundtrip", "crypt_errors"};
+    "crypt_vectors", "crypt_roundtrip", "crypt_errors",
+    "xor_even_password", "rc4_salt_clamp", "formula_long_chain",
+    "formula_rel_flags", "merge_span_coords", "write_formula_nan",
+    "label_continue", "fs_atomic_write"};
 
 auto case_crypt_vectors() -> int {
   using cppxls::core::CryptInfo;
@@ -2990,6 +2994,255 @@ auto case_crypt_errors() -> int {
   return 0;
 }
 
+auto case_xor_even_password() -> int {
+  const std::u16string str16_pw{u"pw"};
+  ByteBuilder xor_stream;
+  xor_stream.u2(0x0809).u2(4).u2(0x0600).u2(0x0005);
+  const std::uint16_t ku2_verify{static_cast<std::uint16_t>(
+      cppxls::core::xor_verify_word(str16_pw) ^ 0xCE4B)};
+  xor_stream.u2(0x002F).u2(6).u2(0x0000).u2(0x0000).u2(ku2_verify);
+  xor_stream.u2(0x0203).u2(14).u2(0).u2(0).u2(0).f8(1.0);
+  xor_stream.u2(0x000A).u2(0);
+  std::vector<std::byte> vec_xor{xor_stream.vec};
+  const auto res_dec{cppxls::core::decrypt_workbook_stream(
+      vec_xor, std::optional<std::u16string_view>{std::u16string_view{str16_pw}})};
+  if (!res_dec) {
+    std::println("even xor password rejected: {}",
+                 res_dec.error().str_message);
+    return 1;
+  }
+  return 0;
+}
+
+auto case_rc4_salt_clamp() -> int {
+  std::vector<std::byte> vec_pw;
+  for (const char16_t ch16 : std::u16string{u"salt"}) {
+    vec_pw.push_back(static_cast<std::byte>(ch16 & 0xFF));
+    vec_pw.push_back(static_cast<std::byte>(ch16 >> 8));
+  }
+  std::vector<std::byte> vec_salt16(16, std::byte{0xAB});
+  std::vector<std::byte> vec_salt17{vec_salt16};
+  vec_salt17.push_back(std::byte{0xCD});
+  const std::array<std::byte, 16> karr_a{
+      cppxls::core::rc4_block_key(vec_pw, vec_salt16, 3)};
+  const std::array<std::byte, 16> karr_b{
+      cppxls::core::rc4_block_key(vec_pw, vec_salt17, 3)};
+  if (karr_a != karr_b) {
+    std::println("oversized salt not clamped");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_long_chain() -> int {
+  std::string str_deep;
+  for (std::size_t st_i{0}; st_i < 5000; ++st_i) {
+    str_deep += "1+";
+  }
+  str_deep += "1";
+  const auto res_deep{cppxls::formula::encode_rpn(str_deep)};
+  if (res_deep || res_deep.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("accepted overlong chain (ok={})", res_deep.has_value());
+    return 1;
+  }
+  std::string str_wide;
+  for (std::size_t st_i{0}; st_i < 4095; ++st_i) {
+    str_wide += "1+";
+  }
+  str_wide += "1";
+  const auto res_wide{cppxls::formula::encode_rpn(str_wide)};
+  if (res_wide || res_wide.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("accepted oversized rgce (ok={})", res_wide.has_value());
+    return 1;
+  }
+  std::string str_ok;
+  for (std::size_t st_i{0}; st_i < 2000; ++st_i) {
+    str_ok += "1+";
+  }
+  str_ok += "1";
+  const auto res_ok{cppxls::formula::encode_rpn(str_ok)};
+  if (!res_ok) {
+    std::println("rejected wide chain: {}", res_ok.error().str_message);
+    return 1;
+  }
+  return 0;
+}
+
+auto case_formula_rel_flags() -> int {
+  ByteBuilder ref_mixed;
+  ref_mixed.u1(0x2C).u2(3).u2(0x8002);
+  const auto o_mixed{
+      cppxls::formula::decode_rpn(ref_mixed.take(), 10, 10, false)};
+  if (!o_mixed || o_mixed->str_formula != "$C14") {
+    std::println("ref mixed [{}]",
+                 o_mixed ? o_mixed->str_formula : std::string{"failed"});
+    return 1;
+  }
+  ByteBuilder ref_abs;
+  ref_abs.u1(0x2C).u2(3).u2(0x0002);
+  const auto o_abs{cppxls::formula::decode_rpn(ref_abs.take(), 10, 10, false)};
+  if (!o_abs || o_abs->str_formula != "$C$4") {
+    std::println("ref abs [{}]",
+                 o_abs ? o_abs->str_formula : std::string{"failed"});
+    return 1;
+  }
+  ByteBuilder ref_rel;
+  ref_rel.u1(0x2C).u2(3).u2(0xC002);
+  const auto o_rel{cppxls::formula::decode_rpn(ref_rel.take(), 10, 10, false)};
+  if (!o_rel || o_rel->str_formula != "M14") {
+    std::println("ref rel [{}]",
+                 o_rel ? o_rel->str_formula : std::string{"failed"});
+    return 1;
+  }
+  ByteBuilder ref_wrap;
+  ref_wrap.u1(0x2C).u2(0xFFFF).u2(0xC000);
+  const auto o_wrap{cppxls::formula::decode_rpn(ref_wrap.take(), 0, 0, false)};
+  if (!o_wrap || o_wrap->str_formula != "A65536") {
+    std::println("ref wrap [{}]",
+                 o_wrap ? o_wrap->str_formula : std::string{"failed"});
+    return 1;
+  }
+  ByteBuilder area_mixed;
+  area_mixed.u1(0x2D).u2(0).u2(2).u2(0x8002).u2(0xC004);
+  const auto o_area{
+      cppxls::formula::decode_rpn(area_mixed.take(), 10, 10, false)};
+  if (!o_area || o_area->str_formula != "$C11:O13") {
+    std::println("area mixed [{}]",
+                 o_area ? o_area->str_formula : std::string{"failed"});
+    return 1;
+  }
+  const auto res_enc{cppxls::formula::encode_rpn("$C14")};
+  if (!res_enc) {
+    std::println("encode $C14 failed: {}", res_enc.error().str_message);
+    return 1;
+  }
+  const auto o_rt{cppxls::formula::decode_rpn(*res_enc, 5, 5, false)};
+  if (!o_rt || o_rt->str_formula != "$C14") {
+    std::println("ref roundtrip [{}]",
+                 o_rt ? o_rt->str_formula : std::string{"failed"});
+    return 1;
+  }
+  return 0;
+}
+
+auto case_merge_span_coords() -> int {
+  ByteBuilder num5;
+  num5.u2(0).u2(5).u2(0).f8(5.0);
+  ByteBuilder merge;
+  merge.u2(1).u2(0).u2(0).u2(1).u2(2);
+  const std::vector<std::byte> vec_stream{globals_then(join(
+      {bof_sheet(), rec(0x0203, num5.take()), rec(0x00E5, merge.take()),
+       eof_rec()}))};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res{cppxls::reader::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p{sheet_cell(*res, 0, 1)};
+  if (p == nullptr || p->u2_row != 0 || p->u2_col != 1 ||
+      p->u4_rowspan != 1 || p->u4_colspan != 2) {
+    std::println("anchor cell row {} col {} rowspan {} colspan {}",
+                 p ? p->u2_row : 9999, p ? p->u2_col : 9999,
+                 p ? p->u4_rowspan : 0, p ? p->u4_colspan : 0);
+    return 1;
+  }
+  const cppxls::reader::Cell* p5{sheet_cell(*res, 0, 5)};
+  if (p5 == nullptr || p5->fp8_value != 5.0 || p5->u2_col != 5) {
+    std::println("value cell disturbed");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_formula_nan() -> int {
+  const double kfp8_nan{
+      std::bit_cast<double>(std::uint64_t{0xFFFF000000000001})};
+  cppxls::writer::WriteWorkbook wb;
+  cppxls::writer::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_cells.push_back(cppxls::writer::WriteCell{
+      .u2_row = 0, .u2_col = 0, .opt_formula = std::string{"=1"},
+      .fp8_value = kfp8_nan});
+  wb.vec_sheets.push_back(std::move(sheet));
+  auto res{cppxls::writer::write_workbook_bytes(wb)};
+  if (!res) {
+    std::println("write failed: {}", res.error().str_message);
+    return 1;
+  }
+  const auto res_wb{cppxls::reader::open_workbook_buffer(*res)};
+  if (!res_wb) {
+    std::println("open failed: {}", res_wb.error().str_message);
+    return 1;
+  }
+  auto res_ws{cppxls::reader::parse_worksheet(*res_wb, 0)};
+  if (!res_ws) {
+    std::println("parse failed: {}", res_ws.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p{sheet_cell(*res_ws, 0, 0)};
+  if (p == nullptr || p->e_id != cppxls::reader::Record::kFormula ||
+      p->opt_str || p->b_bool || p->b_err || !std::isnan(p->fp8_value)) {
+    std::println("nan formula roundtrip lost");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_label_continue() -> int {
+  ByteBuilder label;
+  label.u2(0).u2(0).u2(0x000F).u2(6).u1(0x01).utf16(u"ABC");
+  ByteBuilder cont;
+  cont.u1(0x01).utf16(u"DEF");
+  const std::vector<std::byte> vec_stream{globals_then(join(
+      {bof_sheet(), rec(0x0204, label.take()), rec(0x003C, cont.take()),
+       eof_rec()}))};
+  const cppxls::reader::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res{cppxls::reader::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::reader::Cell* p{sheet_cell(*res, 0, 0)};
+  if (p == nullptr || !p->opt_str || *p->opt_str != "ABCDEF") {
+    std::println("label continue [{}]",
+                 p && p->opt_str ? *p->opt_str : std::string{"missing"});
+    return 1;
+  }
+  return 0;
+}
+
+auto case_fs_atomic_write() -> int {
+  const std::filesystem::path pth{"fs_atomic_case.tmp"};
+  std::error_code ec_remove{};
+  std::filesystem::remove(pth, ec_remove);
+  const std::vector<std::byte> vec_a{std::byte{1}, std::byte{2}};
+  auto res_a{cppxls::core::write_file_bytes(pth, vec_a)};
+  if (!res_a) {
+    std::println("first write failed: {}", res_a.error().str_message);
+    return 1;
+  }
+  const std::vector<std::byte> vec_b{std::byte{9}};
+  auto res_b{cppxls::core::write_file_bytes(pth, vec_b)};
+  if (!res_b) {
+    std::println("overwrite failed: {}", res_b.error().str_message);
+    return 1;
+  }
+  const auto res_read{cppxls::core::read_file_bytes(pth)};
+  if (!res_read || *res_read != vec_b) {
+    std::println("replaced content wrong");
+    return 1;
+  }
+  std::filesystem::remove(pth, ec_remove);
+  std::filesystem::path pth_tmp{pth};
+  pth_tmp += ".tmp";
+  if (std::filesystem::exists(pth_tmp)) {
+    std::println("temp file left behind");
+    return 1;
+  }
+  return 0;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "crypt_vectors") {    return case_crypt_vectors();
   }
@@ -3237,6 +3490,30 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "formula_mem_token") {
     return case_formula_mem_token();
+  }
+  if (str_case == "xor_even_password") {
+    return case_xor_even_password();
+  }
+  if (str_case == "rc4_salt_clamp") {
+    return case_rc4_salt_clamp();
+  }
+  if (str_case == "formula_long_chain") {
+    return case_formula_long_chain();
+  }
+  if (str_case == "formula_rel_flags") {
+    return case_formula_rel_flags();
+  }
+  if (str_case == "merge_span_coords") {
+    return case_merge_span_coords();
+  }
+  if (str_case == "write_formula_nan") {
+    return case_write_formula_nan();
+  }
+  if (str_case == "label_continue") {
+    return case_label_continue();
+  }
+  if (str_case == "fs_atomic_write") {
+    return case_fs_atomic_write();
   }
   std::println("unknown case: {}", str_case);
   return 2;

@@ -150,7 +150,10 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     formula_read_shared formula_read_array formula_write_read
     formula_write_invalid formula_depth_limit formula_mem_token
     formula_shared_overwrite
-    crypt_vectors crypt_roundtrip crypt_errors)
+    crypt_vectors crypt_roundtrip crypt_errors
+    xor_even_password rc4_salt_clamp formula_long_chain
+    formula_rel_flags merge_span_coords write_formula_nan
+    label_continue fs_atomic_write)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 

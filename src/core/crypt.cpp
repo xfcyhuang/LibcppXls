@@ -295,6 +295,9 @@ auto xor_array_method1(std::u16string_view str16_pw)
     st_pad -= 1;
     arr_out[st_out] = fn_ror(karr_xor_pad[st_pad], ku1_key_lo);
     st_out -= 1;
+    if (st_pad == 0) {
+      break;
+    }
     st_pad -= 1;
   }
   return arr_out;
@@ -358,6 +361,8 @@ auto copy_to_arr(std::array<std::byte, 16>& arr_dst,
 auto rc4_block_key(std::span<const std::byte> sp_pw16,
                    std::span<const std::byte> sp_salt, std::uint32_t u4_block)
     -> std::array<std::byte, 16> {
+  const std::span<const std::byte> ksp_salt{
+      sp_salt.first(std::min<std::size_t>(sp_salt.size(), 16))};
   const std::array<std::byte, 16> karr_h0{
       md5_span(sp_pw16, std::span<const std::byte>{})};
   std::array<std::byte, 16> karr_out{};
@@ -366,7 +371,7 @@ auto rc4_block_key(std::span<const std::byte> sp_pw16,
   for (std::size_t st_i{0}; st_i < 16; ++st_i) {
     std::copy(karr_out.begin(), karr_out.begin() + 5,
               karr_buf.begin() + static_cast<std::ptrdiff_t>(st_i * 21));
-    std::copy(sp_salt.begin(), sp_salt.end(),
+    std::copy(ksp_salt.begin(), ksp_salt.end(),
               karr_buf.begin() + static_cast<std::ptrdiff_t>(st_i * 21 + 5));
   }
   const std::array<std::byte, 16> karr_h1{

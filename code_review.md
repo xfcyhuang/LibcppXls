@@ -215,3 +215,37 @@
 - **#23 [MINOR] XOR 静默 RC4 加密**：`encrypt_workbook_stream` 在 `parse_file_pass` 后、`verify_password` 前对 `e_kind == eXor` 报 `kUnsupportedEncryption`。回归用例并入 `crypt_errors`（同流断言拒绝）。
 
 验证：三编排（基线 build / ASan+UBSan build-asan / 硬化 build-hard）ctest **88/88 全绿**（84 单测 + unit_all + xlrd/synth/write/encrypted 四对拍），重编译零 warning；#22 以独立探针程序复验——修复前同输入 `terminating due to uncaught exception`，修复后返回 `kWrongPassword / "FILEPASS: xor password length out of range"`，`encrypt_workbook_stream` 返回 `kUnsupportedEncryption / "FILEPASS: xor save not supported"`。上轮（第十一轮修复后）新增 0，本轮新增 1 CRITICAL + 1 MINOR 已全部修复。**审查已收敛，可结束。**
+
+## 第十三轮（2026-10-25）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（20 文件，5671 行），对照 `../cpp26.md` 规范。四模块（core / formula / reader / writer）并行独立审查 + 逐条人工复核（代码逐行核验、[MS-XLS]/[MS-OFFCRYPTO] 规格比对、msoffcrypto 参考实现比对、仓库 PCM 编译探针实证）。基线 #1–23 复核无回归。产出 **1 BLOCKER + 3 CRITICAL + 1 MAJOR + 4 MINOR**。
+
+24. **[BLOCKER] XOR 偶数长度密码 pad 循环 size_t 回绕，栈越界读写（`core/crypt.cpp` xor_array_method1）**：`st_pad = 15 - len` 为奇数（偶数长度密码 2/4/…/14）时，每轮两次 `st_pad -= 1`，末轮 1→0→SIZE_MAX 回绕，`while (st_pad > 0)` 继续为真——`karr_xor_pad[SIZE_MAX]` 越界读、`arr_out[st_out]` 随 `st_out` 递减越过 0 后回绕向下越界写栈直至崩溃。规范伪码为带符号数学整数（−1 自然退出）。**真实 XOR 加密文件 + 偶数长度正确密码（如 "1234"、"password"）即触发**，非仅恶意构造。修复：末轮填 pad[1]/pad[0] 后 `if (st_pad == 0) break;`，与 msoffcrypto 带符号行为逐值一致；奇数密码路径不变。
+25. **[CRITICAL] encode 侧 emit 沿 kBin 左链递归无界，栈溢出崩溃（`formula/rpn.cpp` emit）**：`parse_add` 等以 while 迭代建左链，绕过 `kst_depth_max=128`（#19 仅护住 parse 递归）；emit 沿 `vec_kids.front()` 每层 1 帧递归，深度=项数。且递归**下降段零输出**，输出预检（>8204）在展开段才生效，拦不住下降爆栈——探针实证：`"1+1+…"` 4096 项（8191 字符，入口长度门内）修复前 SEGFAULT；5001 项同崩，2001 项正常。`out.vec.size()>8204` 末检在 emit 全部完成后更防不住。修复双管：(a) `encode_rpn` 入口长度上限 8192（Excel 公式字符上限，不误杀合法输入）报 `kInvalid` "formula too long"；(b) **emit 改迭代式显式堆栈**（Frame{node,step} 三态机：0=左子/1=右子或参量/2=写 token），递归深度归零，8192 字符内任意输入不再触及栈深；AST 析构链随之有界（每层 ≤4 字节 rgce 下限约束深度 ≤2051，析构帧小无碍）。
+26. **[CRITICAL] tRefN/tAreaN 无视 rowRel/colRel 标志，绝对引用错位（`formula/rpn.cpp` push_ref_rel/push_area_rel）**：两函数无条件把 row 字段当 16 位有符号偏移、col 低 14 位当有符号偏移叠加基点。按 [MS-XLS] RgceLocRel/ColRelNegU/RgceAreaRel：col 字 bit15=rowRel、bit14=colRel，标志为 0 时字段是**绝对坐标**（col 为无符号列号 MUST<256）而非偏移——`$C1`/`A$1` 类混合引用叠加基点后指向完全错误单元格，且输出永不带 `$`，绝对标记信息全丢。实证：字节 `2C 03 00 02 80` 基点 (10,10) 期望 `$C14` 实得 `M14`。修复：读 bit15/bit14，rowRel=0 行取字段绝对值、colRel=0 列取低 14 位绝对值（>0xFF 拒），按标志经 `ref_text` 补 `$`；词法器 `parse_ref_word` 与 `ref_text` 既有 `$` 支持，解码文本可安全往返。
+27. **[CRITICAL] 延迟行 span-only 归并分支坐标丢失（`reader/biff.cpp` parse_worksheet 归并循环）**：合法文件 MERGEDCELLS 锚点格无值记录、锚点行已按序存入列号更大单元格时，span 条目经 `fn_pend_add` 入延迟行；归并时 `p_val==nullptr && p_main_same==nullptr` 分支下 `Cell cell_out;` 保持默认构造，仅回填 rowspan/colspan——输出格 `u2_row/u2_col` 恒 (0,0)，违反 Cell 公开契约「坐标=真实坐标」（`fn_pend_add` 已正确写入坐标而归并未取用，#15 机制引入的遗漏分支）。修复：补 `else if (p_span != nullptr) { cell_out = *p_span; }`。
+28. **[MAJOR] tRefN/tAreaN 相对偏移越界未按规格回绕（`formula/rpn.cpp`，随 #26 一并修复）**：[MS-XLS] RgceLocRel 规定偏移结果 <0 或 >上限时按 0x10000（行）/0x100（列）调整至合法索引；实现整条 `b_ok=false` 拒绝，共享公式移动后产生的此类真实文件公式文本整体丢失。实证：基点 (0,0) 行偏移 −1 返回 nullopt，规格期望 `A65536`。修复：相对分支按模回绕（行 `((v%0x10000)+0x10000)%0x10000`、列同构 0x100）；绝对分支维持域检查不回绕。
+29. **[MINOR] FORMULA 缓存 NaN 特定位型与 reader 特殊结果标记冲突（`writer/biff.cpp` FORMULA 分支对照 reader `u2_at(sp,12)==0xFFFF` 判型）**：writer 无条件按 IEEE754 落盘 `fp8_value`；高 16 位全 1 的 NaN（如 `bit_cast<double>(0xFFFF000000000001)`，字节 6=0x01 落布尔分支）回读被误判为字符串/布尔/错误特殊结果，写读往返类型翻转。修复：写前规范化 `std::isnan ? std::numeric_limits<double>::quiet_NaN() : 原值`（高字变 0x7FF8 避开标记，NaN payload 无语义）。
+30. **[MINOR] `rc4_block_key` 导出接口对变长 salt 栈越界写（`core/crypt.cpp`，crypt.hpp 导出）**：契约「salt 恰 16 字节」仅实现内部成立（库内调用恒 `info.arr_salt`）；salt>16 时第 16 段 `std::copy` 写穿 336 字节栈缓冲（15·21+5+17=337>336）。同类 #23 导出接口防御缺口。修复：入口 `sp_salt.first(min(size,16))` 截断。
+31. **[MINOR] `write_file_bytes` trunc 先行、失败路径原文件不可恢复（`core/fs.cpp`）**：`ios::trunc` 写前截断原文件，写入中磁盘满/IO 错误返回 kWrite 时原内容已丢、无回滚。修复：改临时文件（同目录 `原名.tmp`）写完关闭校验后 `filesystem::rename` 替换（失败时 remove 目标重试一次，兼顾 Windows 替换语义），任一步失败清理临时文件返回 kWrite，原文件全程不动。
+32. **[MINOR] LABEL/RString 长串 CONTINUE 拼接未实现（`reader/biff.cpp` kLabel 分支）**：[MS-XLS] 2.5.3 允许记录内字符串跨 CONTINUE 续接，实现仅记录内取串，超长文本静默截断（SST 路径 StrSource 机制未复用；xlrd 同不续接、现实 BIFF8 基本只用 LABELSST）。修复：记录容量不足时构造 `StrSource`（BIFF8 `b_chars=true` 走 8/16 位切换标志字节续读、复用 `read_xl_string`；BIFF5 `b_chars=false` 无标志字节、逐字节 `ansi_push` 按码页解码），成功后回写 `cur.st_pos` 跳过已消费的 CONTINUE，失败保持既有「opt_str 空」语义。
+
+驳回项（不立案）：XOR 密码须 ANSI 码页转换的主张——msoffcrypto 参考实现（本项目对拍基准）`xor_obfuscation.py` 直接以 Unicode 码点参与 verifier/key/pad 推导，与本库一致，非 ASCII XOR 密码两实现行为相同，无 1:1 冲突。
+
+其余维度结论（四模块合计）：生命周期/悬垂（全 span 即期、无逃逸）、UB（`u*_at` 全部 81 处调用点边界逐点复核）、所有权（botanc RAII 形态复核无泄漏）、容器/迭代器、并发（单线程既定）、异常安全（无 throw、失败路径无半提交）、移动、浮点（除 #29 外 `f8_at` 位透传无运算）、字符串编码（除 #26/#32 外 SST/码页/代理对路径复核通过）、错误处理（[[nodiscard]] 全覆盖）、模板、C++26 专项（无 execution/contracts/reflection/simd/占位符）、性能（无显著项）除上表外均未发现问题。规范符合性（风格项不入表）：维持既有基线立场；`import std;`、无注释、无 try/catch、无 C 风格转换、无函数指针、无裸 new/delete 均合规。
+
+### 第十三轮修复（同日）
+
+24–32 全部修复：
+
+- **#24 [BLOCKER] XOR pad 回绕**：pad 循环补 `if (st_pad == 0) break;`。新用例 `xor_even_password`（构造 XOR FILEPASS，verifier 按 `xor_verify_word(u"pw")^0xCE4B` 使偶数长度密码 "pw" 通过校验，断言 `decrypt_workbook_stream` 成功返回且进程存活；修复前该输入栈越界写崩溃）。
+- **#25 [CRITICAL] emit 递归无界**：emit 改迭代式显式堆栈 + `encode_rpn` 入口 8192 字符上限。新用例 `formula_long_chain`（5000 项链入口拒绝、4096 项链 8191 字符 rgce 超限报 `kInvalid`、2000 项链 8003 字节正常编码）；修复前 4096 项链在本机 SEGFAULT 实证（首轮构建即复现）。
+- **#26 [CRITICAL] rel 标志无视**：`push_ref_rel`/`push_area_rel` 重写，绝对分支取字段绝对值、相对分支按标志叠加并补 `$`。新用例 `formula_rel_flags`（`$C14`/`$C$4`/`M14`/回绕 `A65536`/区域 `$C11:O13` 五断言 + `$C14` 编码往返）。
+- **#28 [MAJOR] 回绕缺失**：随 #26 同函数修复，模回绕语义。断言并入 `formula_rel_flags`（`A65536`）。
+- **#27 [CRITICAL] span-only 坐标丢失**：归并分支补 `cell_out = *p_span`。新用例 `merge_span_coords`（行内 col5 NUMBER + 合并锚 (0,1) span 1×2，断言锚格 u2_row=0/u2_col=1/rowspan=1/colspan=2 且 col5 值不受扰）。
+- **#29 [MINOR] NaN 往返翻转**：FORMULA 写前 NaN 规范化 quiet_NaN。新用例 `write_formula_nan`（`bit_cast<double>(0xFFFF000000000001)` 缓存值经写读往返断言仍为 kFormula 数值 NaN、非 bool/string）。
+- **#30 [MINOR] salt 越界**：入口截断至 16。新用例 `rc4_salt_clamp`（17 字节 salt 与前 16 字节产出一致）。
+- **#31 [MINOR] 非原子写**：临时文件 + rename 替换 + 失败清理。新用例 `fs_atomic_write`（首写、覆写、内容核验、无 `.tmp` 残留）。
+- **#32 [MINOR] LABEL CONTINUE**：StrSource 复用（BIFF8 走 `read_xl_string` 8/16 位切换续读、BIFF5 逐字节 `ansi_push`）。新用例 `label_continue`（LABEL 记录内 3 单元 + CONTINUE 3 单元，断言 "ABCDEF"）。
+
+验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿**（91 单测 + unit_all + xlrd/synth/write/encrypted 四对拍），重编译零 warning；#25 崩溃面以修复前构建 SEGFAULT 实证锁死回归，#24 崩溃路径经代码逐轮推演 + ASan 编排全绿复验。上轮（第十二轮修复后）新增 0，本轮新增 1 BLOCKER + 3 CRITICAL + 1 MAJOR + 4 MINOR 已全部修复。**审查已收敛，可结束。**

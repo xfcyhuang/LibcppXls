@@ -28,17 +28,36 @@ auto read_file_bytes(const std::filesystem::path& pth_file)
 
 auto write_file_bytes(const std::filesystem::path& pth_file,
                       std::span<const std::byte> sp_data) -> Result<void> {
-  std::ofstream fs_out{pth_file, std::ios::binary | std::ios::trunc};
-  if (!fs_out) {
-    return fail(ErrorCode::kOpen, "unable to open file");
+  std::filesystem::path pth_tmp{pth_file};
+  pth_tmp += ".tmp";
+  {
+    std::ofstream fs_out{pth_tmp, std::ios::binary | std::ios::trunc};
+    if (!fs_out) {
+      return fail(ErrorCode::kOpen, "unable to open file");
+    }
+    if (!sp_data.empty()) {
+      fs_out.write(reinterpret_cast<const char*>(sp_data.data()),
+                   static_cast<std::streamsize>(sp_data.size()));
+    }
+    fs_out.close();
+    if (!fs_out) {
+      std::error_code ec_cleanup;
+      std::filesystem::remove(pth_tmp, ec_cleanup);
+      return fail(ErrorCode::kWrite, "short write");
+    }
   }
-  if (!sp_data.empty()) {
-    fs_out.write(reinterpret_cast<const char*>(sp_data.data()),
-                 static_cast<std::streamsize>(sp_data.size()));
+  std::error_code ec_rename{};
+  std::filesystem::rename(pth_tmp, pth_file, ec_rename);
+  if (ec_rename) {
+    std::error_code ec_remove{};
+    std::filesystem::remove(pth_file, ec_remove);
+    ec_rename.clear();
+    std::filesystem::rename(pth_tmp, pth_file, ec_rename);
   }
-  fs_out.close();
-  if (!fs_out) {
-    return fail(ErrorCode::kWrite, "short write");
+  if (ec_rename) {
+    std::error_code ec_cleanup;
+    std::filesystem::remove(pth_tmp, ec_cleanup);
+    return fail(ErrorCode::kWrite, "unable to replace file");
   }
   return {};
 }
