@@ -132,6 +132,36 @@ auto src_skip(StrSource& src, std::uint64_t u8_n) -> void {
   }
 }
 
+struct SpliceRgce {
+  std::vector<std::byte> vec_rgce{};
+  std::span<const std::byte> sp_tail{};
+  std::size_t st_next{0};
+};
+
+auto fn_splice_rgce(RecCursor& cur, std::span<const std::byte> sp_stream,
+                    std::span<const std::byte> sp_body, std::size_t st_off,
+                    std::uint32_t u4_count) -> std::optional<SpliceRgce> {
+  StrSource src{.sp_stream = sp_stream,
+                .st_next = cur.st_pos,
+                .sp_cur = sp_body,
+                .st_pos = st_off,
+                .b_unicode = false,
+                .b_bad = false,
+                .b_chars = false};
+  SpliceRgce out;
+  out.vec_rgce.reserve(u4_count);
+  while (out.vec_rgce.size() < u4_count) {
+    const auto o_byte{src_get_u8(src)};
+    if (!o_byte) {
+      return std::nullopt;
+    }
+    out.vec_rgce.push_back(static_cast<std::byte>(*o_byte));
+  }
+  out.sp_tail = src.sp_cur.subspan(src.st_pos);
+  out.st_next = src.st_next;
+  return out;
+}
+
 auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
                     std::uint8_t u1_flags) -> std::string {
   src.b_chars = false;
@@ -732,8 +762,14 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     std::uint16_t u2_base_row{0};
     std::uint16_t u2_base_col{0};
   };
+  struct SharedDef {
+    std::string str_template{};
+    std::vector<std::byte> vec_rgce{};
+    std::vector<std::byte> vec_tail{};
+    bool b_shift{false};
+  };
   std::vector<SharedPend> vec_shared_pend;
-  std::unordered_map<std::uint32_t, std::string> map_shared;
+  std::unordered_map<std::uint32_t, SharedDef> map_shared;
   const auto fn_shared_key{[](std::uint16_t u2_row, std::uint16_t u2_col) {
     return (static_cast<std::uint32_t>(u2_row) << 16) | u2_col;
   }};
@@ -984,11 +1020,25 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           const std::uint32_t ku4_cce{
               sp.size() >= 22 ? static_cast<std::uint32_t>(u2_at(sp, 20))
                               : 0U};
-          if (ku4_cce > 0 && sp.size() >= 22 &&
-              sp.size() - 22 >= ku4_cce) {
+          if (ku4_cce > 0 && sp.size() >= 22) {
+            std::optional<SpliceRgce> o_splice{};
+            std::span<const std::byte> sp_rgce{};
+            std::span<const std::byte> sp_arr{};
+            if (sp.size() - 22 >= ku4_cce) {
+              sp_rgce = sp.subspan(22, ku4_cce);
+              sp_arr = sp.subspan(22 + std::size_t{ku4_cce});
+            } else {
+              o_splice = fn_splice_rgce(cur, sp_stream, sp, 22, ku4_cce);
+              if (!o_splice) {
+                break;
+              }
+              sp_rgce = o_splice->vec_rgce;
+              sp_arr = o_splice->sp_tail;
+              cur.st_pos = o_splice->st_next;
+            }
             const auto o_dec{formula::decode_rpn(
-                sp.subspan(22, ku4_cce), ku2_row, ku2_col, wb.b_biff5,
-                sp.subspan(22 + std::size_t{ku4_cce}))};
+                sp_rgce, ku2_row, ku2_col, wb.b_biff5, sp_arr,
+                wb.u2_codepage)};
             if (o_dec) {
               if (o_dec->b_shared) {
                 vec_shared_pend.push_back(SharedPend{
@@ -1007,13 +1057,33 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           const std::uint16_t ku2_r1{u2_at(sp, 0)};
           const std::uint16_t ku2_c1{u1_at(sp, 4)};
           const std::uint32_t ku4_cce{u2_at(sp, 8)};
-          if (ku4_cce > 0 && 10 + std::size_t{ku4_cce} <= sp.size()) {
-            const auto o_dec{formula::decode_rpn(
-                sp.subspan(10, ku4_cce), ku2_r1, ku2_c1, wb.b_biff5,
-                sp.subspan(10 + std::size_t{ku4_cce}))};
-            if (o_dec && !o_dec->str_formula.empty()) {
-              map_shared[fn_shared_key(ku2_r1, ku2_c1)] =
-                  std::move(o_dec->str_formula);
+          if (ku4_cce > 0) {
+            std::optional<SpliceRgce> o_splice{};
+            std::span<const std::byte> sp_rgce{};
+            std::span<const std::byte> sp_arr{};
+            if (10 + std::size_t{ku4_cce} <= sp.size()) {
+              sp_rgce = sp.subspan(10, ku4_cce);
+              sp_arr = sp.subspan(10 + std::size_t{ku4_cce});
+            } else {
+              o_splice = fn_splice_rgce(cur, sp_stream, sp, 10, ku4_cce);
+              if (o_splice) {
+                sp_rgce = o_splice->vec_rgce;
+                sp_arr = o_splice->sp_tail;
+                cur.st_pos = o_splice->st_next;
+              }
+            }
+            if (!sp_rgce.empty()) {
+              const auto o_dec{formula::decode_rpn(
+                  sp_rgce, ku2_r1, ku2_c1, wb.b_biff5, sp_arr,
+                  wb.u2_codepage)};
+              if (o_dec && !o_dec->str_formula.empty()) {
+                SharedDef def;
+                def.b_shift = true;
+                def.str_template = std::move(o_dec->str_formula);
+                def.vec_rgce.assign(sp_rgce.begin(), sp_rgce.end());
+                def.vec_tail.assign(sp_arr.begin(), sp_arr.end());
+                map_shared[fn_shared_key(ku2_r1, ku2_c1)] = std::move(def);
+              }
             }
           }
         }
@@ -1024,13 +1094,33 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           const std::uint16_t ku2_r1{u2_at(sp, 0)};
           const std::uint16_t ku2_c1{u1_at(sp, 4)};
           const std::uint32_t ku4_cce{u2_at(sp, 12)};
-          if (ku4_cce > 0 && 14 + std::size_t{ku4_cce} <= sp.size()) {
-            const auto o_dec{formula::decode_rpn(
-                sp.subspan(14, ku4_cce), ku2_r1, ku2_c1, wb.b_biff5,
-                sp.subspan(14 + std::size_t{ku4_cce}))};
-            if (o_dec && !o_dec->str_formula.empty()) {
-              map_shared[fn_shared_key(ku2_r1, ku2_c1)] =
-                  std::move(o_dec->str_formula);
+          if (ku4_cce > 0) {
+            std::optional<SpliceRgce> o_splice{};
+            std::span<const std::byte> sp_rgce{};
+            std::span<const std::byte> sp_arr{};
+            if (14 + std::size_t{ku4_cce} <= sp.size()) {
+              sp_rgce = sp.subspan(14, ku4_cce);
+              sp_arr = sp.subspan(14 + std::size_t{ku4_cce});
+            } else {
+              o_splice = fn_splice_rgce(cur, sp_stream, sp, 14, ku4_cce);
+              if (o_splice) {
+                sp_rgce = o_splice->vec_rgce;
+                sp_arr = o_splice->sp_tail;
+                cur.st_pos = o_splice->st_next;
+              }
+            }
+            if (!sp_rgce.empty()) {
+              const auto o_dec{formula::decode_rpn(
+                  sp_rgce, ku2_r1, ku2_c1, wb.b_biff5, sp_arr,
+                  wb.u2_codepage)};
+              if (o_dec && !o_dec->str_formula.empty()) {
+                SharedDef def;
+                def.b_shift = false;
+                def.str_template = std::move(o_dec->str_formula);
+                def.vec_rgce.assign(sp_rgce.begin(), sp_rgce.end());
+                def.vec_tail.assign(sp_arr.begin(), sp_arr.end());
+                map_shared[fn_shared_key(ku2_r1, ku2_c1)] = std::move(def);
+              }
             }
           }
         }
@@ -1234,7 +1324,18 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         })};
     if (it_cell != vec_cells.end() && it_cell->u2_col == pend.u2_col &&
         it_cell->e_id == Record::kFormula) {
-      it_cell->opt_formula = it_find->second;
+      if (it_find->second.b_shift) {
+        const auto o_member{formula::decode_rpn_member(
+            it_find->second.vec_rgce, pend.u2_row, pend.u2_col,
+            pend.u2_base_row, pend.u2_base_col, wb.b_biff5, wb.u2_codepage,
+            it_find->second.vec_tail)};
+        it_cell->opt_formula =
+            o_member && !o_member->str_formula.empty()
+                ? std::move(o_member->str_formula)
+                : it_find->second.str_template;
+      } else {
+        it_cell->opt_formula = it_find->second.str_template;
+      }
     }
   }
 

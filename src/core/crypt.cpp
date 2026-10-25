@@ -71,9 +71,15 @@ struct HashCtx {
   }
 
   auto update(std::span<const std::byte> sp_data) -> void {
-    (b_md5 ? botanc::md5_update : botanc::sha1_update)(
-        p_ctx, reinterpret_cast<const std::uint8_t*>(sp_data.data()),
-        sp_data.size());
+    if (b_md5) {
+      botanc::md5_update(
+          p_ctx, reinterpret_cast<const std::uint8_t*>(sp_data.data()),
+          sp_data.size());
+    } else {
+      botanc::sha1_update(
+          p_ctx, reinterpret_cast<const std::uint8_t*>(sp_data.data()),
+          sp_data.size());
+    }
   }
 
   auto final16() -> std::array<std::byte, 16> {

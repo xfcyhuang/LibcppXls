@@ -27,6 +27,8 @@ constexpr std::size_t kst_xf_floor = 16;
 constexpr std::size_t kst_font_name_units_max = 255;
 constexpr std::size_t kst_font_count_max = 4096;
 constexpr std::uint16_t ku2_default_xf = 0x000F;
+constexpr std::size_t kst_plypos_max =
+    static_cast<std::size_t>(0xFFFFFFFFUL);
 
 constexpr std::uint16_t ku2_rec_eof = 0x000A;
 constexpr std::uint16_t ku2_rec_window1 = 0x003D;
@@ -255,7 +257,8 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
         .u2(0x00F0)
         .u2(0)
         .u2(0)
-        .u2(0)
+        .u1(0)
+        .u1(1)
         .u2(ku2_default_xf);
     for (std::size_t st_c{st_i}; st_c < st_row_end; ++st_c) {
       const WriteCell& cell{*vec_final[st_c]};
@@ -454,6 +457,21 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
         return core::fail(core::ErrorCode::kInvalid,
                           "sheet name has illegal character: " + ws.str_name);
       }
+      bool b_bad_units{false};
+      for (const char16_t ch16 : str16) {
+        if (ch16 == u'\0' || ch16 == u'\u0003') {
+          b_bad_units = true;
+          break;
+        }
+      }
+      if (!str16.empty() &&
+          (str16.front() == u'\'' || str16.back() == u'\'')) {
+        b_bad_units = true;
+      }
+      if (b_bad_units) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "sheet name has illegal character: " + ws.str_name);
+      }
       if (str16.empty() || str16.size() > kst_name_units_max) {
         return core::fail(core::ErrorCode::kInvalid,
                           "sheet name length out of range: " + ws.str_name);
@@ -489,6 +507,10 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
   std::vector<std::uint32_t> vec_positions;
   vec_positions.reserve(wb.vec_sheets.size());
   for (const WriteSheet& ws : wb.vec_sheets) {
+    if (stream.vec.size() > kst_plypos_max) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "workbook stream too large");
+    }
     vec_positions.push_back(static_cast<std::uint32_t>(stream.vec.size()));
     auto res_sheet{serialize_sheet(stream, ws, e_mode, wb.vec_fonts.size())};
     if (!res_sheet) {

@@ -16,8 +16,15 @@ struct RpnText {
 [[nodiscard]] auto decode_rpn(std::span<const std::byte> sp_rpn,
                               std::uint16_t u2_row, std::uint16_t u2_col,
                               bool b_biff5,
-                              std::span<const std::byte> sp_array = {})
+                              std::span<const std::byte> sp_array = {},
+                              std::uint16_t u2_codepage = 0)
     -> std::optional<RpnText>;
+
+[[nodiscard]] auto decode_rpn_member(
+    std::span<const std::byte> sp_rpn, std::uint16_t u2_row,
+    std::uint16_t u2_col, std::uint16_t u2_base_row,
+    std::uint16_t u2_base_col, bool b_biff5, std::uint16_t u2_codepage,
+    std::span<const std::byte> sp_array = {}) -> std::optional<RpnText>;
 
 [[nodiscard]] auto encode_rpn(std::string_view str_formula)
     -> core::Result<std::vector<std::byte>>;

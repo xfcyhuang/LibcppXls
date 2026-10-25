@@ -360,3 +360,39 @@
 - **#53 [MINOR] STRING 记录 CONTINUE 拼接**：`reader/biff.cpp` kString 分支照 #32 模式补 StrSource 续接——BIFF8 路径（记录内 `3+2n`/`3+n` 容量不足时）构造 `StrSource{st_pos=3, b_unicode 按 flags, b_chars=true}` 经 `read_xl_string` 跨 CONTINUE 续读（每 CONTINUE 首字节重读 8/16 位标志）；BIFF5 路径（`2+cch` 不足时）逐字节 `src_get_u8` + `ansi_push` 按码页解码；两路成功后回写 `cur.st_pos = src.st_next` 跳过已消费 CONTINUE，失败（含 CONTINUE 缺失）维持既有「`opt_str` 空」语义不动 `cur.st_pos`。新用例 `string_continue`（BIFF8 跨 CONTINUE 得 "ABCDEF"、CONTINUE 缺失落空文本不误读、BIFF5 跨 CONTINUE 得 "ABCD" 三断言；`karr_cases` 98→99）。
 
 验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（单元 99 用例全过），重编译零 warning；旧码对第一断言输出 `[missing]` 必拒，修复后通过，回归锁死。上轮新增 1 MINOR 已修复。**审查已收敛，可结束。**
+
+## 第十七轮（2026-10-25）
+
+按 `code_review_plan.md` 四阶段全量复审 `src/`（17 自有文件约 6k 行，第三方 botan 副本除外），对照 `../cpp26.md` 规范。四模块（core/reader/writer/formula）并行独立子审查 + 主审逐条源码核验 + 权威取证（LibreOffice `excform.cxx` ExcRelToScRel 原文、xlrd 2.0.2 `sheet.py`/`formula.py` adjust_cell_addr/rownamerel 原文、[MS-XLS] 2.4.164 Row / BoundSheet8 官方页亲取、[MS-CFB] 现行版+2015 存档版 PDF）。**基线勘误**：第十五轮 #44/#52 报告后修复批未落码（`git log -S` 实证 crypt.cpp 自 c301c64 后未动、rpn.cpp 引用分支无 biff5 路径），本轮重开补落。
+
+54. **[重开#44 / CRITICAL] BIFF5 引用 token 按 BIFF8 布局解析（`formula/rpn.cpp` tRef/tArea/tRefN/tAreaN 四 case）**：`b_biff5` 仅 ptgStr 分支生效；tRef 无条件读 4 字节/tArea 8 字节，而 BIFF5 tRef 3 字节（行字 0x8000 rowRel/0x4000 colRel + 行 14 位掩码 0x3FFF + 列整字节）/tArea 6 字节，tRefN/tAreaN 同宽但相对分量为 14 位带符号行增量（bit13 符号）/8 位带符号列增量。错位致 BIFF5 全部含引用公式 `opt_formula` 落空（缓存值保留）。双源定谳：LibreOffice `excform.cxx:553/582`（`ReaduInt16()+ReaduInt8()` 3 字节、`ExcRelToScRel` 行字取标志非名字语境下 `SetAbsRow(nRow & 0x3FFF)` 实际坐标 + `SetRelRow(row - aEingPos.Row())` 相对互转）、xlrd `get_cell_addr` `unpack("<HB")` + `adjust_cell_addr_biff_le7`（`rowval>>15/14` 标志、`&0x3fff` 行、8 位列、`>=8192 → -16384` 符号扩展）。探针：正确 BIFF5 `D1+1`（`24 0000 03 1E 0100 03`）旧码 nullopt。
+55. **[新 / CRITICAL] 共享公式成员相对平移缺失（`reader/biff.cpp` SHRFMLA 分支 + resolve 循环）**：SHRFMLA 仅按基址解码一次存模板文本，成员格（tExp 延迟回填）整串复制——下拉填充共享公式的全体非主格文本坐标错（主格 A1 `=B1*2`，成员 A5 显示 `B1*2`，Excel 应显 `B5*2`；缓存值全对）。语义双源：xlrd `rownamerel/colnamerel` 以 `(基+Δ)` 渲染（`%65536`/`%256`）、LibreOffice `SetRelRow(存储−基)` 存相对量按格解析，同构；数组公式（ARRAY）整域显示同一公式**不**平移。
+56. **[新 / MAJOR] BIFF5 ptgStr 按 Latin-1 而非码页解码（`formula/rpn.cpp` push_str_token biff5 分支）**：`latin1_push` 固定，读侧其余路径均 `ansi_push`+`wb.u2_codepage`（如 biff.cpp STRING/LABEL）——cp1252 文件公式串字面量 0x80–0x9F 变 C1 控制符（`€`→U+0080）。
+57. **[新 / MINOR] rgce 跨 CONTINUE 不拼接（`reader/biff.cpp` FORMULA/SHRFMLA/ARRAY 三处 cce 门限）**：`22+cce > 8224`（cce u16 规格可达，Excel 超限即写 CONTINUE）时门限按记录本地 span 拒绝，`opt_formula` 落空——#32/#53 同类遗留（第十六轮记录 #53 时已注明"FORMULA kind=0 字符串结果"带外仍未覆盖）。
+58. **[新 / MINOR] 表名禁则不全（`writer/biff.cpp` kstr_name_bad）**：`:\/?*[]` 缺 U+0000/U+0003 禁含与首尾 `'` 禁则（[MS-XLS] BoundSheet8 stName MUST），eFull 校验模式产出违规 BOUNDSHEET（xlrd 宽容，往返正常）。
+59. **[新 / MINOR] ROW reserved3 写 0 非 1（`writer/biff.cpp` ROW 体字节 13）**：[MS-XLS] 2.4.164 Row 布局亲核（字节 12 A–F 位域/13 reserved3「MUST be 1, and MUST be ignored」/14-15 ixfe_val 低 12 位 + G–J），writer `.u2(0)`@12-13 使字节 13 恒 0。零功能影响（读方 MUST 忽略），规格符合性问题。
+60. **[新 / MINOR] lbPlyPos u32 静默回绕（`writer/biff.cpp` 表位置回填）**：工作簿流 >4GiB（16.7M 格 × 8KB 串理论可达）时 `static_cast<uint32_t>` 回绕仍"成功"落盘——第四轮 #9 曾记"接受"，但那是头部长度截断类；位置回绕产出指向错偏移的坏文件，属封回绕面惯例（ADR-041 同型）应门。
+61. **[悬置 UNCERTAIN] XOR 密码非 Latin-1 码元（`core/crypt.cpp` xor_key/xor_array）**：旧式 XOR 密钥/pad 派生按 UTF-16 码元（key 仅取低字节），疑应按 ANSI 字节——码元 >0xFF 时正确密码报 kWrongPassword。依 [MS-XLS] 2.5.168 密码表示法未定，现有 ASCII 交叉对拍样本无法证伪，待规格原文/非 ASCII 样本定谳。
+
+驳回项（不立案）：
+- ⓪ **#50 mini FAT FREESECT 销案**：现行版+2015 存档版 [MS-CFB] PDF 亲核——Mini FAT「Next Sector in Chain」值表仅含 ENDOFCHAIN，无普通 FAT 的 FREESECT 未用项要求；现码填 0 合规且尾部项不可达（链头全部在写入项内终结）。第十五轮 #50 系规格引文错误。
+- ① **成员函数风格（RpnReader/Parser/DepthScope/OutBytes）**：cpp26「自由函数」与 RAII 封装既有张力，ADR-013/038 及十二至十六轮默许形态，纯风格低于门槛。
+- ② **BIFF8 tRefN 列增量 14 位 vs xlrd 8 位截断**：本库 14 位符号扩展更精确（xlrd `&0xff` 低位截断有损），基线夹具锁定，不追改。
+- ③ **BOF 4 字节体、BIFF5 头三疑点、SerAr、eFastWrite 截断面**：维持既定裁定。
+
+其余维度结论（四模块合计）：生命周期/悬垂（全 span 即期、botanc RAII、cell_font 非拥有契约）、UB（`u*_at`/`need` 30+ 调用点门限复核、`xor_key/array_method1` 界域、AST 析构递归实测 512KB 栈存活）、所有权、容器/迭代器（erase_if 归并矩阵）、并发、异常安全、移动、浮点（NaN 规范化、非有限门控）、字符串编码（cp1252 表逐项对 WHATWG、encode_utf16 过长/代理拒绝）、错误处理（fs 原子写五分支、[[nodiscard]] 全检）、模板、C++26 专项、性能（CFB 输出经独立 Python 解析器端到端复析 mini/常规/DIFAT 三路）除上表外均未发现问题。
+
+### 第十七轮修复（同日）
+
+- **#44 [CRITICAL] BIFF5 引用 token**：`formula/rpn.cpp` 四 case 增 `b_biff5` 分支（tRef/tArea 实际坐标 + tRefN/tAreaN 增量，新增 `push_ref5/push_area5/push_refn5/push_arean5`，N-型行增量 bit13 符号扩展、列增量 int8）。
+- **#55 [CRITICAL] 共享公式成员平移**：`map_shared` 值改 `SharedDef{str_template, vec_rgce, vec_tail, b_shift}`（rgce/尾段拷贝存）；新增 `decode_rpn_member(rgce, 成员行, 成员列, 基行, 基列, biff5, codepage, array)`——`decode_rpn_impl` 增平移量 `int4_drow/dcol = 成员−基`，BIFF8/BIFF5 普通 tRef/tArea 相对分量 `wrap(stored+Δ, 行 65536/列 256)`（`shift_row/shift_col`），N-型基址即渲染格自带平移；SHRFMLA `b_shift=true` 逐格重解码失败回退模板，ARRAY `b_shift=false` 共享文本。既有 `formula_read_shared` 跟随格错误预期（A1+1）按 Excel 语义翻正 A2+1。
+- **#56 [MAJOR] BIFF5 ptgStr 码页**：`decode_rpn` 尾增 `u2_codepage=0` 默认参（既有调用不破坏），biff5 分支改 `ansi_push`。
+- **#57 [MINOR] rgce 跨 CONTINUE**：`fn_splice_rgce`（StrSource 裸字节相位）FORMULA/SHRFMLA/ARRAY 三点接入，成功才推 `cur.st_pos`，尾段=末 CONTINUE 余量；rgcb 自身再跨 CONTINUE 仍降级（罕见面，登记遗留缺口）。
+- **#52 重开 [MINOR] crypt 三目函数指针**：`HashCtx::update` 改 if/else 两分支直调（第十五轮报告未落码）。
+- **#58 [MINOR] 表名禁则**：eFull 增 U+0000/U+0003 含入 + 首尾 `'` 拒绝（内部 `'` 不受限）。
+- **#59 [MINOR] ROW reserved3**：体 12-13 字节 `.u2(0)` 改 `.u1(0).u1(1)`。
+- **#60 [MINOR] lbPlyPos 门**：表循环内 `stream.vec.size() > kst_plypos_max`（0xFFFFFFFF）报 `kInvalid`。
+- **#61 悬置**：未修，待 [MS-XLS] 2.5.168 原文定谳。
+- 用例 6 新增（`karr_cases` 99→105）：`shrfmla_member_shift`（B1*2→B5*2 五行逐格，旧码恒模板必拒）/`biff5_ref_tokens`（tRef abs `$D$1+1`·rel `C2`、tRefN 增量 `B4`、tArea `$B$2:$C$3`，旧码按 BIFF8 宽度错位必拒）/`biff5_ptgstr_codepage`（cp1252 0x80→`"€"`）/`formula_continue_rgce`（cce 溢出 CONTINUE 恢复 `1+2`）/`sheet_name_bad_chars`/`row_reserved3_flag`（写出流模式扫描 0x0208 断字节 13=1，miyRw/ixfe 双字段防误配）。
+
+验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（单元 105 用例全过），重编译零 warning（逐文件强制重编核验）。上轮新增 0/0/0/1，本轮新增 1 CRITICAL + 1 MAJOR + 5 MINOR（另 #44/#52 重开补落、#61 悬置、#50 销案）。ADR-045 登记。
