@@ -31,6 +31,151 @@
 #include <variant>
 #include <vector>
 
+#ifndef BOTAN_AES_H_
+#define BOTAN_AES_H_
+
+
+namespace Botan {
+
+/**
+* AES-128
+*/
+class AES_128 final : public Block_Cipher_Fixed_Params<16, 16> {
+   public:
+      void encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const override;
+      void decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const override;
+
+      void clear() override;
+
+      std::string provider() const override;
+
+      std::string name() const override { return "AES-128"; }
+
+      std::unique_ptr<BlockCipher> new_object() const override { return std::make_unique<AES_128>(); }
+
+      size_t parallelism() const override;
+
+      bool has_keying_material() const override;
+
+   private:
+      void key_schedule(std::span<const uint8_t> key) override;
+
+#if defined(BOTAN_HAS_AES_VPERM)
+      void vperm_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void vperm_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void vperm_key_schedule(const uint8_t key[], size_t length);
+#endif
+
+#if defined(BOTAN_HAS_AES_NI)
+      void aesni_key_schedule(const uint8_t key[], size_t length);
+#endif
+
+#if defined(BOTAN_HAS_AES_POWER8) || defined(BOTAN_HAS_AES_ARMV8) || defined(BOTAN_HAS_AES_NI)
+      void hw_aes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void hw_aes_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+#endif
+
+#if defined(BOTAN_HAS_AES_VAES)
+      void x86_vaes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void x86_vaes_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+#endif
+
+      secure_vector<uint32_t> m_EK, m_DK;
+};
+
+/**
+* AES-192
+*/
+class AES_192 final : public Block_Cipher_Fixed_Params<16, 24> {
+   public:
+      void encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const override;
+      void decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const override;
+
+      void clear() override;
+
+      std::string provider() const override;
+
+      std::string name() const override { return "AES-192"; }
+
+      std::unique_ptr<BlockCipher> new_object() const override { return std::make_unique<AES_192>(); }
+
+      size_t parallelism() const override;
+      bool has_keying_material() const override;
+
+   private:
+#if defined(BOTAN_HAS_AES_VPERM)
+      void vperm_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void vperm_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void vperm_key_schedule(const uint8_t key[], size_t length);
+#endif
+
+#if defined(BOTAN_HAS_AES_NI)
+      void aesni_key_schedule(const uint8_t key[], size_t length);
+#endif
+
+#if defined(BOTAN_HAS_AES_POWER8) || defined(BOTAN_HAS_AES_ARMV8) || defined(BOTAN_HAS_AES_NI)
+      void hw_aes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void hw_aes_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+#endif
+
+#if defined(BOTAN_HAS_AES_VAES)
+      void x86_vaes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void x86_vaes_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+#endif
+
+      void key_schedule(std::span<const uint8_t> key) override;
+
+      secure_vector<uint32_t> m_EK, m_DK;
+};
+
+/**
+* AES-256
+*/
+class AES_256 final : public Block_Cipher_Fixed_Params<16, 32> {
+   public:
+      void encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const override;
+      void decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const override;
+
+      void clear() override;
+
+      std::string provider() const override;
+
+      std::string name() const override { return "AES-256"; }
+
+      std::unique_ptr<BlockCipher> new_object() const override { return std::make_unique<AES_256>(); }
+
+      size_t parallelism() const override;
+      bool has_keying_material() const override;
+
+   private:
+#if defined(BOTAN_HAS_AES_VPERM)
+      void vperm_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void vperm_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void vperm_key_schedule(const uint8_t key[], size_t length);
+#endif
+
+#if defined(BOTAN_HAS_AES_NI)
+      void aesni_key_schedule(const uint8_t key[], size_t length);
+#endif
+
+#if defined(BOTAN_HAS_AES_POWER8) || defined(BOTAN_HAS_AES_ARMV8) || defined(BOTAN_HAS_AES_NI)
+      void hw_aes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void hw_aes_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+#endif
+
+#if defined(BOTAN_HAS_AES_VAES)
+      void x86_vaes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void x86_vaes_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
+#endif
+
+      void key_schedule(std::span<const uint8_t> key) override;
+
+      secure_vector<uint32_t> m_EK, m_DK;
+};
+
+}  // namespace Botan
+
+#endif
 #ifndef BOTAN_ALGORITHM_SPEC_H_
 #define BOTAN_ALGORITHM_SPEC_H_
 
@@ -966,7 +1111,7 @@ inline constexpr T reverse_bytes(T x) {
 * @file  target_info.h
 *
 * Automatically generated from
-* 'configure.py --minimized-build --enable-modules=md5,sha1,rc4 --amalgamation --cc=clang --os=windows'
+* 'configure.py --minimized-build --enable-modules=md5,sha1,sha2_32,sha2_64,rc4,aes --amalgamation --cc=clang --os=windows'
 *
 * Target
 *  - Compiler: clang++ -fstack-protector -m64 -pthread -std=c++20 -D_REENTRANT -O3
@@ -4834,6 +4979,380 @@ inline void F4(uint32_t A, uint32_t& B, uint32_t C, uint32_t D, uint32_t& E, uin
 }  // namespace Botan::SHA1_F
 
 #endif
+#ifndef BOTAN_SHA_224_256_H_
+#define BOTAN_SHA_224_256_H_
+
+
+namespace Botan {
+
+/**
+* SHA-224
+*/
+class SHA_224 final : public HashFunction {
+   public:
+      using digest_type = secure_vector<uint32_t>;
+
+      static constexpr MD_Endian byte_endianness = MD_Endian::Big;
+      static constexpr MD_Endian bit_endianness = MD_Endian::Big;
+      static constexpr size_t block_bytes = 64;
+      static constexpr size_t output_bytes = 28;
+      static constexpr size_t ctr_bytes = 8;
+
+      static void compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+      static void init(digest_type& digest);
+
+   public:
+      std::string name() const override { return "SHA-224"; }
+
+      size_t output_length() const override { return output_bytes; }
+
+      size_t hash_block_size() const override { return block_bytes; }
+
+      std::unique_ptr<HashFunction> new_object() const override;
+
+      std::unique_ptr<HashFunction> copy_state() const override;
+
+      void clear() override { m_md.clear(); }
+
+      std::string provider() const override;
+
+   private:
+      void add_data(std::span<const uint8_t> input) override;
+
+      void final_result(std::span<uint8_t> output) override;
+
+   private:
+      MerkleDamgard_Hash<SHA_224> m_md;
+};
+
+/**
+* SHA-256
+*/
+class SHA_256 final : public HashFunction {
+   public:
+      using digest_type = secure_vector<uint32_t>;
+
+      static constexpr MD_Endian byte_endianness = MD_Endian::Big;
+      static constexpr MD_Endian bit_endianness = MD_Endian::Big;
+      static constexpr size_t block_bytes = 64;
+      static constexpr size_t output_bytes = 32;
+      static constexpr size_t ctr_bytes = 8;
+
+      static void compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+      static void init(digest_type& digest);
+
+   public:
+      std::string name() const override { return "SHA-256"; }
+
+      size_t output_length() const override { return output_bytes; }
+
+      size_t hash_block_size() const override { return block_bytes; }
+
+      std::unique_ptr<HashFunction> new_object() const override;
+
+      std::unique_ptr<HashFunction> copy_state() const override;
+
+      void clear() override { m_md.clear(); }
+
+      std::string provider() const override;
+
+   public:
+      static void compress_digest(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+
+#if defined(BOTAN_HAS_SHA2_32_ARMV8)
+      static void compress_digest_armv8(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+#endif
+
+#if defined(BOTAN_HAS_SHA2_32_SIMD)
+      static void compress_digest_x86_simd(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+#endif
+
+#if defined(BOTAN_HAS_SHA2_32_X86_AVX2)
+      static void compress_digest_x86_avx2(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+#endif
+
+#if defined(BOTAN_HAS_SHA2_32_X86)
+      static void compress_digest_x86(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+#endif
+
+   private:
+      void add_data(std::span<const uint8_t> input) override;
+
+      void final_result(std::span<uint8_t> output) override;
+
+   private:
+      MerkleDamgard_Hash<SHA_256> m_md;
+};
+
+}  // namespace Botan
+
+#endif
+#ifndef BOTAN_SHA2_32_F_H_
+#define BOTAN_SHA2_32_F_H_
+
+
+namespace Botan {
+
+/*
+* SHA-256 round constants
+*/
+alignas(64) inline constexpr uint32_t SHA256_K[64] = {
+   0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5,
+   0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174,
+   0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA,
+   0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967,
+   0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85,
+   0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3, 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070,
+   0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5, 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3,
+   0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2,
+};
+
+/*
+* SHA-256 F1 Function
+*/
+BOTAN_FORCE_INLINE void SHA2_32_F(uint32_t A,
+                                  uint32_t B,
+                                  uint32_t C,
+                                  uint32_t& D,
+                                  uint32_t E,
+                                  uint32_t F,
+                                  uint32_t G,
+                                  uint32_t& H,
+                                  uint32_t& M1,
+                                  uint32_t M2,
+                                  uint32_t M3,
+                                  uint32_t M4,
+                                  uint32_t magic) {
+   H += magic + rho<6, 11, 25>(E) + choose(E, F, G) + M1;
+   D += H;
+   H += rho<2, 13, 22>(A) + majority(A, B, C);
+   M1 += sigma<17, 19, 10>(M2) + M3 + sigma<7, 18, 3>(M4);
+}
+
+/*
+* SHA-256 F1 Function (No Message Expansion)
+*/
+BOTAN_FORCE_INLINE void SHA2_32_F(
+   uint32_t A, uint32_t B, uint32_t C, uint32_t& D, uint32_t E, uint32_t F, uint32_t G, uint32_t& H, uint32_t M) {
+   H += rho<6, 11, 25>(E) + choose(E, F, G) + M;
+   D += H;
+   H += rho<2, 13, 22>(A) + majority(A, B, C);
+}
+
+}  // namespace Botan
+
+#endif
+#ifndef BOTAN_SHA_64BIT_H_
+#define BOTAN_SHA_64BIT_H_
+
+
+namespace Botan {
+
+/**
+* SHA-384
+*/
+class SHA_384 final : public HashFunction {
+   public:
+      using digest_type = secure_vector<uint64_t>;
+
+      static constexpr MD_Endian byte_endianness = MD_Endian::Big;
+      static constexpr MD_Endian bit_endianness = MD_Endian::Big;
+      static constexpr size_t block_bytes = 128;
+      static constexpr size_t output_bytes = 48;
+      static constexpr size_t ctr_bytes = 16;
+
+      static void compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+      static void init(digest_type& digest);
+
+   public:
+      std::string name() const override { return "SHA-384"; }
+
+      size_t output_length() const override { return output_bytes; }
+
+      size_t hash_block_size() const override { return block_bytes; }
+
+      std::unique_ptr<HashFunction> new_object() const override;
+
+      std::unique_ptr<HashFunction> copy_state() const override;
+
+      std::string provider() const override;
+
+      void clear() override { m_md.clear(); }
+
+   private:
+      void add_data(std::span<const uint8_t> input) override;
+
+      void final_result(std::span<uint8_t> output) override;
+
+   private:
+      MerkleDamgard_Hash<SHA_384> m_md;
+};
+
+/**
+* SHA-512
+*/
+class SHA_512 final : public HashFunction {
+   public:
+      using digest_type = secure_vector<uint64_t>;
+
+      static constexpr MD_Endian byte_endianness = MD_Endian::Big;
+      static constexpr MD_Endian bit_endianness = MD_Endian::Big;
+      static constexpr size_t block_bytes = 128;
+      static constexpr size_t output_bytes = 64;
+      static constexpr size_t ctr_bytes = 16;
+
+      static void compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+      static void init(digest_type& digest);
+
+   public:
+      std::string name() const override { return "SHA-512"; }
+
+      size_t output_length() const override { return output_bytes; }
+
+      size_t hash_block_size() const override { return block_bytes; }
+
+      std::unique_ptr<HashFunction> new_object() const override;
+
+      std::unique_ptr<HashFunction> copy_state() const override;
+
+      std::string provider() const override;
+
+      void clear() override { m_md.clear(); }
+
+   public:
+      static void compress_digest(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+
+#if defined(BOTAN_HAS_SHA2_64_X86_AVX2)
+      static void compress_digest_x86_avx2(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+#endif
+
+#if defined(BOTAN_HAS_SHA2_64_X86_AVX512)
+      static void compress_digest_x86_avx512(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+#endif
+
+#if defined(BOTAN_HAS_SHA2_64_X86)
+      static void compress_digest_x86(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+#endif
+
+#if defined(BOTAN_HAS_SHA2_64_ARMV8)
+      static void compress_digest_armv8(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+#endif
+
+   private:
+      void add_data(std::span<const uint8_t> input) override;
+
+      void final_result(std::span<uint8_t> output) override;
+
+   private:
+      MerkleDamgard_Hash<SHA_512> m_md;
+};
+
+/**
+* SHA-512/256
+*/
+class SHA_512_256 final : public HashFunction {
+   public:
+      using digest_type = secure_vector<uint64_t>;
+
+      static constexpr MD_Endian byte_endianness = MD_Endian::Big;
+      static constexpr MD_Endian bit_endianness = MD_Endian::Big;
+      static constexpr size_t block_bytes = 128;
+      static constexpr size_t output_bytes = 32;
+      static constexpr size_t ctr_bytes = 16;
+
+      static void compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+      static void init(digest_type& digest);
+
+   public:
+      std::string name() const override { return "SHA-512-256"; }
+
+      size_t output_length() const override { return output_bytes; }
+
+      size_t hash_block_size() const override { return block_bytes; }
+
+      std::unique_ptr<HashFunction> new_object() const override;
+
+      std::unique_ptr<HashFunction> copy_state() const override;
+
+      std::string provider() const override;
+
+      void clear() override { m_md.clear(); }
+
+   private:
+      void add_data(std::span<const uint8_t> input) override;
+
+      void final_result(std::span<uint8_t> output) override;
+
+   private:
+      MerkleDamgard_Hash<SHA_512_256> m_md;
+};
+
+}  // namespace Botan
+
+#endif
+#ifndef BOTAN_SHA2_64_F_H_
+#define BOTAN_SHA2_64_F_H_
+
+
+namespace Botan {
+
+/*
+* SHA-512 round constants
+*/
+alignas(64) inline constexpr uint64_t SHA512_K[80] = {
+   0x428A2F98D728AE22, 0x7137449123EF65CD, 0xB5C0FBCFEC4D3B2F, 0xE9B5DBA58189DBBC, 0x3956C25BF348B538,
+   0x59F111F1B605D019, 0x923F82A4AF194F9B, 0xAB1C5ED5DA6D8118, 0xD807AA98A3030242, 0x12835B0145706FBE,
+   0x243185BE4EE4B28C, 0x550C7DC3D5FFB4E2, 0x72BE5D74F27B896F, 0x80DEB1FE3B1696B1, 0x9BDC06A725C71235,
+   0xC19BF174CF692694, 0xE49B69C19EF14AD2, 0xEFBE4786384F25E3, 0x0FC19DC68B8CD5B5, 0x240CA1CC77AC9C65,
+   0x2DE92C6F592B0275, 0x4A7484AA6EA6E483, 0x5CB0A9DCBD41FBD4, 0x76F988DA831153B5, 0x983E5152EE66DFAB,
+   0xA831C66D2DB43210, 0xB00327C898FB213F, 0xBF597FC7BEEF0EE4, 0xC6E00BF33DA88FC2, 0xD5A79147930AA725,
+   0x06CA6351E003826F, 0x142929670A0E6E70, 0x27B70A8546D22FFC, 0x2E1B21385C26C926, 0x4D2C6DFC5AC42AED,
+   0x53380D139D95B3DF, 0x650A73548BAF63DE, 0x766A0ABB3C77B2A8, 0x81C2C92E47EDAEE6, 0x92722C851482353B,
+   0xA2BFE8A14CF10364, 0xA81A664BBC423001, 0xC24B8B70D0F89791, 0xC76C51A30654BE30, 0xD192E819D6EF5218,
+   0xD69906245565A910, 0xF40E35855771202A, 0x106AA07032BBD1B8, 0x19A4C116B8D2D0C8, 0x1E376C085141AB53,
+   0x2748774CDF8EEB99, 0x34B0BCB5E19B48A8, 0x391C0CB3C5C95A63, 0x4ED8AA4AE3418ACB, 0x5B9CCA4F7763E373,
+   0x682E6FF3D6B2B8A3, 0x748F82EE5DEFB2FC, 0x78A5636F43172F60, 0x84C87814A1F0AB72, 0x8CC702081A6439EC,
+   0x90BEFFFA23631E28, 0xA4506CEBDE82BDE9, 0xBEF9A3F7B2C67915, 0xC67178F2E372532B, 0xCA273ECEEA26619C,
+   0xD186B8C721C0C207, 0xEADA7DD6CDE0EB1E, 0xF57D4F7FEE6ED178, 0x06F067AA72176FBA, 0x0A637DC5A2C898A6,
+   0x113F9804BEF90DAE, 0x1B710B35131C471B, 0x28DB77F523047D84, 0x32CAAB7B40C72493, 0x3C9EBE0A15C9BEBC,
+   0x431D67C49C100D4C, 0x4CC5D4BECB3E42B6, 0x597F299CFC657E2A, 0x5FCB6FAB3AD6FAEC, 0x6C44198C4A475817,
+};
+
+/*
+* SHA-512 F1 Function
+*/
+BOTAN_FORCE_INLINE void SHA2_64_F(uint64_t A,
+                                  uint64_t B,
+                                  uint64_t C,
+                                  uint64_t& D,
+                                  uint64_t E,
+                                  uint64_t F,
+                                  uint64_t G,
+                                  uint64_t& H,
+                                  uint64_t& M1,
+                                  uint64_t M2,
+                                  uint64_t M3,
+                                  uint64_t M4,
+                                  uint64_t magic) {
+   H += magic + rho<14, 18, 41>(E) + choose(E, F, G) + M1;
+   D += H;
+   H += rho<28, 34, 39>(A) + majority(A, B, C);
+   M1 += sigma<19, 61, 6>(M2) + M3 + sigma<1, 8, 7>(M4);
+}
+
+/*
+* SHA-512 F1 Function (No Message Expansion)
+*/
+BOTAN_FORCE_INLINE void SHA2_64_F(
+   uint64_t A, uint64_t B, uint64_t C, uint64_t& D, uint64_t E, uint64_t F, uint64_t G, uint64_t& H, uint64_t M) {
+   H += rho<14, 18, 41>(E) + choose(E, F, G) + M;
+   D += H;
+   H += rho<28, 34, 39>(A) + majority(A, B, C);
+}
+
+}  // namespace Botan
+
+#endif
 #ifndef BOTAN_UTIL_STACK_SCRUBBING_H_
 #define BOTAN_UTIL_STACK_SCRUBBING_H_
 
@@ -5123,16 +5642,1146 @@ uint64_t measure_cost(uint64_t trial_msec, F func) {
 
 /* NOLINTBEGIN(*-macro-usage) */
 
-#define BOTAN_FULL_VERSION_STRING "Botan 3.14.0 (unreleased, revision git:5bec1c894afde19f54e4a254150a5b1e491872a8)"
+#define BOTAN_FULL_VERSION_STRING "Botan 3.14.0 (unreleased, revision git:f9c62b0aceb35b7b1d1dcbab33d76df1e9d97a44)"
 
 #define BOTAN_SHORT_VERSION_STRING "3.14.0"
 
-#define BOTAN_VC_REVISION "git:5bec1c894afde19f54e4a254150a5b1e491872a8"
+#define BOTAN_VC_REVISION "git:f9c62b0aceb35b7b1d1dcbab33d76df1e9d97a44"
 
 
 /* NOLINTEND(*-macro-usage) */
 
 #endif
+/*
+* (C) 1999-2010,2015,2017,2018,2020,2026 Jack Lloyd
+*
+* Botan is released under the Simplified BSD License (see license.txt)
+*/
+
+
+#include <concepts>
+
+#if defined(BOTAN_HAS_CPUID)
+#endif
+
+#if defined(BOTAN_HAS_AES_POWER8) || defined(BOTAN_HAS_AES_ARMV8) || defined(BOTAN_HAS_AES_NI)
+   #define BOTAN_HAS_HW_AES_SUPPORT
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   #include <bit>
+#endif
+
+namespace Botan {
+
+/*
+* One of three AES implementation strategies are used to get a constant time
+* implementation which is immune to common cache/timing based side channels:
+*
+* - If AES hardware support is available (AES-NI, POWER8, Aarch64) use that
+*
+* - If 128-bit SIMD with byte shuffles are available (SSSE3, NEON, or Altivec),
+*   use the vperm technique published by Mike Hamburg at CHES 2009.
+*
+* - If no hardware or SIMD support, fall back to a constant time bitsliced
+*   implementation. This uses the native word size: 32-bit words process 2
+*   blocks in parallel, 64-bit words process 4 blocks. Each 64-bit word is
+*   treated as two independent 32-bit halves (one pair of blocks each), so
+*   the bitsliced layout within each half is identical to the 32-bit case.
+*
+* Useful references
+*
+* - "Accelerating AES with Vector Permute Instructions" Mike Hamburg
+*   https://www.shiftleft.org/papers/vector_aes/vector_aes.pdf
+*
+* - "Faster and Timing-Attack Resistant AES-GCM" Käsper and Schwabe
+*   https://eprint.iacr.org/2009/129.pdf
+*
+* - "A new combinational logic minimization technique with applications to cryptology."
+*   Boyar and Peralta https://eprint.iacr.org/2009/191.pdf
+*
+* - "A depth-16 circuit for the AES S-box" Boyar and Peralta
+*    https://eprint.iacr.org/2011/332.pdf
+*
+* - "A Very Compact S-box for AES" Canright
+*   https://www.iacr.org/archive/ches2005/032.pdf
+*   https://core.ac.uk/download/pdf/36694529.pdf (extended)
+*/
+
+namespace {
+
+/*
+* The word type used for bitsliced AES operations.
+*
+* On 64-bit platforms each word holds two independent 32-bit halves,
+* each encoding one pair of AES blocks, for 4 blocks total.
+* On 32-bit platforms each word encodes one pair of blocks (2 total).
+*/
+using aes_bs_word = word;
+static_assert(std::same_as<aes_bs_word, uint32_t> || std::same_as<aes_bs_word, uint64_t>);
+
+constexpr size_t AES_BITSLICED_BLOCKS = 8 * sizeof(aes_bs_word) / 16;
+
+/**
+* Replicate a 32-bit pattern into each 32-bit half of a wider word
+*/
+template <std::unsigned_integral W>
+constexpr inline W rep32(uint32_t x) {
+   if constexpr(std::same_as<W, uint32_t>) {
+      return x;
+   } else {
+      return (static_cast<W>(x) << 32) | x;
+   }
+}
+
+/**
+* Rotate right within each 32-bit half of a word.
+*
+* For 32-bit words this is a plain rotation. For 64-bit words each
+* 32-bit half is rotated independently, which preserves the invariant
+* that the two halves represent separate block-pairs.
+*/
+template <size_t N, std::unsigned_integral W>
+BOTAN_FORCE_INLINE constexpr W column_rotr(W x) {
+   if constexpr(std::same_as<W, uint32_t>) {
+      return rotr<N>(x);
+   } else {
+      static_assert(N > 0 && N < 32);
+      constexpr W mask = rep32<W>(0xFFFFFFFFU >> N);
+      return ((x >> N) & mask) | ((x << (32 - N)) & ~mask);
+   }
+}
+
+/*
+This is an AES sbox circuit which can execute in bitsliced mode up to 32x in
+parallel.
+
+The circuit is from the "Circuit Minimization Team" group
+http://www.cs.yale.edu/homes/peralta/CircuitStuff/CMT.html
+http://www.cs.yale.edu/homes/peralta/CircuitStuff/SLP_AES_113.txt
+
+This circuit has size 113 and depth 27. In software it is much faster than
+circuits which are considered faster for hardware purposes (where circuit depth
+is the critical constraint), because unlike in hardware, on common CPUs we can
+only execute - at best - 3 or 4 logic operations per cycle. So a smaller circuit
+is superior. On an x86-64 machine this circuit is about 15% faster than the
+circuit of size 128 and depth 16 given in "A depth-16 circuit for the AES S-box".
+
+Another circuit for AES Sbox of size 102 and depth 24 is describted in "New
+Circuit Minimization Techniques for Smaller and Faster AES SBoxes"
+[https://eprint.iacr.org/2019/802] however it relies on "non-standard" gates
+like MUX, NOR, NAND, etc and so in practice in bitsliced software, its size is
+actually a bit larger than this circuit, as few CPUs have such instructions and
+otherwise they must be emulated using a sequence of available bit operations.
+*/
+template <std::unsigned_integral W>
+void AES_SBOX(W V[8]) {
+   const W U0 = V[0];
+   const W U1 = V[1];
+   const W U2 = V[2];
+   const W U3 = V[3];
+   const W U4 = V[4];
+   const W U5 = V[5];
+   const W U6 = V[6];
+   const W U7 = V[7];
+
+   const W y14 = U3 ^ U5;
+   const W y13 = U0 ^ U6;
+   const W y9 = U0 ^ U3;
+   const W y8 = U0 ^ U5;
+   const W t0 = U1 ^ U2;
+   const W y1 = t0 ^ U7;
+   const W y4 = y1 ^ U3;
+   const W y12 = y13 ^ y14;
+   const W y2 = y1 ^ U0;
+   const W y5 = y1 ^ U6;
+   const W y3 = y5 ^ y8;
+   const W t1 = U4 ^ y12;
+   const W y15 = t1 ^ U5;
+   const W y20 = t1 ^ U1;
+   const W y6 = y15 ^ U7;
+   const W y10 = y15 ^ t0;
+   const W y11 = y20 ^ y9;
+   const W y7 = U7 ^ y11;
+   const W y17 = y10 ^ y11;
+   const W y19 = y10 ^ y8;
+   const W y16 = t0 ^ y11;
+   const W y21 = y13 ^ y16;
+   const W y18 = U0 ^ y16;
+   const W t2 = y12 & y15;
+   const W t3 = y3 & y6;
+   const W t4 = t3 ^ t2;
+   const W t5 = y4 & U7;
+   const W t6 = t5 ^ t2;
+   const W t7 = y13 & y16;
+   const W t8 = y5 & y1;
+   const W t9 = t8 ^ t7;
+   const W t10 = y2 & y7;
+   const W t11 = t10 ^ t7;
+   const W t12 = y9 & y11;
+   const W t13 = y14 & y17;
+   const W t14 = t13 ^ t12;
+   const W t15 = y8 & y10;
+   const W t16 = t15 ^ t12;
+   const W t17 = t4 ^ y20;
+   const W t18 = t6 ^ t16;
+   const W t19 = t9 ^ t14;
+   const W t20 = t11 ^ t16;
+   const W t21 = t17 ^ t14;
+   const W t22 = t18 ^ y19;
+   const W t23 = t19 ^ y21;
+   const W t24 = t20 ^ y18;
+   const W t25 = t21 ^ t22;
+   const W t26 = t21 & t23;
+   const W t27 = t24 ^ t26;
+   const W t28 = t25 & t27;
+   const W t29 = t28 ^ t22;
+   const W t30 = t23 ^ t24;
+   const W t31 = t22 ^ t26;
+   const W t32 = t31 & t30;
+   const W t33 = t32 ^ t24;
+   const W t34 = t23 ^ t33;
+   const W t35 = t27 ^ t33;
+   const W t36 = t24 & t35;
+   const W t37 = t36 ^ t34;
+   const W t38 = t27 ^ t36;
+   const W t39 = t29 & t38;
+   const W t40 = t25 ^ t39;
+   const W t41 = t40 ^ t37;
+   const W t42 = t29 ^ t33;
+   const W t43 = t29 ^ t40;
+   const W t44 = t33 ^ t37;
+   const W t45 = t42 ^ t41;
+   const W z0 = t44 & y15;
+   const W z1 = t37 & y6;
+   const W z2 = t33 & U7;
+   const W z3 = t43 & y16;
+   const W z4 = t40 & y1;
+   const W z5 = t29 & y7;
+   const W z6 = t42 & y11;
+   const W z7 = t45 & y17;
+   const W z8 = t41 & y10;
+   const W z9 = t44 & y12;
+   const W z10 = t37 & y3;
+   const W z11 = t33 & y4;
+   const W z12 = t43 & y13;
+   const W z13 = t40 & y5;
+   const W z14 = t29 & y2;
+   const W z15 = t42 & y9;
+   const W z16 = t45 & y14;
+   const W z17 = t41 & y8;
+   const W tc1 = z15 ^ z16;
+   const W tc2 = z10 ^ tc1;
+   const W tc3 = z9 ^ tc2;
+   const W tc4 = z0 ^ z2;
+   const W tc5 = z1 ^ z0;
+   const W tc6 = z3 ^ z4;
+   const W tc7 = z12 ^ tc4;
+   const W tc8 = z7 ^ tc6;
+   const W tc9 = z8 ^ tc7;
+   const W tc10 = tc8 ^ tc9;
+   const W tc11 = tc6 ^ tc5;
+   const W tc12 = z3 ^ z5;
+   const W tc13 = z13 ^ tc1;
+   const W tc14 = tc4 ^ tc12;
+   const W S3 = tc3 ^ tc11;
+   const W tc16 = z6 ^ tc8;
+   const W tc17 = z14 ^ tc10;
+   const W tc18 = ~tc13 ^ tc14;
+   const W S7 = z12 ^ tc18;
+   const W tc20 = z15 ^ tc16;
+   const W tc21 = tc2 ^ z11;
+   const W S0 = tc3 ^ tc16;
+   const W S6 = tc10 ^ tc18;
+   const W S4 = tc14 ^ S3;
+   const W S1 = ~(S3 ^ tc16);
+   const W tc26 = tc17 ^ tc20;
+   const W S2 = ~(tc26 ^ z17);
+   const W S5 = tc21 ^ tc17;
+
+   V[0] = S0;
+   V[1] = S1;
+   V[2] = S2;
+   V[3] = S3;
+   V[4] = S4;
+   V[5] = S5;
+   V[6] = S6;
+   V[7] = S7;
+}
+
+/*
+A circuit for inverse AES Sbox of size 121 and depth 21 from
+http://www.cs.yale.edu/homes/peralta/CircuitStuff/CMT.html
+http://www.cs.yale.edu/homes/peralta/CircuitStuff/Sinv.txt
+*/
+template <std::unsigned_integral W>
+void AES_INV_SBOX(W V[8]) {
+   const W U0 = V[0];
+   const W U1 = V[1];
+   const W U2 = V[2];
+   const W U3 = V[3];
+   const W U4 = V[4];
+   const W U5 = V[5];
+   const W U6 = V[6];
+   const W U7 = V[7];
+
+   const W Y0 = U0 ^ U3;
+   const W Y2 = ~(U1 ^ U3);
+   const W Y4 = U0 ^ Y2;
+   const W RTL0 = U6 ^ U7;
+   const W Y1 = Y2 ^ RTL0;
+   const W Y7 = ~(U2 ^ Y1);
+   const W RTL1 = U3 ^ U4;
+   const W Y6 = ~(U7 ^ RTL1);
+   const W Y3 = Y1 ^ RTL1;
+   const W RTL2 = ~(U0 ^ U2);
+   const W Y5 = U5 ^ RTL2;
+   const W sa1 = Y0 ^ Y2;
+   const W sa0 = Y1 ^ Y3;
+   const W sb1 = Y4 ^ Y6;
+   const W sb0 = Y5 ^ Y7;
+   const W ah = Y0 ^ Y1;
+   const W al = Y2 ^ Y3;
+   const W aa = sa0 ^ sa1;
+   const W bh = Y4 ^ Y5;
+   const W bl = Y6 ^ Y7;
+   const W bb = sb0 ^ sb1;
+   const W ab20 = sa0 ^ sb0;
+   const W ab22 = al ^ bl;
+   const W ab23 = Y3 ^ Y7;
+   const W ab21 = sa1 ^ sb1;
+   const W abcd1 = ah & bh;
+   const W rr1 = Y0 & Y4;
+   const W ph11 = ab20 ^ abcd1;
+   const W t01 = Y1 & Y5;
+   const W ph01 = t01 ^ abcd1;
+   const W abcd2 = al & bl;
+   const W r1 = Y2 & Y6;
+   const W pl11 = ab22 ^ abcd2;
+   const W r2 = Y3 & Y7;
+   const W pl01 = r2 ^ abcd2;
+   const W r3 = sa0 & sb0;
+   const W vr1 = aa & bb;
+   const W pr1 = vr1 ^ r3;
+   const W wr1 = sa1 & sb1;
+   const W qr1 = wr1 ^ r3;
+   const W ab0 = ph11 ^ rr1;
+   const W ab1 = ph01 ^ ab21;
+   const W ab2 = pl11 ^ r1;
+   const W ab3 = pl01 ^ qr1;
+   const W cp1 = ab0 ^ pr1;
+   const W cp2 = ab1 ^ qr1;
+   const W cp3 = ab2 ^ pr1;
+   const W cp4 = ab3 ^ ab23;
+   const W tinv1 = cp3 ^ cp4;
+   const W tinv2 = cp3 & cp1;
+   const W tinv3 = cp2 ^ tinv2;
+   const W tinv4 = cp1 ^ cp2;
+   const W tinv5 = cp4 ^ tinv2;
+   const W tinv6 = tinv5 & tinv4;
+   const W tinv7 = tinv3 & tinv1;
+   const W d2 = cp4 ^ tinv7;
+   const W d0 = cp2 ^ tinv6;
+   const W tinv8 = cp1 & cp4;
+   const W tinv9 = tinv4 & tinv8;
+   const W tinv10 = tinv4 ^ tinv2;
+   const W d1 = tinv9 ^ tinv10;
+   const W tinv11 = cp2 & cp3;
+   const W tinv12 = tinv1 & tinv11;
+   const W tinv13 = tinv1 ^ tinv2;
+   const W d3 = tinv12 ^ tinv13;
+   const W sd1 = d1 ^ d3;
+   const W sd0 = d0 ^ d2;
+   const W dl = d0 ^ d1;  // NOLINT(misc-confusable-identifiers)
+   const W dh = d2 ^ d3;
+   const W dd = sd0 ^ sd1;
+   const W abcd3 = dh & bh;
+   const W rr2 = d3 & Y4;
+   const W t02 = d2 & Y5;
+   const W abcd4 = dl & bl;
+   const W r4 = d1 & Y6;
+   const W r5 = d0 & Y7;
+   const W r6 = sd0 & sb0;
+   const W vr2 = dd & bb;
+   const W wr2 = sd1 & sb1;
+   const W abcd5 = dh & ah;
+   const W r7 = d3 & Y0;
+   const W r8 = d2 & Y1;
+   const W abcd6 = dl & al;
+   const W r9 = d1 & Y2;
+   const W r10 = d0 & Y3;
+   const W r11 = sd0 & sa0;
+   const W vr3 = dd & aa;
+   const W wr3 = sd1 & sa1;
+   const W ph12 = rr2 ^ abcd3;
+   const W ph02 = t02 ^ abcd3;
+   const W pl12 = r4 ^ abcd4;
+   const W pl02 = r5 ^ abcd4;
+   const W pr2 = vr2 ^ r6;
+   const W qr2 = wr2 ^ r6;
+   const W p0 = ph12 ^ pr2;
+   const W p1 = ph02 ^ qr2;
+   const W p2 = pl12 ^ pr2;
+   const W p3 = pl02 ^ qr2;
+   const W ph13 = r7 ^ abcd5;
+   const W ph03 = r8 ^ abcd5;
+   const W pl13 = r9 ^ abcd6;
+   const W pl03 = r10 ^ abcd6;
+   const W pr3 = vr3 ^ r11;
+   const W qr3 = wr3 ^ r11;
+   const W p4 = ph13 ^ pr3;
+   const W S7 = ph03 ^ qr3;
+   const W p6 = pl13 ^ pr3;
+   const W p7 = pl03 ^ qr3;
+   const W S3 = p1 ^ p6;
+   const W S6 = p2 ^ p6;
+   const W S0 = p3 ^ p6;
+   const W X11 = p0 ^ p2;
+   const W S5 = S0 ^ X11;
+   const W X13 = p4 ^ p7;
+   const W X14 = X11 ^ X13;
+   const W S1 = S3 ^ X14;
+   const W X16 = p1 ^ S7;
+   const W S2 = X14 ^ X16;
+   const W X18 = p0 ^ p4;
+   const W X19 = S5 ^ X16;
+   const W S4 = X18 ^ X19;
+
+   V[0] = S0;
+   V[1] = S1;
+   V[2] = S2;
+   V[3] = S3;
+   V[4] = S4;
+   V[5] = S5;
+   V[6] = S6;
+   V[7] = S7;
+}
+
+template <std::unsigned_integral W>
+inline void bit_transpose(W B[8]) {
+   swap_bits<W>(B[1], B[0], rep32<W>(0x55555555), 1);
+   swap_bits<W>(B[3], B[2], rep32<W>(0x55555555), 1);
+   swap_bits<W>(B[5], B[4], rep32<W>(0x55555555), 1);
+   swap_bits<W>(B[7], B[6], rep32<W>(0x55555555), 1);
+
+   swap_bits<W>(B[2], B[0], rep32<W>(0x33333333), 2);
+   swap_bits<W>(B[3], B[1], rep32<W>(0x33333333), 2);
+   swap_bits<W>(B[6], B[4], rep32<W>(0x33333333), 2);
+   swap_bits<W>(B[7], B[5], rep32<W>(0x33333333), 2);
+
+   swap_bits<W>(B[4], B[0], rep32<W>(0x0F0F0F0F), 4);
+   swap_bits<W>(B[5], B[1], rep32<W>(0x0F0F0F0F), 4);
+   swap_bits<W>(B[6], B[2], rep32<W>(0x0F0F0F0F), 4);
+   swap_bits<W>(B[7], B[3], rep32<W>(0x0F0F0F0F), 4);
+}
+
+template <std::unsigned_integral W>
+inline void ks_expand(W B[8], const uint32_t K[], size_t r) {
+   /*
+   This is bit_transpose of K[r..r+4] || K[r..r+4], we can save some computation
+   due to knowing the first and second halves are the same data.
+
+   For 64-bit words each key word is replicated into both 32-bit halves
+   so that the same round key applies to all block-pairs.
+   */
+   for(size_t i = 0; i != 4; ++i) {
+      B[i] = rep32<W>(K[r + i]);
+   }
+
+   swap_bits<W>(B[1], B[0], rep32<W>(0x55555555), 1);
+   swap_bits<W>(B[3], B[2], rep32<W>(0x55555555), 1);
+
+   swap_bits<W>(B[2], B[0], rep32<W>(0x33333333), 2);
+   swap_bits<W>(B[3], B[1], rep32<W>(0x33333333), 2);
+
+   B[4] = B[0];
+   B[5] = B[1];
+   B[6] = B[2];
+   B[7] = B[3];
+
+   swap_bits<W>(B[4], B[0], rep32<W>(0x0F0F0F0F), 4);
+   swap_bits<W>(B[5], B[1], rep32<W>(0x0F0F0F0F), 4);
+   swap_bits<W>(B[6], B[2], rep32<W>(0x0F0F0F0F), 4);
+   swap_bits<W>(B[7], B[3], rep32<W>(0x0F0F0F0F), 4);
+}
+
+template <std::unsigned_integral W>
+inline void shift_rows(W B[8]) {
+   // 3 0 1 2 7 4 5 6 10 11 8 9 14 15 12 13 17 18 19 16 21 22 23 20 24 25 26 27 28 29 30 31
+   //
+   // For 64-bit words the replicated masks operate on each 32-bit half independently
+   for(size_t i = 0; i != 8; ++i) {
+      B[i] = bit_permute_step<W>(B[i], rep32<W>(0x00223311), 2);
+      B[i] = bit_permute_step<W>(B[i], rep32<W>(0x00550055), 1);
+   }
+}
+
+template <std::unsigned_integral W>
+inline void inv_shift_rows(W B[8]) {
+   for(size_t i = 0; i != 8; ++i) {
+      B[i] = bit_permute_step<W>(B[i], rep32<W>(0x00550055), 1);
+      B[i] = bit_permute_step<W>(B[i], rep32<W>(0x00223311), 2);
+   }
+}
+
+template <std::unsigned_integral W>
+inline void mix_columns(W B[8]) {
+   // carry high bits in B[0] to positions in 0x1b == 0b11011
+   const W X2[8] = {
+      B[1],
+      B[2],
+      B[3],
+      B[4] ^ B[0],
+      B[5] ^ B[0],
+      B[6],
+      B[7] ^ B[0],
+      B[0],
+   };
+
+   for(size_t i = 0; i != 8; i++) {
+      const W X3 = B[i] ^ X2[i];
+      B[i] = X2[i] ^ column_rotr<8>(B[i]) ^ column_rotr<16>(B[i]) ^ column_rotr<24>(X3);
+   }
+}
+
+template <std::unsigned_integral W>
+void inv_mix_columns(W B[8]) {
+   /*
+   OpenSSL's bsaes implementation credits Jussi Kivilinna with the lovely
+   matrix decomposition
+
+   | 0e 0b 0d 09 |   | 02 03 01 01 |   | 05 00 04 00 |
+   | 09 0e 0b 0d | = | 01 02 03 01 | x | 00 05 00 04 |
+   | 0d 09 0e 0b |   | 01 01 02 03 |   | 04 00 05 00 |
+   | 0b 0d 09 0e |   | 03 01 01 02 |   | 00 04 00 05 |
+
+   Notice the first component is simply the MixColumns matrix. So we can
+   multiply first by (05,00,04,00) then perform MixColumns to get the equivalent
+   of InvMixColumn.
+   */
+   const W X4[8] = {
+      B[2],
+      B[3],
+      B[4] ^ B[0],
+      B[5] ^ B[0] ^ B[1],
+      B[6] ^ B[1],
+      B[7] ^ B[0],
+      B[0] ^ B[1],
+      B[1],
+   };
+
+   for(size_t i = 0; i != 8; i++) {
+      const W X5 = X4[i] ^ B[i];
+      B[i] = X5 ^ column_rotr<16>(X4[i]);
+   }
+
+   mix_columns(B);
+}
+
+/*
+* Load up to AES_BITSLICED_BLOCKS blocks from in[] into the bitsliced state B[8].
+*
+* For 32-bit W this is a direct load.  For 64-bit W the data is loaded
+* as uint32_t words and then packed so that each 64-bit word holds two
+* independent 32-bit halves (one from each block-pair).
+*/
+template <std::unsigned_integral W>
+inline void bs_load(W B[8], const uint8_t in[], size_t n_blocks) {
+   if constexpr(std::same_as<W, uint32_t>) {
+      load_be(B, in, n_blocks * 4);
+   } else {
+      uint32_t T[16] = {0};
+      load_be(T, in, n_blocks * 4);
+      for(size_t i = 0; i != 8; ++i) {
+         B[i] = (static_cast<W>(T[i]) << 32) | T[i + 8];
+      }
+   }
+}
+
+/*
+* Store the bitsliced state B[8] to out[], reversing the packing done by bs_load.
+*/
+template <std::unsigned_integral W>
+inline void bs_store(uint8_t out[], const W B[8], size_t n_blocks) {
+   if constexpr(std::same_as<W, uint32_t>) {
+      copy_out_be(std::span(out, n_blocks * 16), std::span(B, 8));
+   } else {
+      uint32_t T[16];
+      for(size_t i = 0; i != 8; ++i) {
+         T[i] = static_cast<uint32_t>(B[i] >> 32);
+         T[i + 8] = static_cast<uint32_t>(B[i]);
+      }
+      copy_out_be(std::span(out, n_blocks * 16), T);
+   }
+}
+
+/*
+* AES Encryption
+*/
+void aes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks, const secure_vector<uint32_t>& EK) {
+   BOTAN_ASSERT(EK.size() == 44 || EK.size() == 52 || EK.size() == 60, "Key was set");
+
+   const size_t rounds = (EK.size() - 4) / 4;
+
+   using W = aes_bs_word;
+
+   W KS[13 * 8] = {0};  // actual maximum is (rounds - 1) * 8
+   for(size_t i = 0; i < rounds - 1; i += 1) {
+      ks_expand(&KS[8 * i], EK.data(), 4 * i + 4);
+   }
+
+   while(blocks > 0) {
+      const size_t this_loop = std::min(blocks, AES_BITSLICED_BLOCKS);
+
+      W B[8] = {0};
+
+      bs_load(B, in, this_loop);
+
+      CT::poison(B, 8);
+
+      for(size_t i = 0; i != 8; ++i) {
+         B[i] ^= rep32<W>(EK[i % 4]);
+      }
+
+      bit_transpose(B);
+
+      for(size_t r = 0; r != rounds - 1; ++r) {
+         AES_SBOX(B);
+         shift_rows(B);
+         mix_columns(B);
+
+         for(size_t i = 0; i != 8; ++i) {
+            B[i] ^= KS[8 * r + i];
+         }
+      }
+
+      // Final round:
+      AES_SBOX(B);
+      shift_rows(B);
+      bit_transpose(B);
+
+      for(size_t i = 0; i != 8; ++i) {
+         B[i] ^= rep32<W>(EK[4 * rounds + i % 4]);
+      }
+
+      CT::unpoison(B, 8);
+
+      bs_store(out, B, this_loop);
+
+      in += this_loop * 16;
+      out += this_loop * 16;
+      blocks -= this_loop;
+   }
+}
+
+/*
+* AES Decryption
+*/
+void aes_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks, const secure_vector<uint32_t>& DK) {
+   BOTAN_ASSERT(DK.size() == 44 || DK.size() == 52 || DK.size() == 60, "Key was set");
+
+   const size_t rounds = (DK.size() - 4) / 4;
+
+   using W = aes_bs_word;
+
+   W KS[13 * 8] = {0};  // actual maximum is (rounds - 1) * 8
+   for(size_t i = 0; i < rounds - 1; i += 1) {
+      ks_expand(&KS[8 * i], DK.data(), 4 * i + 4);
+   }
+
+   while(blocks > 0) {
+      const size_t this_loop = std::min(blocks, AES_BITSLICED_BLOCKS);
+
+      W B[8] = {0};
+
+      bs_load(B, in, this_loop);
+
+      CT::poison(B, 8);
+
+      for(size_t i = 0; i != 8; ++i) {
+         B[i] ^= rep32<W>(DK[i % 4]);
+      }
+
+      bit_transpose(B);
+
+      for(size_t r = 0; r != rounds - 1; ++r) {
+         AES_INV_SBOX(B);
+         inv_shift_rows(B);
+         inv_mix_columns(B);
+
+         for(size_t i = 0; i != 8; ++i) {
+            B[i] ^= KS[8 * r + i];
+         }
+      }
+
+      // Final round:
+      AES_INV_SBOX(B);
+      inv_shift_rows(B);
+      bit_transpose(B);
+
+      for(size_t i = 0; i != 8; ++i) {
+         B[i] ^= rep32<W>(DK[4 * rounds + i % 4]);
+      }
+
+      CT::unpoison(B, 8);
+
+      bs_store(out, B, this_loop);
+
+      in += this_loop * 16;
+      out += this_loop * 16;
+      blocks -= this_loop;
+   }
+}
+
+inline uint32_t xtime32(uint32_t s) {
+   const uint32_t lo_bit = 0x01010101;
+   const uint32_t mask = 0x7F7F7F7F;
+   const uint32_t poly = 0x1B;
+
+   return ((s & mask) << 1) ^ (((s >> 7) & lo_bit) * poly);
+}
+
+inline uint32_t InvMixColumn(uint32_t s1) {
+   const uint32_t s2 = xtime32(s1);
+   const uint32_t s4 = xtime32(s2);
+   const uint32_t s8 = xtime32(s4);
+   const uint32_t s9 = s8 ^ s1;
+   const uint32_t s11 = s9 ^ s2;
+   const uint32_t s13 = s9 ^ s4;
+   const uint32_t s14 = s8 ^ s4 ^ s2;
+
+   return s14 ^ rotr<8>(s9) ^ rotr<16>(s13) ^ rotr<24>(s11);
+}
+
+void InvMixColumn_x4(uint32_t x[4]) {
+   x[0] = InvMixColumn(x[0]);
+   x[1] = InvMixColumn(x[1]);
+   x[2] = InvMixColumn(x[2]);
+   x[3] = InvMixColumn(x[3]);
+}
+
+uint32_t SE_word(uint32_t x) {
+   aes_bs_word I[8] = {0};
+
+   for(size_t i = 0; i != 8; ++i) {
+      I[i] = (x >> (7 - i)) & 0x01010101;
+   }
+
+   AES_SBOX(I);
+
+   x = 0;
+
+   for(size_t i = 0; i != 8; ++i) {
+      x |= static_cast<uint32_t>((I[i] & 0x01010101) << (7 - i));
+   }
+
+   return x;
+}
+
+void aes_key_schedule(const uint8_t key[],
+                      size_t length,
+                      secure_vector<uint32_t>& EK,
+                      secure_vector<uint32_t>& DK,
+                      bool bswap_keys = false) {
+   static const uint32_t RC[10] = {0x01000000,
+                                   0x02000000,
+                                   0x04000000,
+                                   0x08000000,
+                                   0x10000000,
+                                   0x20000000,
+                                   0x40000000,
+                                   0x80000000,
+                                   0x1B000000,
+                                   0x36000000};
+
+   const size_t X = length / 4;
+
+   // Can't happen, but make static analyzers happy
+   BOTAN_ASSERT_NOMSG(X == 4 || X == 6 || X == 8);
+
+   const size_t rounds = (length / 4) + 6;
+
+   // Help the optimizer
+   BOTAN_ASSERT_NOMSG(rounds == 10 || rounds == 12 || rounds == 14);
+
+   CT::poison(key, length);
+
+   const size_t KS_len = length + 28;
+   EK.resize(KS_len);
+   DK.resize(KS_len);
+
+   for(size_t i = 0; i != X; ++i) {
+      EK[i] = load_be<uint32_t>(key, i);
+   }
+
+   for(size_t i = X; i < 4 * (rounds + 1); i += X) {
+      EK[i] = EK[i - X] ^ RC[(i - X) / X] ^ rotl<8>(SE_word(EK[i - 1]));
+
+      for(size_t j = 1; j != X && (i + j) < EK.size(); ++j) {
+         EK[i + j] = EK[i + j - X];
+
+         if(X == 8 && j == 4) {
+            EK[i + j] ^= SE_word(EK[i + j - 1]);
+         } else {
+            EK[i + j] ^= EK[i + j - 1];
+         }
+      }
+   }
+
+   for(size_t i = 0; i != 4 * (rounds + 1); i += 4) {
+      DK[i] = EK[4 * rounds - i];
+      DK[i + 1] = EK[4 * rounds - i + 1];
+      DK[i + 2] = EK[4 * rounds - i + 2];
+      DK[i + 3] = EK[4 * rounds - i + 3];
+   }
+
+   for(size_t i = 4; i != 4 * rounds; i += 4) {
+      InvMixColumn_x4(&DK[i]);
+   }
+
+   if(bswap_keys) {
+      // HW AES on little endian needs the subkeys to be byte reversed
+      for(size_t i = 0; i != KS_len; ++i) {
+         EK[i] = reverse_bytes(EK[i]);
+         DK[i] = reverse_bytes(DK[i]);
+      }
+   }
+
+   CT::unpoison(EK.data(), EK.size());
+   CT::unpoison(DK.data(), DK.size());
+   CT::unpoison(key, length);
+}
+
+size_t aes_parallelism() {
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return 8;  // pipelined
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return 4;  // pipelined
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return 2;  // pipelined
+   }
+#endif
+
+   // bitsliced:
+   return AES_BITSLICED_BLOCKS;
+}
+
+std::string aes_provider() {
+#if defined(BOTAN_HAS_AES_VAES)
+   if(auto feat = CPUID::check(CPUID::Feature::AVX2_AES)) {
+      return *feat;
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(auto feat = CPUID::check(CPUID::Feature::HW_AES)) {
+      return *feat;
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(auto feat = CPUID::check(CPUID::Feature::SIMD_4X32)) {
+      return *feat;
+   }
+#endif
+
+   return "base";
+}
+
+}  // namespace
+
+std::string AES_128::provider() const {
+   return aes_provider();
+}
+
+std::string AES_192::provider() const {
+   return aes_provider();
+}
+
+std::string AES_256::provider() const {
+   return aes_provider();
+}
+
+size_t AES_128::parallelism() const {
+   return aes_parallelism();
+}
+
+size_t AES_192::parallelism() const {
+   return aes_parallelism();
+}
+
+size_t AES_256::parallelism() const {
+   return aes_parallelism();
+}
+
+bool AES_128::has_keying_material() const {
+   return !m_EK.empty();
+}
+
+bool AES_192::has_keying_material() const {
+   return !m_EK.empty();
+}
+
+bool AES_256::has_keying_material() const {
+   return !m_EK.empty();
+}
+
+void AES_128::encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const {
+   assert_key_material_set();
+
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return x86_vaes_encrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return hw_aes_encrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return vperm_encrypt_n(in, out, blocks);
+   }
+#endif
+
+   aes_encrypt_n(in, out, blocks, m_EK);
+}
+
+void AES_128::decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const {
+   assert_key_material_set();
+
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return x86_vaes_decrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return hw_aes_decrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return vperm_decrypt_n(in, out, blocks);
+   }
+#endif
+
+   aes_decrypt_n(in, out, blocks, m_DK);
+}
+
+void AES_128::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_AES_NI)
+   if(CPUID::has(CPUID::Feature::AESNI)) {
+      return aesni_key_schedule(key.data(), key.size());
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return aes_key_schedule(key.data(), key.size(), m_EK, m_DK, true);
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      constexpr bool is_little_endian = std::endian::native == std::endian::little;
+      return aes_key_schedule(key.data(), key.size(), m_EK, m_DK, is_little_endian);
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return vperm_key_schedule(key.data(), key.size());
+   }
+#endif
+
+   aes_key_schedule(key.data(), key.size(), m_EK, m_DK);
+}
+
+void AES_128::clear() {
+   zap(m_EK);
+   zap(m_DK);
+}
+
+void AES_192::encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const {
+   assert_key_material_set();
+
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return x86_vaes_encrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return hw_aes_encrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return vperm_encrypt_n(in, out, blocks);
+   }
+#endif
+
+   aes_encrypt_n(in, out, blocks, m_EK);
+}
+
+void AES_192::decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const {
+   assert_key_material_set();
+
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return x86_vaes_decrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return hw_aes_decrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return vperm_decrypt_n(in, out, blocks);
+   }
+#endif
+
+   aes_decrypt_n(in, out, blocks, m_DK);
+}
+
+void AES_192::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_AES_NI)
+   if(CPUID::has(CPUID::Feature::AESNI)) {
+      return aesni_key_schedule(key.data(), key.size());
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return aes_key_schedule(key.data(), key.size(), m_EK, m_DK, true);
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      constexpr bool is_little_endian = std::endian::native == std::endian::little;
+      return aes_key_schedule(key.data(), key.size(), m_EK, m_DK, is_little_endian);
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return vperm_key_schedule(key.data(), key.size());
+   }
+#endif
+
+   aes_key_schedule(key.data(), key.size(), m_EK, m_DK);
+}
+
+void AES_192::clear() {
+   zap(m_EK);
+   zap(m_DK);
+}
+
+void AES_256::encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const {
+   assert_key_material_set();
+
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return x86_vaes_encrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return hw_aes_encrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return vperm_encrypt_n(in, out, blocks);
+   }
+#endif
+
+   aes_encrypt_n(in, out, blocks, m_EK);
+}
+
+void AES_256::decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const {
+   assert_key_material_set();
+
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return x86_vaes_decrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return hw_aes_decrypt_n(in, out, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return vperm_decrypt_n(in, out, blocks);
+   }
+#endif
+
+   aes_decrypt_n(in, out, blocks, m_DK);
+}
+
+void AES_256::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_AES_NI)
+   if(CPUID::has(CPUID::Feature::AESNI)) {
+      return aesni_key_schedule(key.data(), key.size());
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VAES)
+   if(CPUID::has(CPUID::Feature::AVX2_AES)) {
+      return aes_key_schedule(key.data(), key.size(), m_EK, m_DK, true);
+   }
+#endif
+
+#if defined(BOTAN_HAS_HW_AES_SUPPORT)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      constexpr bool is_little_endian = std::endian::native == std::endian::little;
+      return aes_key_schedule(key.data(), key.size(), m_EK, m_DK, is_little_endian);
+   }
+#endif
+
+#if defined(BOTAN_HAS_AES_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return vperm_key_schedule(key.data(), key.size());
+   }
+#endif
+
+   aes_key_schedule(key.data(), key.size(), m_EK, m_DK);
+}
+
+void AES_256::clear() {
+   zap(m_EK);
+   zap(m_DK);
+}
+
+}  // namespace Botan
 /*
 * (C) 2019 Jack Lloyd
 *
@@ -5327,6 +6976,262 @@ OctetString operator^(const OctetString& k1, const OctetString& k2) {
    copy_mem(out.data(), k1.begin(), k1.length());
    xor_buf(out.data(), k2.begin(), k2.length());
    return OctetString(out);
+}
+
+}  // namespace Botan
+/*
+* Block Ciphers
+* (C) 2015 Jack Lloyd
+*
+* Botan is released under the Simplified BSD License (see license.txt)
+*/
+
+
+#include <memory>
+#include <utility>
+
+#if defined(BOTAN_HAS_AES)
+#endif
+
+#if defined(BOTAN_HAS_ARIA)
+#endif
+
+#if defined(BOTAN_HAS_BLOWFISH)
+#endif
+
+#if defined(BOTAN_HAS_CAMELLIA)
+#endif
+
+#if defined(BOTAN_HAS_CAST_128)
+#endif
+
+#if defined(BOTAN_HAS_CASCADE)
+#endif
+
+#if defined(BOTAN_HAS_DES)
+#endif
+
+#if defined(BOTAN_HAS_GOST_28147_89)
+#endif
+
+#if defined(BOTAN_HAS_IDEA)
+#endif
+
+#if defined(BOTAN_HAS_KUZNYECHIK)
+#endif
+
+#if defined(BOTAN_HAS_LION)
+#endif
+
+#if defined(BOTAN_HAS_NOEKEON)
+#endif
+
+#if defined(BOTAN_HAS_SEED)
+#endif
+
+#if defined(BOTAN_HAS_SERPENT)
+#endif
+
+#if defined(BOTAN_HAS_SHACAL2)
+#endif
+
+#if defined(BOTAN_HAS_SM4)
+#endif
+
+#if defined(BOTAN_HAS_TWOFISH)
+#endif
+
+#if defined(BOTAN_HAS_THREEFISH_512)
+#endif
+
+#if defined(BOTAN_HAS_COMMONCRYPTO)
+#endif
+
+namespace Botan {
+
+std::unique_ptr<BlockCipher> BlockCipher::create(std::string_view algo, std::string_view provider) {
+#if defined(BOTAN_HAS_COMMONCRYPTO)
+   if(provider.empty() || provider == "commoncrypto") {
+      if(auto bc = make_commoncrypto_block_cipher(algo))
+         return bc;
+
+      if(!provider.empty())
+         return nullptr;
+   }
+#endif
+
+   // TODO: CryptoAPI
+   // TODO: /dev/crypto
+
+   // Only base providers from here on out
+   if(provider.empty() == false && provider != "base") {
+      return nullptr;
+   }
+
+#if defined(BOTAN_HAS_AES)
+   if(algo == "AES-128") {
+      return std::make_unique<AES_128>();
+   }
+
+   if(algo == "AES-192") {
+      return std::make_unique<AES_192>();
+   }
+
+   if(algo == "AES-256") {
+      return std::make_unique<AES_256>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_ARIA)
+   if(algo == "ARIA-128") {
+      return std::make_unique<ARIA_128>();
+   }
+
+   if(algo == "ARIA-192") {
+      return std::make_unique<ARIA_192>();
+   }
+
+   if(algo == "ARIA-256") {
+      return std::make_unique<ARIA_256>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_SERPENT)
+   if(algo == "Serpent") {
+      return std::make_unique<Serpent>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHACAL2)
+   if(algo == "SHACAL2") {
+      return std::make_unique<SHACAL2>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_TWOFISH)
+   if(algo == "Twofish") {
+      return std::make_unique<Twofish>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_THREEFISH_512)
+   if(algo == "Threefish-512") {
+      return std::make_unique<Threefish_512>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_BLOWFISH)
+   if(algo == "Blowfish") {
+      return std::make_unique<Blowfish>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_CAMELLIA)
+   if(algo == "Camellia-128") {
+      return std::make_unique<Camellia_128>();
+   }
+
+   if(algo == "Camellia-192") {
+      return std::make_unique<Camellia_192>();
+   }
+
+   if(algo == "Camellia-256") {
+      return std::make_unique<Camellia_256>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_DES)
+   if(algo == "DES") {
+      return std::make_unique<DES>();
+   }
+
+   if(algo == "TripleDES" || algo == "3DES" || algo == "DES-EDE") {
+      return std::make_unique<TripleDES>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_NOEKEON)
+   if(algo == "Noekeon") {
+      return std::make_unique<Noekeon>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_CAST_128)
+   if(algo == "CAST-128" || algo == "CAST5") {
+      return std::make_unique<CAST_128>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_IDEA)
+   if(algo == "IDEA") {
+      return std::make_unique<IDEA>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_KUZNYECHIK)
+   if(algo == "Kuznyechik") {
+      return std::make_unique<Kuznyechik>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_SEED)
+   if(algo == "SEED") {
+      return std::make_unique<SEED>();
+   }
+#endif
+
+#if defined(BOTAN_HAS_SM4)
+   if(algo == "SM4") {
+      return std::make_unique<SM4>();
+   }
+#endif
+
+   const AlgorithmSpec req(algo);
+
+#if defined(BOTAN_HAS_GOST_28147_89)
+   if(auto m = req.match("GOST-28147-89({params:str=R3411_94_TestParam})")) {
+      return std::make_unique<GOST_28147_89>(m->str("params"));
+   }
+#endif
+
+#if defined(BOTAN_HAS_CASCADE)
+   if(auto m = req.match("Cascade({cipher1},{cipher2})")) {
+      auto c1 = BlockCipher::create(m->str("cipher1"));
+      auto c2 = BlockCipher::create(m->str("cipher2"));
+
+      if(c1 && c2) {
+         return std::make_unique<Cascade_Cipher>(std::move(c1), std::move(c2));
+      }
+   }
+#endif
+
+#if defined(BOTAN_HAS_LION)
+   if(auto m = req.match("Lion({hash},{stream},{block_size:int=1024})")) {
+      auto hash = HashFunction::create(m->str("hash"));
+      auto stream = StreamCipher::create(m->str("stream"));
+
+      if(hash && stream) {
+         return std::make_unique<Lion>(std::move(hash), std::move(stream), m->integer("block_size"));
+      }
+   }
+#endif
+
+   BOTAN_UNUSED(req);
+   BOTAN_UNUSED(provider);
+
+   return nullptr;
+}
+
+//static
+std::unique_ptr<BlockCipher> BlockCipher::create_or_throw(std::string_view algo, std::string_view provider) {
+   if(auto bc = BlockCipher::create(algo, provider)) {
+      return bc;
+   }
+   throw Lookup_Error("Block cipher", algo, provider);
+}
+
+std::vector<std::string> BlockCipher::providers(std::string_view algo) {
+   return probe_providers_of<BlockCipher>(algo, {"base", "commoncrypto"});
 }
 
 }  // namespace Botan
@@ -6413,6 +8318,532 @@ void SHA_1::add_data(std::span<const uint8_t> input) {
 }
 
 void SHA_1::final_result(std::span<uint8_t> output) {
+   m_md.final(output);
+}
+
+}  // namespace Botan
+/*
+* SHA-{224,256}
+* (C) 1999-2010,2017 Jack Lloyd
+*     2007 FlexSecure GmbH
+*
+* Botan is released under the Simplified BSD License (see license.txt)
+*/
+
+
+
+#if defined(BOTAN_HAS_CPUID)
+#endif
+
+namespace Botan {
+
+namespace {
+
+std::string sha256_provider() {
+#if defined(BOTAN_HAS_SHA2_32_ARMV8)
+   if(auto feat = CPUID::check(CPUID::Feature::SHA2)) {
+      return *feat;
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_32_X86)
+   if(auto feat = CPUID::check(CPUID::Feature::SHA)) {
+      return *feat;
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_32_X86_AVX2)
+   if(auto feat = CPUID::check(CPUID::Feature::AVX2, CPUID::Feature::BMI)) {
+      return *feat;
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_32_SIMD)
+   if(auto feat = CPUID::check(CPUID::Feature::SIMD_4X32)) {
+      return *feat;
+   }
+#endif
+
+   return "base";
+}
+
+}  // namespace
+
+/*
+* SHA-224 / SHA-256 compression function
+*/
+void BOTAN_SCRUB_STACK_AFTER_RETURN SHA_256::compress_digest(digest_type& digest,
+                                                             std::span<const uint8_t> input,
+                                                             size_t blocks) {
+#if defined(BOTAN_HAS_SHA2_32_X86)
+   if(CPUID::has(CPUID::Feature::SHA)) {
+      return SHA_256::compress_digest_x86(digest, input, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_32_ARMV8)
+   if(CPUID::has(CPUID::Feature::SHA2)) {
+      return SHA_256::compress_digest_armv8(digest, input, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_32_X86_AVX2)
+   if(CPUID::has(CPUID::Feature::AVX2, CPUID::Feature::BMI)) {
+      return SHA_256::compress_digest_x86_avx2(digest, input, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_32_SIMD)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return SHA_256::compress_digest_x86_simd(digest, input, blocks);
+   }
+#endif
+
+   uint32_t A = digest[0];
+   uint32_t B = digest[1];
+   uint32_t C = digest[2];
+   uint32_t D = digest[3];
+   uint32_t E = digest[4];
+   uint32_t F = digest[5];
+   uint32_t G = digest[6];
+   uint32_t H = digest[7];
+
+   std::array<uint32_t, 16> W{};
+
+   BufferSlicer in(input);
+
+   for(size_t i = 0; i != blocks; ++i) {
+      load_be(W, in.take<block_bytes>());
+
+      // clang-format off
+
+      SHA2_32_F(A, B, C, D, E, F, G, H, W[ 0], W[14], W[ 9], W[ 1], SHA256_K[ 0]);
+      SHA2_32_F(H, A, B, C, D, E, F, G, W[ 1], W[15], W[10], W[ 2], SHA256_K[ 1]);
+      SHA2_32_F(G, H, A, B, C, D, E, F, W[ 2], W[ 0], W[11], W[ 3], SHA256_K[ 2]);
+      SHA2_32_F(F, G, H, A, B, C, D, E, W[ 3], W[ 1], W[12], W[ 4], SHA256_K[ 3]);
+      SHA2_32_F(E, F, G, H, A, B, C, D, W[ 4], W[ 2], W[13], W[ 5], SHA256_K[ 4]);
+      SHA2_32_F(D, E, F, G, H, A, B, C, W[ 5], W[ 3], W[14], W[ 6], SHA256_K[ 5]);
+      SHA2_32_F(C, D, E, F, G, H, A, B, W[ 6], W[ 4], W[15], W[ 7], SHA256_K[ 6]);
+      SHA2_32_F(B, C, D, E, F, G, H, A, W[ 7], W[ 5], W[ 0], W[ 8], SHA256_K[ 7]);
+      SHA2_32_F(A, B, C, D, E, F, G, H, W[ 8], W[ 6], W[ 1], W[ 9], SHA256_K[ 8]);
+      SHA2_32_F(H, A, B, C, D, E, F, G, W[ 9], W[ 7], W[ 2], W[10], SHA256_K[ 9]);
+      SHA2_32_F(G, H, A, B, C, D, E, F, W[10], W[ 8], W[ 3], W[11], SHA256_K[10]);
+      SHA2_32_F(F, G, H, A, B, C, D, E, W[11], W[ 9], W[ 4], W[12], SHA256_K[11]);
+      SHA2_32_F(E, F, G, H, A, B, C, D, W[12], W[10], W[ 5], W[13], SHA256_K[12]);
+      SHA2_32_F(D, E, F, G, H, A, B, C, W[13], W[11], W[ 6], W[14], SHA256_K[13]);
+      SHA2_32_F(C, D, E, F, G, H, A, B, W[14], W[12], W[ 7], W[15], SHA256_K[14]);
+      SHA2_32_F(B, C, D, E, F, G, H, A, W[15], W[13], W[ 8], W[ 0], SHA256_K[15]);
+
+      SHA2_32_F(A, B, C, D, E, F, G, H, W[ 0], W[14], W[ 9], W[ 1], SHA256_K[16]);
+      SHA2_32_F(H, A, B, C, D, E, F, G, W[ 1], W[15], W[10], W[ 2], SHA256_K[17]);
+      SHA2_32_F(G, H, A, B, C, D, E, F, W[ 2], W[ 0], W[11], W[ 3], SHA256_K[18]);
+      SHA2_32_F(F, G, H, A, B, C, D, E, W[ 3], W[ 1], W[12], W[ 4], SHA256_K[19]);
+      SHA2_32_F(E, F, G, H, A, B, C, D, W[ 4], W[ 2], W[13], W[ 5], SHA256_K[20]);
+      SHA2_32_F(D, E, F, G, H, A, B, C, W[ 5], W[ 3], W[14], W[ 6], SHA256_K[21]);
+      SHA2_32_F(C, D, E, F, G, H, A, B, W[ 6], W[ 4], W[15], W[ 7], SHA256_K[22]);
+      SHA2_32_F(B, C, D, E, F, G, H, A, W[ 7], W[ 5], W[ 0], W[ 8], SHA256_K[23]);
+      SHA2_32_F(A, B, C, D, E, F, G, H, W[ 8], W[ 6], W[ 1], W[ 9], SHA256_K[24]);
+      SHA2_32_F(H, A, B, C, D, E, F, G, W[ 9], W[ 7], W[ 2], W[10], SHA256_K[25]);
+      SHA2_32_F(G, H, A, B, C, D, E, F, W[10], W[ 8], W[ 3], W[11], SHA256_K[26]);
+      SHA2_32_F(F, G, H, A, B, C, D, E, W[11], W[ 9], W[ 4], W[12], SHA256_K[27]);
+      SHA2_32_F(E, F, G, H, A, B, C, D, W[12], W[10], W[ 5], W[13], SHA256_K[28]);
+      SHA2_32_F(D, E, F, G, H, A, B, C, W[13], W[11], W[ 6], W[14], SHA256_K[29]);
+      SHA2_32_F(C, D, E, F, G, H, A, B, W[14], W[12], W[ 7], W[15], SHA256_K[30]);
+      SHA2_32_F(B, C, D, E, F, G, H, A, W[15], W[13], W[ 8], W[ 0], SHA256_K[31]);
+
+      SHA2_32_F(A, B, C, D, E, F, G, H, W[ 0], W[14], W[ 9], W[ 1], SHA256_K[32]);
+      SHA2_32_F(H, A, B, C, D, E, F, G, W[ 1], W[15], W[10], W[ 2], SHA256_K[33]);
+      SHA2_32_F(G, H, A, B, C, D, E, F, W[ 2], W[ 0], W[11], W[ 3], SHA256_K[34]);
+      SHA2_32_F(F, G, H, A, B, C, D, E, W[ 3], W[ 1], W[12], W[ 4], SHA256_K[35]);
+      SHA2_32_F(E, F, G, H, A, B, C, D, W[ 4], W[ 2], W[13], W[ 5], SHA256_K[36]);
+      SHA2_32_F(D, E, F, G, H, A, B, C, W[ 5], W[ 3], W[14], W[ 6], SHA256_K[37]);
+      SHA2_32_F(C, D, E, F, G, H, A, B, W[ 6], W[ 4], W[15], W[ 7], SHA256_K[38]);
+      SHA2_32_F(B, C, D, E, F, G, H, A, W[ 7], W[ 5], W[ 0], W[ 8], SHA256_K[39]);
+      SHA2_32_F(A, B, C, D, E, F, G, H, W[ 8], W[ 6], W[ 1], W[ 9], SHA256_K[40]);
+      SHA2_32_F(H, A, B, C, D, E, F, G, W[ 9], W[ 7], W[ 2], W[10], SHA256_K[41]);
+      SHA2_32_F(G, H, A, B, C, D, E, F, W[10], W[ 8], W[ 3], W[11], SHA256_K[42]);
+      SHA2_32_F(F, G, H, A, B, C, D, E, W[11], W[ 9], W[ 4], W[12], SHA256_K[43]);
+      SHA2_32_F(E, F, G, H, A, B, C, D, W[12], W[10], W[ 5], W[13], SHA256_K[44]);
+      SHA2_32_F(D, E, F, G, H, A, B, C, W[13], W[11], W[ 6], W[14], SHA256_K[45]);
+      SHA2_32_F(C, D, E, F, G, H, A, B, W[14], W[12], W[ 7], W[15], SHA256_K[46]);
+      SHA2_32_F(B, C, D, E, F, G, H, A, W[15], W[13], W[ 8], W[ 0], SHA256_K[47]);
+
+      SHA2_32_F(A, B, C, D, E, F, G, H, W[ 0], W[14], W[ 9], W[ 1], SHA256_K[48]);
+      SHA2_32_F(H, A, B, C, D, E, F, G, W[ 1], W[15], W[10], W[ 2], SHA256_K[49]);
+      SHA2_32_F(G, H, A, B, C, D, E, F, W[ 2], W[ 0], W[11], W[ 3], SHA256_K[50]);
+      SHA2_32_F(F, G, H, A, B, C, D, E, W[ 3], W[ 1], W[12], W[ 4], SHA256_K[51]);
+      SHA2_32_F(E, F, G, H, A, B, C, D, W[ 4], W[ 2], W[13], W[ 5], SHA256_K[52]);
+      SHA2_32_F(D, E, F, G, H, A, B, C, W[ 5], W[ 3], W[14], W[ 6], SHA256_K[53]);
+      SHA2_32_F(C, D, E, F, G, H, A, B, W[ 6], W[ 4], W[15], W[ 7], SHA256_K[54]);
+      SHA2_32_F(B, C, D, E, F, G, H, A, W[ 7], W[ 5], W[ 0], W[ 8], SHA256_K[55]);
+      SHA2_32_F(A, B, C, D, E, F, G, H, W[ 8], W[ 6], W[ 1], W[ 9], SHA256_K[56]);
+      SHA2_32_F(H, A, B, C, D, E, F, G, W[ 9], W[ 7], W[ 2], W[10], SHA256_K[57]);
+      SHA2_32_F(G, H, A, B, C, D, E, F, W[10], W[ 8], W[ 3], W[11], SHA256_K[58]);
+      SHA2_32_F(F, G, H, A, B, C, D, E, W[11], W[ 9], W[ 4], W[12], SHA256_K[59]);
+      SHA2_32_F(E, F, G, H, A, B, C, D, W[12], W[10], W[ 5], W[13], SHA256_K[60]);
+      SHA2_32_F(D, E, F, G, H, A, B, C, W[13], W[11], W[ 6], W[14], SHA256_K[61]);
+      SHA2_32_F(C, D, E, F, G, H, A, B, W[14], W[12], W[ 7], W[15], SHA256_K[62]);
+      SHA2_32_F(B, C, D, E, F, G, H, A, W[15], W[13], W[ 8], W[ 0], SHA256_K[63]);
+
+      // clang-format on
+
+      A = (digest[0] += A);
+      B = (digest[1] += B);
+      C = (digest[2] += C);
+      D = (digest[3] += D);
+      E = (digest[4] += E);
+      F = (digest[5] += F);
+      G = (digest[6] += G);
+      H = (digest[7] += H);
+   }
+}
+
+std::string SHA_224::provider() const {
+   return sha256_provider();
+}
+
+void SHA_224::compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks) {
+   SHA_256::compress_digest(digest, input, blocks);
+}
+
+void SHA_224::init(digest_type& digest) {
+   digest.assign({0xC1059ED8, 0x367CD507, 0x3070DD17, 0xF70E5939, 0xFFC00B31, 0x68581511, 0x64F98FA7, 0xBEFA4FA4});
+}
+
+std::unique_ptr<HashFunction> SHA_224::new_object() const {
+   return std::make_unique<SHA_224>();
+}
+
+std::unique_ptr<HashFunction> SHA_224::copy_state() const {
+   return std::make_unique<SHA_224>(*this);
+}
+
+void SHA_224::add_data(std::span<const uint8_t> input) {
+   m_md.update(input);
+}
+
+void SHA_224::final_result(std::span<uint8_t> output) {
+   m_md.final(output);
+}
+
+std::string SHA_256::provider() const {
+   return sha256_provider();
+}
+
+void SHA_256::compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks) {
+   SHA_256::compress_digest(digest, input, blocks);
+}
+
+void SHA_256::init(digest_type& digest) {
+   digest.assign({0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19});
+}
+
+std::unique_ptr<HashFunction> SHA_256::new_object() const {
+   return std::make_unique<SHA_256>();
+}
+
+std::unique_ptr<HashFunction> SHA_256::copy_state() const {
+   return std::make_unique<SHA_256>(*this);
+}
+
+void SHA_256::add_data(std::span<const uint8_t> input) {
+   m_md.update(input);
+}
+
+void SHA_256::final_result(std::span<uint8_t> output) {
+   m_md.final(output);
+}
+
+}  // namespace Botan
+/*
+* SHA-{384,512}
+* (C) 1999-2011,2015 Jack Lloyd
+*
+* Botan is released under the Simplified BSD License (see license.txt)
+*/
+
+
+
+#if defined(BOTAN_HAS_CPUID)
+#endif
+
+namespace Botan {
+
+namespace {
+
+std::string sha512_provider() {
+#if defined(BOTAN_HAS_SHA2_64_X86)
+   if(auto feat = CPUID::check(CPUID::Feature::SHA512)) {
+      return *feat;
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_64_ARMV8)
+   if(auto feat = CPUID::check(CPUID::Feature::SHA2_512)) {
+      return *feat;
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_64_X86_AVX512)
+   if(auto feat = CPUID::check(CPUID::Feature::AVX512, CPUID::Feature::BMI)) {
+      return *feat;
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_64_X86_AVX2)
+   if(auto feat = CPUID::check(CPUID::Feature::AVX2, CPUID::Feature::BMI)) {
+      return *feat;
+   }
+#endif
+
+   return "base";
+}
+
+}  // namespace
+
+/*
+* SHA-{384,512} Compression Function
+*/
+//static
+void SHA_512::compress_digest(digest_type& digest, std::span<const uint8_t> input, size_t blocks) {
+#if defined(BOTAN_HAS_SHA2_64_X86)
+   if(CPUID::has(CPUID::Feature::SHA512)) {
+      return compress_digest_x86(digest, input, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_64_ARMV8)
+   if(CPUID::has(CPUID::Feature::SHA2_512)) {
+      return compress_digest_armv8(digest, input, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_64_X86_AVX512)
+   if(CPUID::has(CPUID::Feature::AVX512, CPUID::Feature::BMI)) {
+      return compress_digest_x86_avx512(digest, input, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_SHA2_64_X86_AVX2)
+   if(CPUID::has(CPUID::Feature::AVX2, CPUID::Feature::BMI)) {
+      return compress_digest_x86_avx2(digest, input, blocks);
+   }
+#endif
+
+   uint64_t A = digest[0];
+   uint64_t B = digest[1];
+   uint64_t C = digest[2];
+   uint64_t D = digest[3];
+   uint64_t E = digest[4];
+   uint64_t F = digest[5];
+   uint64_t G = digest[6];
+   uint64_t H = digest[7];
+
+   std::array<uint64_t, 16> W{};
+
+   BufferSlicer in(input);
+
+   for(size_t i = 0; i != blocks; ++i) {
+      load_be(W, in.take<block_bytes>());
+
+      // clang-format off
+
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 0], W[14], W[ 9], W[ 1], SHA512_K[ 0]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 1], W[15], W[10], W[ 2], SHA512_K[ 1]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[ 2], W[ 0], W[11], W[ 3], SHA512_K[ 2]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[ 3], W[ 1], W[12], W[ 4], SHA512_K[ 3]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[ 4], W[ 2], W[13], W[ 5], SHA512_K[ 4]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[ 5], W[ 3], W[14], W[ 6], SHA512_K[ 5]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[ 6], W[ 4], W[15], W[ 7], SHA512_K[ 6]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[ 7], W[ 5], W[ 0], W[ 8], SHA512_K[ 7]);
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 8], W[ 6], W[ 1], W[ 9], SHA512_K[ 8]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 9], W[ 7], W[ 2], W[10], SHA512_K[ 9]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[10], W[ 8], W[ 3], W[11], SHA512_K[10]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[11], W[ 9], W[ 4], W[12], SHA512_K[11]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[12], W[10], W[ 5], W[13], SHA512_K[12]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[13], W[11], W[ 6], W[14], SHA512_K[13]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[14], W[12], W[ 7], W[15], SHA512_K[14]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[15], W[13], W[ 8], W[ 0], SHA512_K[15]);
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 0], W[14], W[ 9], W[ 1], SHA512_K[16]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 1], W[15], W[10], W[ 2], SHA512_K[17]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[ 2], W[ 0], W[11], W[ 3], SHA512_K[18]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[ 3], W[ 1], W[12], W[ 4], SHA512_K[19]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[ 4], W[ 2], W[13], W[ 5], SHA512_K[20]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[ 5], W[ 3], W[14], W[ 6], SHA512_K[21]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[ 6], W[ 4], W[15], W[ 7], SHA512_K[22]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[ 7], W[ 5], W[ 0], W[ 8], SHA512_K[23]);
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 8], W[ 6], W[ 1], W[ 9], SHA512_K[24]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 9], W[ 7], W[ 2], W[10], SHA512_K[25]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[10], W[ 8], W[ 3], W[11], SHA512_K[26]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[11], W[ 9], W[ 4], W[12], SHA512_K[27]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[12], W[10], W[ 5], W[13], SHA512_K[28]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[13], W[11], W[ 6], W[14], SHA512_K[29]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[14], W[12], W[ 7], W[15], SHA512_K[30]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[15], W[13], W[ 8], W[ 0], SHA512_K[31]);
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 0], W[14], W[ 9], W[ 1], SHA512_K[32]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 1], W[15], W[10], W[ 2], SHA512_K[33]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[ 2], W[ 0], W[11], W[ 3], SHA512_K[34]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[ 3], W[ 1], W[12], W[ 4], SHA512_K[35]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[ 4], W[ 2], W[13], W[ 5], SHA512_K[36]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[ 5], W[ 3], W[14], W[ 6], SHA512_K[37]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[ 6], W[ 4], W[15], W[ 7], SHA512_K[38]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[ 7], W[ 5], W[ 0], W[ 8], SHA512_K[39]);
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 8], W[ 6], W[ 1], W[ 9], SHA512_K[40]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 9], W[ 7], W[ 2], W[10], SHA512_K[41]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[10], W[ 8], W[ 3], W[11], SHA512_K[42]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[11], W[ 9], W[ 4], W[12], SHA512_K[43]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[12], W[10], W[ 5], W[13], SHA512_K[44]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[13], W[11], W[ 6], W[14], SHA512_K[45]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[14], W[12], W[ 7], W[15], SHA512_K[46]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[15], W[13], W[ 8], W[ 0], SHA512_K[47]);
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 0], W[14], W[ 9], W[ 1], SHA512_K[48]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 1], W[15], W[10], W[ 2], SHA512_K[49]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[ 2], W[ 0], W[11], W[ 3], SHA512_K[50]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[ 3], W[ 1], W[12], W[ 4], SHA512_K[51]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[ 4], W[ 2], W[13], W[ 5], SHA512_K[52]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[ 5], W[ 3], W[14], W[ 6], SHA512_K[53]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[ 6], W[ 4], W[15], W[ 7], SHA512_K[54]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[ 7], W[ 5], W[ 0], W[ 8], SHA512_K[55]);
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 8], W[ 6], W[ 1], W[ 9], SHA512_K[56]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 9], W[ 7], W[ 2], W[10], SHA512_K[57]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[10], W[ 8], W[ 3], W[11], SHA512_K[58]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[11], W[ 9], W[ 4], W[12], SHA512_K[59]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[12], W[10], W[ 5], W[13], SHA512_K[60]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[13], W[11], W[ 6], W[14], SHA512_K[61]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[14], W[12], W[ 7], W[15], SHA512_K[62]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[15], W[13], W[ 8], W[ 0], SHA512_K[63]);
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 0], W[14], W[ 9], W[ 1], SHA512_K[64]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 1], W[15], W[10], W[ 2], SHA512_K[65]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[ 2], W[ 0], W[11], W[ 3], SHA512_K[66]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[ 3], W[ 1], W[12], W[ 4], SHA512_K[67]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[ 4], W[ 2], W[13], W[ 5], SHA512_K[68]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[ 5], W[ 3], W[14], W[ 6], SHA512_K[69]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[ 6], W[ 4], W[15], W[ 7], SHA512_K[70]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[ 7], W[ 5], W[ 0], W[ 8], SHA512_K[71]);
+      SHA2_64_F(A, B, C, D, E, F, G, H, W[ 8], W[ 6], W[ 1], W[ 9], SHA512_K[72]);
+      SHA2_64_F(H, A, B, C, D, E, F, G, W[ 9], W[ 7], W[ 2], W[10], SHA512_K[73]);
+      SHA2_64_F(G, H, A, B, C, D, E, F, W[10], W[ 8], W[ 3], W[11], SHA512_K[74]);
+      SHA2_64_F(F, G, H, A, B, C, D, E, W[11], W[ 9], W[ 4], W[12], SHA512_K[75]);
+      SHA2_64_F(E, F, G, H, A, B, C, D, W[12], W[10], W[ 5], W[13], SHA512_K[76]);
+      SHA2_64_F(D, E, F, G, H, A, B, C, W[13], W[11], W[ 6], W[14], SHA512_K[77]);
+      SHA2_64_F(C, D, E, F, G, H, A, B, W[14], W[12], W[ 7], W[15], SHA512_K[78]);
+      SHA2_64_F(B, C, D, E, F, G, H, A, W[15], W[13], W[ 8], W[ 0], SHA512_K[79]);
+
+      // clang-format on
+
+      A = (digest[0] += A);
+      B = (digest[1] += B);
+      C = (digest[2] += C);
+      D = (digest[3] += D);
+      E = (digest[4] += E);
+      F = (digest[5] += F);
+      G = (digest[6] += G);
+      H = (digest[7] += H);
+   }
+}
+
+std::string SHA_512_256::provider() const {
+   return sha512_provider();
+}
+
+std::string SHA_384::provider() const {
+   return sha512_provider();
+}
+
+std::string SHA_512::provider() const {
+   return sha512_provider();
+}
+
+void SHA_512_256::compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks) {
+   SHA_512::compress_digest(digest, input, blocks);
+}
+
+void SHA_384::compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks) {
+   SHA_512::compress_digest(digest, input, blocks);
+}
+
+void SHA_512::compress_n(digest_type& digest, std::span<const uint8_t> input, size_t blocks) {
+   SHA_512::compress_digest(digest, input, blocks);
+}
+
+void SHA_512_256::init(digest_type& digest) {
+   digest.assign({0x22312194FC2BF72C,
+                  0x9F555FA3C84C64C2,
+                  0x2393B86B6F53B151,
+                  0x963877195940EABD,
+                  0x96283EE2A88EFFE3,
+                  0xBE5E1E2553863992,
+                  0x2B0199FC2C85B8AA,
+                  0x0EB72DDC81C52CA2});
+}
+
+void SHA_384::init(digest_type& digest) {
+   digest.assign({0xCBBB9D5DC1059ED8,
+                  0x629A292A367CD507,
+                  0x9159015A3070DD17,
+                  0x152FECD8F70E5939,
+                  0x67332667FFC00B31,
+                  0x8EB44A8768581511,
+                  0xDB0C2E0D64F98FA7,
+                  0x47B5481DBEFA4FA4});
+}
+
+void SHA_512::init(digest_type& digest) {
+   digest.assign({0x6A09E667F3BCC908,
+                  0xBB67AE8584CAA73B,
+                  0x3C6EF372FE94F82B,
+                  0xA54FF53A5F1D36F1,
+                  0x510E527FADE682D1,
+                  0x9B05688C2B3E6C1F,
+                  0x1F83D9ABFB41BD6B,
+                  0x5BE0CD19137E2179});
+}
+
+std::unique_ptr<HashFunction> SHA_384::new_object() const {
+   return std::make_unique<SHA_384>();
+}
+
+std::unique_ptr<HashFunction> SHA_512::new_object() const {
+   return std::make_unique<SHA_512>();
+}
+
+std::unique_ptr<HashFunction> SHA_512_256::new_object() const {
+   return std::make_unique<SHA_512_256>();
+}
+
+std::unique_ptr<HashFunction> SHA_384::copy_state() const {
+   return std::make_unique<SHA_384>(*this);
+}
+
+std::unique_ptr<HashFunction> SHA_512::copy_state() const {
+   return std::make_unique<SHA_512>(*this);
+}
+
+std::unique_ptr<HashFunction> SHA_512_256::copy_state() const {
+   return std::make_unique<SHA_512_256>(*this);
+}
+
+void SHA_384::add_data(std::span<const uint8_t> input) {
+   m_md.update(input);
+}
+
+void SHA_512::add_data(std::span<const uint8_t> input) {
+   m_md.update(input);
+}
+
+void SHA_512_256::add_data(std::span<const uint8_t> input) {
+   m_md.update(input);
+}
+
+void SHA_384::final_result(std::span<uint8_t> output) {
+   m_md.final(output);
+}
+
+void SHA_512::final_result(std::span<uint8_t> output) {
+   m_md.final(output);
+}
+
+void SHA_512_256::final_result(std::span<uint8_t> output) {
    m_md.final(output);
 }
 
@@ -7912,7 +10343,6 @@ Not_Implemented::Not_Implemented(std::string_view err) : Exception("Not implemen
 
 
 #include <deque>
-#include <memory>
 
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1)
    #include <dirent.h>
@@ -8130,7 +10560,6 @@ void secure_zeroize_buffer(void* ptr, size_t n) {
 */
 
 
-#include <concepts>
 #include <limits>
 
 namespace Botan {

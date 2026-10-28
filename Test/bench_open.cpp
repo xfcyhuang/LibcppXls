@@ -1,34 +1,34 @@
 import std;
 
-#include "reader/biff.hpp"
+#include "xls/reader.hpp"
 
 namespace {
 
 auto bench_mode(const std::filesystem::path& pth_file,
-                cppxls::reader::OpenMode e_mode, std::size_t st_rounds)
+                cppxls::xls::OpenMode e_mode, std::size_t st_rounds)
     -> double {
   const auto tp_start{std::chrono::steady_clock::now()};
   std::uint64_t u8_cells{0};
   for (std::size_t st_r{0}; st_r < st_rounds; ++st_r) {
-    const auto res_wb{cppxls::reader::open_workbook_file(pth_file, e_mode)};
+    const auto res_wb{cppxls::xls::open_workbook_file(pth_file, e_mode)};
     if (!res_wb) {
       std::println("error: {} ({})", res_wb.error().str_message,
                    cppxls::core::to_string(res_wb.error().u1_code));
       std::exit(1);
     }
-    const cppxls::reader::Workbook& wb{*res_wb};
+    const cppxls::xls::Workbook& wb{*res_wb};
     for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
       if (wb.vec_sheets[st_i].u1_type != 0) {
         continue;
       }
-      const auto res_ws{cppxls::reader::parse_worksheet(wb, st_i)};
+      const auto res_ws{cppxls::xls::parse_worksheet(wb, st_i)};
       if (!res_ws) {
         std::println("error: {}", res_ws.error().str_message);
         std::exit(1);
       }
-      for (const cppxls::reader::RowData& row : res_ws->vec_rows) {
-        for (const cppxls::reader::Cell& cell : row.vec_cells) {
-          const cppxls::reader::CellText text{cppxls::reader::cell_text(wb, cell)};
+      for (const cppxls::xls::RowData& row : res_ws->vec_rows) {
+        for (const cppxls::xls::Cell& cell : row.vec_cells) {
+          const cppxls::xls::CellText text{cppxls::xls::cell_text(wb, cell)};
           u8_cells += text.str_value.size();
         }
       }
@@ -53,9 +53,9 @@ auto main(int argc, char** argv) -> int {
                                          std::max(1, std::atoi(argv[2])))
                                    : std::size_t{20}};
   std::println("file {} rounds {}", pth_file.string(), kst_rounds);
-  const double fp8_full{bench_mode(pth_file, cppxls::reader::OpenMode::eFull,
+  const double fp8_full{bench_mode(pth_file, cppxls::xls::OpenMode::eFull,
                                    kst_rounds)};
-  const double fp8_fast{bench_mode(pth_file, cppxls::reader::OpenMode::eFastRead,
+  const double fp8_fast{bench_mode(pth_file, cppxls::xls::OpenMode::eFastRead,
                                    kst_rounds)};
   std::println("full {:.3f} ms/round", fp8_full);
   std::println("fast {:.3f} ms/round", fp8_fast);

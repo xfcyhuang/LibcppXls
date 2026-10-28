@@ -1,0 +1,82 @@
+#pragma once
+
+import std;
+
+#include "core/cell.hpp"
+#include "core/error.hpp"
+
+namespace cppxls::xls {
+
+struct WriteFont {
+  std::string str_name{};
+  std::uint16_t u2_height{200};
+  std::uint16_t u2_attr{0};
+  std::uint16_t u2_color{0};
+  std::uint16_t u2_bold{0x0190};
+  std::uint16_t u2_escapement{0};
+  std::uint8_t u1_underline{0};
+  std::uint8_t u1_family{0};
+  std::uint8_t u1_charset{0};
+};
+
+struct WriteCell {
+  std::uint32_t u4_row{0};
+  std::uint32_t u4_col{0};
+  std::uint16_t u2_font{0};
+  std::optional<std::string> opt_str{};
+  std::optional<std::string> opt_formula{};
+  double fp8_value{0.0};
+};
+
+struct WriteSheet {
+  std::string str_name{};
+  std::vector<WriteCell> vec_cells{};
+  std::vector<core::MergeRange> vec_merges{};
+};
+
+struct WriteWorkbook {
+  std::vector<WriteSheet> vec_sheets{};
+  std::vector<WriteFont> vec_fonts{};
+};
+
+enum class SaveMode : std::uint8_t {
+  eFull,
+  eFastWrite,
+};
+
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb)
+    -> core::Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
+                                       const WriteWorkbook& wb)
+    -> core::Result<void>;
+
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb,
+                                        SaveMode e_mode)
+    -> core::Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
+                                       const WriteWorkbook& wb,
+                                       SaveMode e_mode) -> core::Result<void>;
+
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb,
+                                        std::string_view str_password)
+    -> core::Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
+                                       const WriteWorkbook& wb,
+                                       std::string_view str_password)
+    -> core::Result<void>;
+
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb,
+                                        SaveMode e_mode,
+                                        std::string_view str_password)
+    -> core::Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
+                                       const WriteWorkbook& wb,
+                                       SaveMode e_mode,
+                                       std::string_view str_password)
+    -> core::Result<void>;
+
+}

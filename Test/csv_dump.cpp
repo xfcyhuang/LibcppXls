@@ -1,6 +1,8 @@
 import std;
 
-#include "reader/biff.hpp"
+#include "core/fs.hpp"
+#include "xls/reader.hpp"
+#include "xlsx/reader.hpp"
 
 namespace {
 
@@ -20,23 +22,23 @@ auto quoted_text(std::string_view str_v) -> std::string {
   return str_out;
 }
 
-auto cell_field(const cppxls::reader::Workbook& wb,
-                const cppxls::reader::Cell& cell) -> std::string {
-  const cppxls::reader::CellText text{cppxls::reader::cell_text(wb, cell)};
+auto cell_field(const cppxls::xls::Workbook& wb,
+                const cppxls::xls::Cell& cell) -> std::string {
+  const cppxls::xls::CellText text{cppxls::xls::cell_text(wb, cell)};
   if (!text.b_quoted) {
     return text.str_value;
   }
   return quoted_text(text.str_value);
 }
 
-auto merge_field(const cppxls::reader::Worksheet& ws) -> std::string {
+auto merge_field(const cppxls::xls::Worksheet& ws) -> std::string {
   std::string str_out;
-  for (const cppxls::reader::MergeRange& range : ws.vec_merges) {
+  for (const cppxls::xls::MergeRange& range : ws.vec_merges) {
     if (!str_out.empty()) {
       str_out += ';';
     }
-    str_out += std::format("{},{},{},{}", range.u2_r1, range.u2_r2,
-                           range.u2_c1, range.u2_c2);
+    str_out += std::format("{},{},{},{}", range.u4_r1, range.u4_r2,
+                           range.u4_c1, range.u4_c2);
   }
   return str_out;
 }
@@ -58,28 +60,39 @@ auto main(int argc, char** argv) -> int {
     }
   }
   if (str_path.empty()) {
-    std::println("usage: xls_csv_dump <file.xls> [--fast] [--password=PW]");
+    std::println(
+        "usage: xls_csv_dump <file.xls|xlsx> [--fast] [--password=PW]");
     return 1;
   }
-  const cppxls::reader::OpenMode e_mode{
-      b_fast ? cppxls::reader::OpenMode::eFastRead
-             : cppxls::reader::OpenMode::eFull};
+  const cppxls::xls::OpenMode e_mode{
+      b_fast ? cppxls::xls::OpenMode::eFastRead
+             : cppxls::xls::OpenMode::eFull};
+  auto res_data{cppxls::core::read_file_bytes(str_path)};
+  if (!res_data) {
+    std::println("error: {} ({})", res_data.error().str_message,
+                 cppxls::core::to_string(res_data.error().u1_code));
+    return 1;
+  }
   const auto res_wb{
-      cppxls::reader::open_workbook_file(str_path, e_mode, str_password)};
+      cppxls::xlsx::looks_like_xlsx(*res_data)
+          ? cppxls::xlsx::open_xlsx_owned(std::move(*res_data), e_mode,
+                                          str_password)
+          : cppxls::xls::open_workbook_owned(std::move(*res_data), e_mode,
+                                             str_password)};
   if (!res_wb) {
     std::println("error: {} ({})", res_wb.error().str_message,
                  cppxls::core::to_string(res_wb.error().u1_code));
     return 1;
   }
-  const cppxls::reader::Workbook& wb{*res_wb};
-  std::println("sheets: {} biff5: {} codepage: {} active: {}",
-               wb.vec_sheets.size(), wb.b_biff5, wb.u2_codepage,
+  const cppxls::xls::Workbook& wb{*res_wb};
+  std::println("sheets: {} xlsx: {} biff5: {} codepage: {} active: {}",
+               wb.vec_sheets.size(), wb.b_xlsx, wb.b_biff5, wb.u2_codepage,
                wb.u2_active_sheet);
   for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
     if (wb.vec_sheets[st_i].u1_type != 0) {
       continue;
     }
-    const auto res_ws{cppxls::reader::parse_worksheet(wb, st_i)};
+    const auto res_ws{cppxls::xls::parse_worksheet(wb, st_i)};
     if (!res_ws) {
       std::println("=== {} (parse failed: {})", wb.vec_sheets[st_i].str_name,
                    res_ws.error().str_message);
@@ -87,12 +100,12 @@ auto main(int argc, char** argv) -> int {
     }
     std::println("=== {}", wb.vec_sheets[st_i].str_name);
     std::println("#merges {}", merge_field(*res_ws));
-    const std::size_t kst_cols{cppxls::reader::worksheet_col_count(*res_ws)};
-    for (const cppxls::reader::RowData& row : res_ws->vec_rows) {
+    const std::size_t kst_cols{cppxls::xls::worksheet_col_count(*res_ws)};
+    for (const cppxls::xls::RowData& row : res_ws->vec_rows) {
       std::string str_line{};
       std::size_t st_c{0};
-      for (const cppxls::reader::Cell& cell : row.vec_cells) {
-        while (st_c < cell.u2_col) {
+      for (const cppxls::xls::Cell& cell : row.vec_cells) {
+        while (st_c < cell.u4_col) {
           if (st_c > 0) {
             str_line += ';';
           }

@@ -1,26 +1,26 @@
 import std;
 
 #include "core/cell.hpp"
-#include "writer/biff.hpp"
+#include "xls/writer.hpp"
 
 namespace {
 
-auto fixture(std::size_t kst_rows) -> cppxls::writer::WriteWorkbook {
-  cppxls::writer::WriteWorkbook wb;
-  cppxls::writer::WriteSheet sheet;
+auto fixture(std::size_t kst_rows) -> cppxls::xls::WriteWorkbook {
+  cppxls::xls::WriteWorkbook wb;
+  cppxls::xls::WriteSheet sheet;
   sheet.str_name = "\xE6\x95\xB0\xE6\x8D\xAE";
   sheet.vec_cells.reserve(kst_rows * 3);
   for (std::size_t st_r{0}; st_r < kst_rows; ++st_r) {
-    const auto ku2_row{static_cast<std::uint16_t>(st_r)};
-    sheet.vec_cells.push_back(cppxls::writer::WriteCell{
-        .u2_row = ku2_row, .u2_col = 0,
+    const auto ku4_row{static_cast<std::uint32_t>(st_r)};
+    sheet.vec_cells.push_back(cppxls::xls::WriteCell{
+        .u4_row = ku4_row, .u4_col = 0,
         .opt_str = std::string{"\xE9\xA1\xB9\xE7\x9B\xAE-" +
                                std::to_string(st_r)}});
-    sheet.vec_cells.push_back(cppxls::writer::WriteCell{
-        .u2_row = ku2_row, .u2_col = 1,
+    sheet.vec_cells.push_back(cppxls::xls::WriteCell{
+        .u4_row = ku4_row, .u4_col = 1,
         .fp8_value = static_cast<double>(st_r) * 1.5});
-    sheet.vec_cells.push_back(cppxls::writer::WriteCell{
-        .u2_row = ku2_row, .u2_col = 2,
+    sheet.vec_cells.push_back(cppxls::xls::WriteCell{
+        .u4_row = ku4_row, .u4_col = 2,
         .opt_str = std::string{"\xE5\xA4\x87\xE6\xB3\xA8\xE6\x96\x87\xE6\x9C\xAC"
                                "\xF0\x9F\x98\x80-"} +
                                std::to_string(st_r)});
@@ -33,13 +33,13 @@ auto fixture(std::size_t kst_rows) -> cppxls::writer::WriteWorkbook {
   return wb;
 }
 
-auto bench_mode(const cppxls::writer::WriteWorkbook& wb,
-                cppxls::writer::SaveMode e_mode, std::size_t st_rounds)
+auto bench_mode(const cppxls::xls::WriteWorkbook& wb,
+                cppxls::xls::SaveMode e_mode, std::size_t st_rounds)
     -> double {
   const auto tp_start{std::chrono::steady_clock::now()};
   std::size_t st_bytes{0};
   for (std::size_t st_r{0}; st_r < st_rounds; ++st_r) {
-    const auto res{cppxls::writer::write_workbook_bytes(wb, e_mode)};
+    const auto res{cppxls::xls::write_workbook_bytes(wb, e_mode)};
     if (!res) {
       std::println("error: {}", res.error().str_message);
       std::exit(1);
@@ -62,12 +62,12 @@ auto main(int argc, char** argv) -> int {
                                    ? static_cast<std::size_t>(
                                          std::max(1, std::atoi(argv[2])))
                                    : std::size_t{20}};
-  const cppxls::writer::WriteWorkbook wb{fixture(kst_rows)};
+  const cppxls::xls::WriteWorkbook wb{fixture(kst_rows)};
   std::println("rows {} cells {} rounds {}", kst_rows, wb.vec_sheets[0].vec_cells.size(),
                kst_rounds);
-  const auto res_full{cppxls::writer::write_workbook_bytes(wb)};
-  const auto res_fast{cppxls::writer::write_workbook_bytes(
-      wb, cppxls::writer::SaveMode::eFastWrite)};
+  const auto res_full{cppxls::xls::write_workbook_bytes(wb)};
+  const auto res_fast{cppxls::xls::write_workbook_bytes(
+      wb, cppxls::xls::SaveMode::eFastWrite)};
   if (!res_full || !res_fast) {
     std::println("error: {} / {}",
                  res_full ? std::string{"ok"} : res_full.error().str_message,
@@ -78,9 +78,9 @@ auto main(int argc, char** argv) -> int {
     std::println("error: fast bytes differ from full");
     return 1;
   }
-  const double fp8_full{bench_mode(wb, cppxls::writer::SaveMode::eFull,
+  const double fp8_full{bench_mode(wb, cppxls::xls::SaveMode::eFull,
                                    kst_rounds)};
-  const double fp8_fast{bench_mode(wb, cppxls::writer::SaveMode::eFastWrite,
+  const double fp8_fast{bench_mode(wb, cppxls::xls::SaveMode::eFastWrite,
                                    kst_rounds)};
   std::println("full {:.3f} ms/round", fp8_full);
   std::println("fast {:.3f} ms/round", fp8_fast);

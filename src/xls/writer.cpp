@@ -1,0 +1,611 @@
+import std;
+
+#include "core/bytes.hpp"
+#include "core/crypt.hpp"
+#include "core/error.hpp"
+#include "core/fs.hpp"
+#include "core/text.hpp"
+#include "formula/rpn.hpp"
+#include "xls/writer.hpp"
+#include "xls/cfb.hpp"
+
+namespace cppxls::xls {
+
+namespace {
+
+using core::OutBytes;
+
+constexpr std::uint16_t ku2_max_col = 255;
+constexpr std::size_t kst_merge_per_rec = 1027;
+constexpr std::size_t kst_merge_count_max = 4096;
+constexpr std::size_t kst_label_body_max = 8224;
+constexpr std::size_t kst_label_chars_max = (kst_label_body_max - 9) / 2;
+constexpr std::size_t kst_name_units_max = 31;
+constexpr std::size_t kst_sheet_count_max = 255;
+constexpr std::string_view kstr_name_bad = ":\\/?*[]";
+constexpr std::size_t kst_xf_floor = 16;
+constexpr std::size_t kst_font_name_units_max = 255;
+constexpr std::size_t kst_font_count_max = 4096;
+constexpr std::uint16_t ku2_default_xf = 0x000F;
+constexpr std::size_t kst_plypos_max =
+    static_cast<std::size_t>(0xFFFFFFFFUL);
+
+constexpr std::uint16_t ku2_rec_eof = 0x000A;
+constexpr std::uint16_t ku2_rec_window1 = 0x003D;
+constexpr std::uint16_t ku2_rec_font = 0x0031;
+constexpr std::uint16_t ku2_rec_boundsheet = 0x0085;
+constexpr std::uint16_t ku2_rec_mergedcells = 0x00E5;
+constexpr std::uint16_t ku2_rec_xf = 0x00E0;
+constexpr std::uint16_t ku2_rec_dimensions = 0x0200;
+constexpr std::uint16_t ku2_rec_row = 0x0208;
+constexpr std::uint16_t ku2_rec_number = 0x0203;
+constexpr std::uint16_t ku2_rec_formula = 0x0006;
+constexpr std::uint16_t ku2_rec_label = 0x0204;
+constexpr std::uint16_t ku2_rec_window2 = 0x023E;
+constexpr std::uint16_t ku2_rec_bof = 0x0809;
+constexpr std::size_t kst_rec_body_max = 8224;
+constexpr std::size_t kst_formula_header = 22;
+
+auto rec(std::uint16_t u2_id, std::vector<std::byte> vec_body)
+    -> std::vector<std::byte> {
+  OutBytes out;
+  out.u2(u2_id)
+      .u2(static_cast<std::uint16_t>(vec_body.size()))
+      .bytes(vec_body);
+  return std::move(out.vec);
+}
+
+auto bof_rec(std::uint16_t u2_substream) -> std::vector<std::byte> {
+  OutBytes body;
+  body.u2(0x0600).u2(u2_substream);
+  return rec(ku2_rec_bof, std::move(body.vec));
+}
+
+auto same_coords(const WriteCell* p_a, const WriteCell* p_b) -> bool {
+  return p_a->u4_row == p_b->u4_row && p_a->u4_col == p_b->u4_col;
+}
+
+auto default_font() -> WriteFont {
+  WriteFont font;
+  font.str_name = "Arial";
+  font.u2_height = 200;
+  font.u2_bold = 0x0190;
+  font.u1_charset = 1;
+  return font;
+}
+
+auto font_rec(const WriteFont& font, bool b_validate)
+    -> core::Result<std::vector<std::byte>> {
+  const std::u16string str16{core::encode_utf16(font.str_name)};
+  if (b_validate && str16.size() > kst_font_name_units_max) {
+    return core::fail(core::ErrorCode::kInvalid, "font name too long");
+  }
+  OutBytes body;
+  body.u2(font.u2_height)
+      .u2(font.u2_attr)
+      .u2(font.u2_color)
+      .u2(font.u2_bold)
+      .u2(font.u2_escapement)
+      .u1(font.u1_underline)
+      .u1(font.u1_family)
+      .u1(font.u1_charset)
+      .u1(0)
+      .u1(static_cast<std::uint8_t>(str16.size()))
+      .u1(0x01)
+      .u16s(str16);
+  return rec(ku2_rec_font, std::move(body.vec));
+}
+
+auto font_rec_size(const WriteFont& font) -> std::size_t {
+  return 20 + core::encode_utf16(font.str_name).size() * 2;
+}
+
+auto xf_count(const WriteWorkbook& wb) -> std::size_t {
+  return std::max(kst_xf_floor, wb.vec_fonts.size());
+}
+
+auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
+                     std::size_t kst_fonts) -> core::Result<void> {
+  const bool b_validate{e_mode == SaveMode::eFull};
+  if (ws.vec_merges.size() > kst_merge_count_max) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "too many merges: " + ws.str_name);
+  }
+  if (b_validate) {
+    for (const core::MergeRange& range : ws.vec_merges) {
+      if (range.u4_r2 < range.u4_r1 || range.u4_c2 < range.u4_c1) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "merge range inverted: " + ws.str_name);
+      }
+      if (range.u4_c2 > ku2_max_col) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "merge column out of range: " + ws.str_name);
+      }
+    }
+    std::vector<core::MergeRange> vec_sorted{ws.vec_merges};
+    std::sort(vec_sorted.begin(), vec_sorted.end(),
+              [](const core::MergeRange& a, const core::MergeRange& b) {
+                return a.u4_r1 != b.u4_r1 ? a.u4_r1 < b.u4_r1
+                                          : a.u4_c1 < b.u4_c1;
+              });
+    for (std::size_t st_i{0}; st_i < vec_sorted.size(); ++st_i) {
+      for (std::size_t st_j{st_i + 1}; st_j < vec_sorted.size(); ++st_j) {
+        if (vec_sorted[st_j].u4_r1 > vec_sorted[st_i].u4_r2) {
+          break;
+        }
+        if (vec_sorted[st_j].u4_c1 <= vec_sorted[st_i].u4_c2 &&
+            vec_sorted[st_i].u4_c1 <= vec_sorted[st_j].u4_c2) {
+          return core::fail(core::ErrorCode::kInvalid,
+                            "merge ranges overlap: " + ws.str_name);
+        }
+      }
+    }
+    for (const WriteCell& cell : ws.vec_cells) {
+      if (cell.u4_col > ku2_max_col) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "cell column out of range: " + ws.str_name);
+      }
+      if (kst_fonts != 0 && cell.u2_font >= kst_fonts) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "cell font index out of range: " + ws.str_name);
+      }
+      if (cell.opt_str && cell.opt_formula) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "cell cannot be string and formula: " +
+                              ws.str_name);
+      }
+    }
+  }
+
+  const bool b_sorted{std::ranges::is_sorted(
+      ws.vec_cells, std::less<>{}, [](const WriteCell& cell) {
+        return std::pair{cell.u4_row, cell.u4_col};
+      })};
+  if (!b_sorted && e_mode == SaveMode::eFastWrite) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "fast save requires cells sorted by (row, col): " +
+                          ws.str_name);
+  }
+  std::vector<const WriteCell*> vec_final;
+  vec_final.reserve(ws.vec_cells.size());
+  if (b_sorted) {
+    for (std::size_t st_i{0}; st_i < ws.vec_cells.size(); ++st_i) {
+      if (st_i + 1 < ws.vec_cells.size() &&
+          same_coords(&ws.vec_cells[st_i], &ws.vec_cells[st_i + 1])) {
+        continue;
+      }
+      vec_final.push_back(&ws.vec_cells[st_i]);
+    }
+  } else {
+    for (const WriteCell& cell : ws.vec_cells) {
+      vec_final.push_back(&cell);
+    }
+    std::stable_sort(vec_final.begin(), vec_final.end(),
+                     [](const WriteCell* p_a, const WriteCell* p_b) {
+                       return p_a->u4_row == p_b->u4_row
+                                  ? p_a->u4_col < p_b->u4_col
+                                  : p_a->u4_row < p_b->u4_row;
+                     });
+    std::size_t st_write{0};
+    for (std::size_t st_i{0}; st_i < vec_final.size(); ++st_i) {
+      if (st_i + 1 < vec_final.size() &&
+          same_coords(vec_final[st_i], vec_final[st_i + 1])) {
+        continue;
+      }
+      vec_final[st_write] = vec_final[st_i];
+      st_write += 1;
+    }
+    vec_final.resize(st_write);
+  }
+
+  const auto fn_cell_xf{[&](const WriteCell& cell) -> std::uint16_t {
+    if (kst_fonts == 0) {
+      return ku2_default_xf;
+    }
+    return cell.u2_font < kst_fonts
+               ? cell.u2_font
+               : static_cast<std::uint16_t>(kst_fonts - 1);
+  }};
+
+  bool b_any{!vec_final.empty() || !ws.vec_merges.empty()};
+  std::uint16_t ku2_row_first{0};
+  std::uint16_t ku2_row_last{0};
+  std::uint16_t ku2_col_first{0};
+  std::uint16_t ku2_col_last{0};
+  const auto fn_expand{[&](std::uint16_t ku2_row, std::uint16_t ku2_col) {
+    if (!b_any) {
+      ku2_row_first = ku2_row;
+      ku2_row_last = ku2_row;
+      ku2_col_first = ku2_col;
+      ku2_col_last = ku2_col;
+      b_any = true;
+      return;
+    }
+    ku2_row_first = std::min(ku2_row_first, ku2_row);
+    ku2_row_last = std::max(ku2_row_last, ku2_row);
+    ku2_col_first = std::min(ku2_col_first, ku2_col);
+    ku2_col_last = std::max(ku2_col_last, ku2_col);
+  }};
+  for (const WriteCell* p_cell : vec_final) {
+    fn_expand(p_cell->u4_row, p_cell->u4_col);
+  }
+  for (const core::MergeRange& range : ws.vec_merges) {
+    fn_expand(range.u4_r1, range.u4_c1);
+    fn_expand(range.u4_r2, range.u4_c2);
+  }
+
+  out.u2(ku2_rec_bof).u2(4).u2(0x0600).u2(0x0010);
+  out.u2(ku2_rec_dimensions).u2(14)
+      .u4(ku2_row_first)
+      .u4(b_any ? static_cast<std::uint32_t>(ku2_row_last) + 1 : 0U)
+      .u2(ku2_col_first)
+      .u2(static_cast<std::uint16_t>(b_any ? ku2_col_last + 1 : 0))
+      .u2(0);
+
+  std::u16string str16_scratch;
+  std::size_t st_i{0};
+  while (st_i < vec_final.size()) {
+    std::size_t st_row_end{st_i + 1};
+    while (st_row_end < vec_final.size() &&
+           vec_final[st_row_end]->u4_row == vec_final[st_i]->u4_row) {
+      ++st_row_end;
+    }
+    out.u2(ku2_rec_row).u2(16)
+        .u2(vec_final[st_i]->u4_row)
+        .u2(vec_final[st_i]->u4_col)
+        .u2(static_cast<std::uint16_t>(vec_final[st_row_end - 1]->u4_col) + 1)
+        .u2(0x00F0)
+        .u2(0)
+        .u2(0)
+        .u1(0)
+        .u1(1)
+        .u2(ku2_default_xf);
+    for (std::size_t st_c{st_i}; st_c < st_row_end; ++st_c) {
+      const WriteCell& cell{*vec_final[st_c]};
+      if (cell.opt_str) {
+        str16_scratch.clear();
+        core::encode_utf16_to(str16_scratch, *cell.opt_str);
+        if (b_validate && str16_scratch.size() > kst_label_chars_max) {
+          return core::fail(core::ErrorCode::kInvalid,
+                            "inline string too long: " + ws.str_name);
+        }
+        out.u2(ku2_rec_label)
+            .u2(static_cast<std::uint16_t>(9 + str16_scratch.size() * 2))
+            .u2(cell.u4_row)
+            .u2(cell.u4_col)
+            .u2(fn_cell_xf(cell))
+            .u2(static_cast<std::uint16_t>(str16_scratch.size()))
+            .u1(0x01)
+            .u16s(str16_scratch);
+      } else if (cell.opt_formula) {
+        auto res_rpn{formula::encode_rpn(*cell.opt_formula)};
+        if (!res_rpn) {
+          return std::unexpected{res_rpn.error()};
+        }
+        const std::size_t kst_body{kst_formula_header + res_rpn->size()};
+        if (kst_body > kst_rec_body_max) {
+          return core::fail(core::ErrorCode::kInvalid,
+                            "formula record too long: " + ws.str_name);
+        }
+        const double kfp8_cached{std::isnan(cell.fp8_value)
+                                     ? std::numeric_limits<double>::quiet_NaN()
+                                     : cell.fp8_value};
+        out.u2(ku2_rec_formula)
+            .u2(static_cast<std::uint16_t>(kst_body))
+            .u2(cell.u4_row)
+            .u2(cell.u4_col)
+            .u2(fn_cell_xf(cell))
+            .f8(kfp8_cached)
+            .u2(0x0003)
+            .u4(0)
+            .u2(static_cast<std::uint16_t>(res_rpn->size()))
+            .bytes(*res_rpn);
+      } else {
+        out.u2(ku2_rec_number).u2(14)
+            .u2(cell.u4_row)
+            .u2(cell.u4_col)
+            .u2(fn_cell_xf(cell))
+            .f8(cell.fp8_value);
+      }
+    }
+    st_i = st_row_end;
+  }
+
+  for (std::size_t st_m{0}; st_m < ws.vec_merges.size();
+       st_m += kst_merge_per_rec) {
+    const std::size_t kst_take{
+        std::min(kst_merge_per_rec, ws.vec_merges.size() - st_m)};
+    out.u2(ku2_rec_mergedcells)
+        .u2(static_cast<std::uint16_t>(2 + kst_take * 8))
+        .u2(static_cast<std::uint16_t>(kst_take));
+    for (std::size_t st_j{0}; st_j < kst_take; ++st_j) {
+      const core::MergeRange& range{ws.vec_merges[st_m + st_j]};
+      out.u2(range.u4_r1).u2(range.u4_r2).u2(range.u4_c1).u2(range.u4_c2);
+    }
+  }
+
+  out.u2(ku2_rec_window2).u2(18)
+      .u2(0x00B6)
+      .u2(0)
+      .u2(0)
+      .u2(0x0040)
+      .u2(0)
+      .u2(0)
+      .u2(0)
+      .u2(0)
+      .u2(0);
+  out.u2(ku2_rec_eof).u2(0);
+  return {};
+}
+
+auto globals_size(const std::vector<std::u16string>& vec_names,
+                  const WriteWorkbook& wb,
+                  std::size_t kst_file_pass) -> std::size_t {
+  std::size_t st_total{34 + 24 * xf_count(wb) + kst_file_pass};
+  if (wb.vec_fonts.empty()) {
+    st_total += font_rec_size(default_font());
+  } else {
+    for (const WriteFont& font : wb.vec_fonts) {
+      st_total += font_rec_size(font);
+    }
+  }
+  for (const std::u16string& str16 : vec_names) {
+    st_total += 12 + std::size_t{str16.size()} * 2;
+  }
+  return st_total;
+}
+
+auto serialize_globals(const std::vector<std::u16string>& vec_names,
+                       const std::vector<std::uint32_t>& vec_positions,
+                       const WriteWorkbook& wb, bool b_validate,
+                       const std::vector<std::byte>& vec_file_pass)
+    -> core::Result<std::vector<std::byte>> {
+  OutBytes out;
+  out.bytes(bof_rec(0x0005));
+  if (!vec_file_pass.empty()) {
+    out.bytes(vec_file_pass);
+  }
+
+  OutBytes win;
+  win.u2(0x0078)
+      .u2(0x0078)
+      .u2(0x1F40)
+      .u2(0x0E4C)
+      .u2(0x0038)
+      .u2(0)
+      .u2(0)
+      .u2(1)
+      .u2(0x0258);
+  out.bytes(rec(ku2_rec_window1, std::move(win.vec)));
+
+  if (wb.vec_fonts.empty()) {
+    auto res_font{font_rec(default_font(), b_validate)};
+    if (!res_font) {
+      return std::unexpected{res_font.error()};
+    }
+    out.bytes(std::move(*res_font));
+  } else {
+    for (const WriteFont& font : wb.vec_fonts) {
+      auto res_font{font_rec(font, b_validate)};
+      if (!res_font) {
+        return std::unexpected{res_font.error()};
+      }
+      out.bytes(std::move(*res_font));
+    }
+  }
+
+  const std::size_t kst_fonts{
+      wb.vec_fonts.empty() ? std::size_t{0} : wb.vec_fonts.size()};
+  for (std::size_t st_x{0}; st_x < xf_count(wb); ++st_x) {
+    OutBytes xf;
+    xf.u2(static_cast<std::uint16_t>(
+              kst_fonts == 0 ? 0 : std::min(st_x, kst_fonts - 1)))
+        .u2(0)
+        .u2(0x0001);
+    xf.vec.resize(20);
+    out.bytes(rec(ku2_rec_xf, std::move(xf.vec)));
+  }
+
+  for (std::size_t st_s{0}; st_s < vec_names.size(); ++st_s) {
+    OutBytes bs;
+    bs.u4(vec_positions[st_s])
+        .u1(0)
+        .u1(0)
+        .u1(static_cast<std::uint8_t>(vec_names[st_s].size()))
+        .u1(0x01)
+        .u16s(vec_names[st_s]);
+    out.bytes(rec(ku2_rec_boundsheet, std::move(bs.vec)));
+  }
+
+  out.bytes(rec(ku2_rec_eof, {}));
+  return std::move(out.vec);
+}
+
+}
+
+namespace {
+
+auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
+                      const std::u16string* p_pw)
+    -> core::Result<std::vector<std::byte>> {
+  if (wb.vec_sheets.empty()) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "workbook needs at least one sheet");
+  }
+  if (wb.vec_sheets.size() > kst_sheet_count_max) {
+    return core::fail(core::ErrorCode::kInvalid, "too many sheets");
+  }
+  if (wb.vec_fonts.size() > kst_font_count_max) {
+    return core::fail(core::ErrorCode::kInvalid, "too many fonts");
+  }
+  const bool b_validate{e_mode == SaveMode::eFull};
+  std::vector<std::byte> vec_file_pass;
+  if (p_pw != nullptr) {
+    auto res_pass{core::make_file_pass_record(*p_pw)};
+    if (!res_pass) {
+      return std::unexpected{res_pass.error()};
+    }
+    vec_file_pass = std::move(*res_pass);
+  }
+  std::vector<std::u16string> vec_names;
+  vec_names.reserve(wb.vec_sheets.size());
+  std::set<std::u16string> set_seen;
+  for (const WriteSheet& ws : wb.vec_sheets) {
+    const std::u16string str16{core::encode_utf16(ws.str_name)};
+    if (b_validate) {
+      if (ws.str_name.find_first_of(kstr_name_bad) != std::string::npos) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "sheet name has illegal character: " + ws.str_name);
+      }
+      bool b_bad_units{false};
+      for (const char16_t ch16 : str16) {
+        if (ch16 == u'\0' || ch16 == u'\u0003') {
+          b_bad_units = true;
+          break;
+        }
+      }
+      if (!str16.empty() &&
+          (str16.front() == u'\'' || str16.back() == u'\'')) {
+        b_bad_units = true;
+      }
+      if (b_bad_units) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "sheet name has illegal character: " + ws.str_name);
+      }
+      if (str16.empty() || str16.size() > kst_name_units_max) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "sheet name length out of range: " + ws.str_name);
+      }
+      if (!set_seen.insert(str16).second) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "duplicate sheet name: " + ws.str_name);
+      }
+    }
+    vec_names.push_back(str16);
+  }
+
+  std::size_t st_est{globals_size(vec_names, wb, vec_file_pass.size())};
+  for (const WriteSheet& ws : wb.vec_sheets) {
+    st_est += 60 + ws.vec_cells.size() * 20;
+    for (const WriteCell& cell : ws.vec_cells) {
+      if (cell.opt_str) {
+        st_est += cell.opt_str->size() * 2;
+      }
+      if (cell.opt_formula) {
+        st_est += cell.opt_formula->size() * 2;
+      }
+    }
+    st_est += ws.vec_merges.size() * 8 +
+              (ws.vec_merges.size() / kst_merge_per_rec + 1) * 6;
+  }
+
+  const std::size_t kst_globals{
+      globals_size(vec_names, wb, vec_file_pass.size())};
+  OutBytes stream;
+  stream.vec.reserve(st_est);
+  stream.vec.resize(kst_globals);
+  std::vector<std::uint32_t> vec_positions;
+  vec_positions.reserve(wb.vec_sheets.size());
+  for (const WriteSheet& ws : wb.vec_sheets) {
+    if (stream.vec.size() > kst_plypos_max) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "workbook stream too large");
+    }
+    vec_positions.push_back(static_cast<std::uint32_t>(stream.vec.size()));
+    auto res_sheet{serialize_sheet(stream, ws, e_mode, wb.vec_fonts.size())};
+    if (!res_sheet) {
+      return std::unexpected{res_sheet.error()};
+    }
+  }
+
+  auto res_globals{serialize_globals(vec_names, vec_positions, wb, b_validate,
+                                     vec_file_pass)};
+  if (!res_globals) {
+    return std::unexpected{res_globals.error()};
+  }
+  if (res_globals->size() != kst_globals) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "globals size invariant broken");
+  }
+  std::memcpy(stream.vec.data(), res_globals->data(), kst_globals);
+  if (p_pw != nullptr) {
+    auto res_crypt{core::encrypt_workbook_stream(stream.vec, *p_pw)};
+    if (!res_crypt) {
+      return std::unexpected{res_crypt.error()};
+    }
+  }
+  return build_cfb("Workbook", std::move(stream.vec));
+}
+
+}
+
+namespace {
+
+auto write_file_impl(const std::filesystem::path& pth_file,
+                     const WriteWorkbook& wb, SaveMode e_mode,
+                     const std::u16string* p_pw) -> core::Result<void> {
+  auto res_bytes{write_bytes_impl(wb, e_mode, p_pw)};
+  if (!res_bytes) {
+    return std::unexpected{res_bytes.error()};
+  }
+  return core::write_file_bytes(pth_file, *res_bytes);
+}
+
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb, SaveMode e_mode,
+                         std::string_view str_password)
+    -> core::Result<void> {
+  if (str_password.empty()) {
+    return core::fail(core::ErrorCode::kInvalid, "password must not be empty");
+  }
+  const std::u16string str16_pw{core::encode_utf16(str_password)};
+  return write_file_impl(pth_file, wb, e_mode, &str16_pw);
+}
+
+auto write_workbook_bytes(const WriteWorkbook& wb)
+    -> core::Result<std::vector<std::byte>> {
+  return write_bytes_impl(wb, SaveMode::eFull, nullptr);
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb) -> core::Result<void> {
+  return write_file_impl(pth_file, wb, SaveMode::eFull, nullptr);
+}
+
+auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
+    -> core::Result<std::vector<std::byte>> {
+  return write_bytes_impl(wb, e_mode, nullptr);
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb, SaveMode e_mode)
+    -> core::Result<void> {
+  return write_file_impl(pth_file, wb, e_mode, nullptr);
+}
+
+auto write_workbook_bytes(const WriteWorkbook& wb,
+                          std::string_view str_password)
+    -> core::Result<std::vector<std::byte>> {
+  return write_workbook_bytes(wb, SaveMode::eFull, str_password);
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb,
+                         std::string_view str_password)
+    -> core::Result<void> {
+  return write_workbook_file(pth_file, wb, SaveMode::eFull, str_password);
+}
+
+auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode,
+                          std::string_view str_password)
+    -> core::Result<std::vector<std::byte>> {
+  if (str_password.empty()) {
+    return core::fail(core::ErrorCode::kInvalid, "password must not be empty");
+  }
+  const std::u16string str16_pw{core::encode_utf16(str_password)};
+  return write_bytes_impl(wb, e_mode, &str16_pw);
+}
+
+}

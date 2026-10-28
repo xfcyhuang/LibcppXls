@@ -151,11 +151,20 @@
 /*
 * Module availability definitions
 */
+#define BOTAN_HAS_AES 20131128
+#define BOTAN_HAS_BLOCK_CIPHER 20131128
 #define BOTAN_HAS_HASH 20180112
 #define BOTAN_HAS_HEX_CODEC 20131128
 #define BOTAN_HAS_MD5 20131128
 #define BOTAN_HAS_RC4 20131128
 #define BOTAN_HAS_SHA1 20131128
+#define BOTAN_HAS_SHA2_32 20131128
+#define BOTAN_HAS_SHA2_64 20131128
+#define BOTAN_HAS_SHA_224 20250130
+#define BOTAN_HAS_SHA_256 20250130
+#define BOTAN_HAS_SHA_384 20250130
+#define BOTAN_HAS_SHA_512 20250130
+#define BOTAN_HAS_SHA_512_256 20250130
 #define BOTAN_HAS_STREAM_CIPHER 20131128
 
 
@@ -654,6 +663,439 @@ constexpr void ignore_params([[maybe_unused]] const T&... args) {}
 #define BOTAN_ASSERT_UNREACHABLE() Botan::assert_unreachable(__FILE__, __LINE__)
 
 // NOLINTEND(*-macro-usage)
+
+}  // namespace Botan
+
+#endif
+#ifndef BOTAN_BLOCK_CIPHER_H_
+#define BOTAN_BLOCK_CIPHER_H_
+
+#ifndef BOTAN_SYMMETRIC_ALGORITHM_H_
+#define BOTAN_SYMMETRIC_ALGORITHM_H_
+
+
+namespace Botan {
+
+class OctetString;
+
+/**
+* Represents the length requirements on an algorithm key
+*/
+class BOTAN_PUBLIC_API(2, 0) Key_Length_Specification final {
+   public:
+      /**
+      * Constructor for fixed length keys
+      * @param keylen the supported key length
+      */
+      explicit Key_Length_Specification(size_t keylen) : m_min_keylen(keylen), m_max_keylen(keylen), m_keylen_mod(1) {}
+
+      /**
+      * Constructor for variable length keys
+      * @param min_k the smallest supported key length
+      * @param max_k the largest supported key length
+      * @param k_mod the number of bytes the key must be a multiple of
+      */
+      Key_Length_Specification(size_t min_k, size_t max_k, size_t k_mod = 1) :
+            m_min_keylen(min_k), m_max_keylen(max_k > 0 ? max_k : min_k), m_keylen_mod(k_mod) {}
+
+      /**
+      * Test if a key length is acceptable
+      * @param length is a key length in bytes
+      * @return true iff this length is a valid length for this algo
+      */
+      bool valid_keylength(size_t length) const {
+         return ((length >= m_min_keylen) && (length <= m_max_keylen) && (length % m_keylen_mod == 0));
+      }
+
+      /**
+      * Return the smallest acceptable key length
+      * @return minimum key length in bytes
+      */
+      size_t minimum_keylength() const { return m_min_keylen; }
+
+      /**
+      * Return the largest acceptable key length
+      * @return maximum key length in bytes
+      */
+      size_t maximum_keylength() const { return m_max_keylen; }
+
+      /**
+      * Return the granularity of acceptable key lengths
+      * @return key length multiple in bytes
+      */
+      size_t keylength_multiple() const { return m_keylen_mod; }
+
+      /**
+      * Scale all length requirements by a factor
+      * Multiplies all length requirements with the given factor
+      * @param n the multiplication factor
+      * @return a key length specification multiplied by the factor
+      */
+      Key_Length_Specification multiple(size_t n) const {
+         return Key_Length_Specification(n * m_min_keylen, n * m_max_keylen, n * m_keylen_mod);
+      }
+
+   private:
+      size_t m_min_keylen, m_max_keylen, m_keylen_mod;
+};
+
+/**
+* This class represents a symmetric algorithm object.
+*/
+class BOTAN_PUBLIC_API(2, 0) SymmetricAlgorithm {
+   public:
+      /**
+      * Default constructor
+      */
+      SymmetricAlgorithm() = default;
+
+      virtual ~SymmetricAlgorithm() = default;
+
+      /**
+      * Copy constructor
+      */
+      SymmetricAlgorithm(const SymmetricAlgorithm& other) = default;
+
+      /**
+      * Move constructor
+      */
+      SymmetricAlgorithm(SymmetricAlgorithm&& other) = default;
+
+      /**
+      * Copy assignment
+      * @return reference to this
+      */
+      SymmetricAlgorithm& operator=(const SymmetricAlgorithm& other) = default;
+
+      /**
+      * Move assignment
+      * @return reference to this
+      */
+      SymmetricAlgorithm& operator=(SymmetricAlgorithm&& other) = default;
+
+      /**
+      * Reset the internal state. This includes not just the key, but
+      * any partial message that may have been in process.
+      */
+      virtual void clear() = 0;
+
+      /**
+      * Return the key lengths supported by this algorithm
+      * @return object describing limits on key size
+      */
+      virtual Key_Length_Specification key_spec() const = 0;
+
+      /**
+      * Return the largest acceptable key length
+      * @return maximum allowed key length
+      */
+      size_t maximum_keylength() const { return key_spec().maximum_keylength(); }
+
+      /**
+      * Return the smallest acceptable key length
+      * @return minimum allowed key length
+      */
+      size_t minimum_keylength() const { return key_spec().minimum_keylength(); }
+
+      /**
+      * Check whether a given key length is valid for this algorithm.
+      * @param length the key length to be checked.
+      * @return true if the key length is valid.
+      */
+      bool valid_keylength(size_t length) const { return key_spec().valid_keylength(length); }
+
+      /**
+      * Set the symmetric key of this object.
+      * @param key the SymmetricKey to be set.
+      */
+      void set_key(const OctetString& key);
+
+      /**
+      * Set the symmetric key of this object.
+      * @param key the contiguous byte range to be set.
+      */
+      void set_key(std::span<const uint8_t> key);
+
+      /**
+      * Set the symmetric key of this object.
+      * @param key the to be set as a byte array.
+      * @param length in bytes of key param
+      */
+      void set_key(const uint8_t key[], size_t length) { set_key(std::span{key, length}); }
+
+      /**
+      * Return the name of this algorithm
+      * @return the algorithm name
+      */
+      virtual std::string name() const = 0;
+
+      /**
+      * Test whether a key has been set on this object
+      * @return true if a key has been set on this object
+      */
+      virtual bool has_keying_material() const = 0;
+
+   protected:
+      /**
+      * Throw Key_Not_Set unless a key has been set on this object
+      */
+      void assert_key_material_set() const { assert_key_material_set(has_keying_material()); }
+
+      /**
+      * Throw Key_Not_Set unless the predicate holds
+      * @param predicate if false, a Key_Not_Set exception is thrown
+      */
+      void assert_key_material_set(bool predicate) const {
+         if(!predicate) {
+            throw_key_not_set_error();
+         }
+      }
+
+   private:
+      void throw_key_not_set_error() const;
+
+      /**
+      * Run the key schedule
+      * @param key the key
+      */
+      virtual void key_schedule(std::span<const uint8_t> key) = 0;
+};
+
+}  // namespace Botan
+
+#endif
+
+namespace Botan {
+
+/**
+* This class represents a block cipher object.
+*/
+class BOTAN_PUBLIC_API(2, 0) BlockCipher : public SymmetricAlgorithm {
+   public:
+      /**
+      * Create an instance based on a name
+      * If provider is empty then best available is chosen.
+      * @param algo_spec algorithm name
+      * @param provider provider implementation to choose
+      * @return a null pointer if the algo/provider combination cannot be found
+      */
+      static std::unique_ptr<BlockCipher> create(std::string_view algo_spec, std::string_view provider = "");
+
+      /**
+      * Create an instance based on a name, or throw if the
+      * algo/provider combination cannot be found. If provider is
+      * empty then best available is chosen.
+      */
+      static std::unique_ptr<BlockCipher> create_or_throw(std::string_view algo_spec, std::string_view provider = "");
+
+      /**
+      * List the providers available for a given block cipher
+      * @return list of available providers for this algorithm, empty if not available
+      * @param algo_spec algorithm name
+      */
+      static std::vector<std::string> providers(std::string_view algo_spec);
+
+      /**
+      * Multiplier on a block cipher's native parallelism
+      *
+      * Usually notable performance gains come from further loop blocking,
+      * at least for 2 or 4x
+      */
+      static constexpr size_t ParallelismMult = 4;
+
+      /**
+      * Return the block size of this cipher
+      * @return block size of this algorithm
+      */
+      virtual size_t block_size() const = 0;
+
+      /**
+      * Return how many blocks this cipher processes in parallel
+      * @return native parallelism of this cipher in blocks
+      */
+      virtual size_t parallelism() const { return 1; }
+
+      /**
+      * Return the preferred input size for bulk processing
+      * @return preferred parallelism of this cipher in bytes
+      */
+      size_t parallel_bytes() const { return parallelism() * block_size() * BlockCipher::ParallelismMult; }
+
+      /**
+      * Return the name of the provider implementing this object
+      * @return provider information about this implementation. Default is "base",
+      * might also return "sse2", "avx2", "openssl", or some other arbitrary string.
+      */
+      virtual std::string provider() const { return "base"; }
+
+      /**
+      * Encrypt a block.
+      * @param in The plaintext block to be encrypted as a byte array.
+      * Must be of length block_size().
+      * @param out The byte array designated to hold the encrypted block.
+      * Must be of length block_size().
+      */
+      void encrypt(const uint8_t in[], uint8_t out[]) const { encrypt_n(in, out, 1); }
+
+      /**
+      * Decrypt a block.
+      * @param in The ciphertext block to be decrypted as a byte array.
+      * Must be of length block_size().
+      * @param out The byte array designated to hold the decrypted block.
+      * Must be of length block_size().
+      */
+      void decrypt(const uint8_t in[], uint8_t out[]) const { decrypt_n(in, out, 1); }
+
+      /**
+      * Encrypt a block.
+      * @param block the plaintext block to be encrypted
+      * Must be of length block_size(). Will hold the result when the function
+      * has finished.
+      */
+      void encrypt(uint8_t block[]) const { encrypt_n(block, block, 1); }
+
+      /**
+      * Decrypt a block.
+      * @param block the ciphertext block to be decrypted
+      * Must be of length block_size(). Will hold the result when the function
+      * has finished.
+      */
+      void decrypt(uint8_t block[]) const { decrypt_n(block, block, 1); }
+
+      /**
+      * Encrypt one or more blocks
+      * @param block the input/output buffer (multiple of block_size())
+      */
+      void encrypt(std::span<uint8_t> block) const {
+         return encrypt_n(block.data(), block.data(), block.size() / block_size());
+      }
+
+      /**
+      * Decrypt one or more blocks
+      * @param block the input/output buffer (multiple of block_size())
+      */
+      void decrypt(std::span<uint8_t> block) const {
+         return decrypt_n(block.data(), block.data(), block.size() / block_size());
+      }
+
+      /**
+      * Encrypt one or more blocks
+      * @param in the input buffer (multiple of block_size())
+      * @param out the output buffer (same size as in)
+      */
+      void encrypt(std::span<const uint8_t> in, std::span<uint8_t> out) const {
+         return encrypt_n(in.data(), out.data(), in.size() / block_size());
+      }
+
+      /**
+      * Decrypt one or more blocks
+      * @param in the input buffer (multiple of block_size())
+      * @param out the output buffer (same size as in)
+      */
+      void decrypt(std::span<const uint8_t> in, std::span<uint8_t> out) const {
+         return decrypt_n(in.data(), out.data(), in.size() / block_size());
+      }
+
+      /**
+      * Encrypt one or more blocks
+      * @param in the input buffer (multiple of block_size())
+      * @param out the output buffer (same size as in)
+      * @param blocks the number of blocks to process
+      */
+      virtual void encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const = 0;
+
+      /**
+      * Decrypt one or more blocks
+      * @param in the input buffer (multiple of block_size())
+      * @param out the output buffer (same size as in)
+      * @param blocks the number of blocks to process
+      */
+      virtual void decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const = 0;
+
+      /**
+      * Encrypt blocks in XEX mode: XOR with the mask, encrypt, then XOR again
+      * @param data the input/output buffer of blocks*block_size() bytes
+      * @param mask the mask to XOR with, same size as data
+      * @param blocks the number of blocks to process
+      */
+      BOTAN_DEPRECATED("Deprecated no replacement")
+      void encrypt_n_xex(uint8_t data[], const uint8_t mask[], size_t blocks) const {
+         const size_t BS = block_size();
+         for(size_t i = 0; i != blocks * BS; ++i) {
+            data[i] ^= mask[i];
+         }
+         encrypt_n(data, data, blocks);
+         for(size_t i = 0; i != blocks * BS; ++i) {
+            data[i] ^= mask[i];
+         }
+      }
+
+      /**
+      * Decrypt blocks in XEX mode: XOR with the mask, decrypt, then XOR again
+      * @param data the input/output buffer of blocks*block_size() bytes
+      * @param mask the mask to XOR with, same size as data
+      * @param blocks the number of blocks to process
+      */
+      BOTAN_DEPRECATED("Deprecated no replacement")
+      void decrypt_n_xex(uint8_t data[], const uint8_t mask[], size_t blocks) const {
+         const size_t BS = block_size();
+         for(size_t i = 0; i != blocks * BS; ++i) {
+            data[i] ^= mask[i];
+         }
+         decrypt_n(data, data, blocks);
+         for(size_t i = 0; i != blocks * BS; ++i) {
+            data[i] ^= mask[i];
+         }
+      }
+
+      /**
+      * Create a new uninitialized object of the same type
+      * @return new object representing the same algorithm as *this
+      */
+      virtual std::unique_ptr<BlockCipher> new_object() const = 0;
+
+      /**
+      * Create a new uninitialized object of the same type
+      * @return new object representing the same algorithm as *this
+      */
+      BlockCipher* clone() const { return this->new_object().release(); }
+};
+
+/**
+* Tweakable block ciphers allow setting a tweak which is a non-keyed
+* value which affects the encryption/decryption operation.
+*/
+class BOTAN_PUBLIC_API(2, 8) Tweakable_Block_Cipher : public BlockCipher {
+   public:
+      /**
+      * Set the tweak value. This must be called after setting a key. The value
+      * persists until either set_tweak, set_key, or clear is called.
+      * Different algorithms support different tweak length(s). If called with
+      * an unsupported length, Invalid_Argument will be thrown.
+      */
+      virtual void set_tweak(const uint8_t tweak[], size_t len) = 0;
+};
+
+/**
+* Represents a block cipher with a single fixed block size
+*/
+template <size_t BS, size_t KMIN, size_t KMAX = 0, size_t KMOD = 1, typename BaseClass = BlockCipher>
+class Block_Cipher_Fixed_Params : public BaseClass {
+   public:
+      enum { BLOCK_SIZE = BS }; /* NOLINT(*-enum-size,*-use-enum-class) */
+
+      /**
+      * Return the block size of this cipher
+      * @return the fixed block size BS
+      */
+      size_t block_size() const final { return BS; }
+
+      /**
+      * Return the key lengths supported by this cipher
+      * @return the fixed key length specification
+      */
+      Key_Length_Specification key_spec() const final { return Key_Length_Specification(KMIN, KMAX, KMOD); }
+};
 
 }  // namespace Botan
 
@@ -3735,200 +4177,6 @@ class BOTAN_PUBLIC_API(2, 0) Null_RNG final : public RandomNumberGenerator {
 #ifndef BOTAN_STREAM_CIPHER_H_
 #define BOTAN_STREAM_CIPHER_H_
 
-#ifndef BOTAN_SYMMETRIC_ALGORITHM_H_
-#define BOTAN_SYMMETRIC_ALGORITHM_H_
-
-
-namespace Botan {
-
-class OctetString;
-
-/**
-* Represents the length requirements on an algorithm key
-*/
-class BOTAN_PUBLIC_API(2, 0) Key_Length_Specification final {
-   public:
-      /**
-      * Constructor for fixed length keys
-      * @param keylen the supported key length
-      */
-      explicit Key_Length_Specification(size_t keylen) : m_min_keylen(keylen), m_max_keylen(keylen), m_keylen_mod(1) {}
-
-      /**
-      * Constructor for variable length keys
-      * @param min_k the smallest supported key length
-      * @param max_k the largest supported key length
-      * @param k_mod the number of bytes the key must be a multiple of
-      */
-      Key_Length_Specification(size_t min_k, size_t max_k, size_t k_mod = 1) :
-            m_min_keylen(min_k), m_max_keylen(max_k > 0 ? max_k : min_k), m_keylen_mod(k_mod) {}
-
-      /**
-      * Test if a key length is acceptable
-      * @param length is a key length in bytes
-      * @return true iff this length is a valid length for this algo
-      */
-      bool valid_keylength(size_t length) const {
-         return ((length >= m_min_keylen) && (length <= m_max_keylen) && (length % m_keylen_mod == 0));
-      }
-
-      /**
-      * Return the smallest acceptable key length
-      * @return minimum key length in bytes
-      */
-      size_t minimum_keylength() const { return m_min_keylen; }
-
-      /**
-      * Return the largest acceptable key length
-      * @return maximum key length in bytes
-      */
-      size_t maximum_keylength() const { return m_max_keylen; }
-
-      /**
-      * Return the granularity of acceptable key lengths
-      * @return key length multiple in bytes
-      */
-      size_t keylength_multiple() const { return m_keylen_mod; }
-
-      /**
-      * Scale all length requirements by a factor
-      * Multiplies all length requirements with the given factor
-      * @param n the multiplication factor
-      * @return a key length specification multiplied by the factor
-      */
-      Key_Length_Specification multiple(size_t n) const {
-         return Key_Length_Specification(n * m_min_keylen, n * m_max_keylen, n * m_keylen_mod);
-      }
-
-   private:
-      size_t m_min_keylen, m_max_keylen, m_keylen_mod;
-};
-
-/**
-* This class represents a symmetric algorithm object.
-*/
-class BOTAN_PUBLIC_API(2, 0) SymmetricAlgorithm {
-   public:
-      /**
-      * Default constructor
-      */
-      SymmetricAlgorithm() = default;
-
-      virtual ~SymmetricAlgorithm() = default;
-
-      /**
-      * Copy constructor
-      */
-      SymmetricAlgorithm(const SymmetricAlgorithm& other) = default;
-
-      /**
-      * Move constructor
-      */
-      SymmetricAlgorithm(SymmetricAlgorithm&& other) = default;
-
-      /**
-      * Copy assignment
-      * @return reference to this
-      */
-      SymmetricAlgorithm& operator=(const SymmetricAlgorithm& other) = default;
-
-      /**
-      * Move assignment
-      * @return reference to this
-      */
-      SymmetricAlgorithm& operator=(SymmetricAlgorithm&& other) = default;
-
-      /**
-      * Reset the internal state. This includes not just the key, but
-      * any partial message that may have been in process.
-      */
-      virtual void clear() = 0;
-
-      /**
-      * Return the key lengths supported by this algorithm
-      * @return object describing limits on key size
-      */
-      virtual Key_Length_Specification key_spec() const = 0;
-
-      /**
-      * Return the largest acceptable key length
-      * @return maximum allowed key length
-      */
-      size_t maximum_keylength() const { return key_spec().maximum_keylength(); }
-
-      /**
-      * Return the smallest acceptable key length
-      * @return minimum allowed key length
-      */
-      size_t minimum_keylength() const { return key_spec().minimum_keylength(); }
-
-      /**
-      * Check whether a given key length is valid for this algorithm.
-      * @param length the key length to be checked.
-      * @return true if the key length is valid.
-      */
-      bool valid_keylength(size_t length) const { return key_spec().valid_keylength(length); }
-
-      /**
-      * Set the symmetric key of this object.
-      * @param key the SymmetricKey to be set.
-      */
-      void set_key(const OctetString& key);
-
-      /**
-      * Set the symmetric key of this object.
-      * @param key the contiguous byte range to be set.
-      */
-      void set_key(std::span<const uint8_t> key);
-
-      /**
-      * Set the symmetric key of this object.
-      * @param key the to be set as a byte array.
-      * @param length in bytes of key param
-      */
-      void set_key(const uint8_t key[], size_t length) { set_key(std::span{key, length}); }
-
-      /**
-      * Return the name of this algorithm
-      * @return the algorithm name
-      */
-      virtual std::string name() const = 0;
-
-      /**
-      * Test whether a key has been set on this object
-      * @return true if a key has been set on this object
-      */
-      virtual bool has_keying_material() const = 0;
-
-   protected:
-      /**
-      * Throw Key_Not_Set unless a key has been set on this object
-      */
-      void assert_key_material_set() const { assert_key_material_set(has_keying_material()); }
-
-      /**
-      * Throw Key_Not_Set unless the predicate holds
-      * @param predicate if false, a Key_Not_Set exception is thrown
-      */
-      void assert_key_material_set(bool predicate) const {
-         if(!predicate) {
-            throw_key_not_set_error();
-         }
-      }
-
-   private:
-      void throw_key_not_set_error() const;
-
-      /**
-      * Run the key schedule
-      * @param key the key
-      */
-      virtual void key_schedule(std::span<const uint8_t> key) = 0;
-};
-
-}  // namespace Botan
-
-#endif
 
 namespace Botan {
 

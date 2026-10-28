@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(LibcppXls LANGUAGES CXX)
+project(LibcppXls LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -75,20 +75,131 @@ elseif(CPPXLS_HARDENED)
     -fstack-protector-strong)
 endif()
 
+add_library(cppxls_zlib STATIC
+  src/third_party/zlib/adler32.c
+  src/third_party/zlib/compress.c
+  src/third_party/zlib/crc32.c
+  src/third_party/zlib/deflate.c
+  src/third_party/zlib/gzclose.c
+  src/third_party/zlib/gzlib.c
+  src/third_party/zlib/gzread.c
+  src/third_party/zlib/gzwrite.c
+  src/third_party/zlib/inflate.c
+  src/third_party/zlib/infback.c
+  src/third_party/zlib/inftrees.c
+  src/third_party/zlib/inffast.c
+  src/third_party/zlib/trees.c
+  src/third_party/zlib/uncompr.c
+  src/third_party/zlib/zutil.c)
+set_target_properties(cppxls_zlib PROPERTIES LINKER_LANGUAGE C)
+target_include_directories(cppxls_zlib PUBLIC src/third_party/zlib)
+target_compile_options(cppxls_zlib PRIVATE -w ${CPPXLS_COMMON_FLAGS})
+if(CPPXLS_ASAN)
+  target_compile_options(cppxls_zlib PRIVATE -fsanitize=address,undefined
+    -fno-omit-frame-pointer)
+elseif(CPPXLS_HARDENED)
+  target_compile_options(cppxls_zlib PRIVATE -D_FORTIFY_SOURCE=3
+    -fstack-protector-strong)
+endif()
+
+set(CPPXLS_XML_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/libxml2)
+set(CPPXLS_XML_GEN ${CMAKE_BINARY_DIR}/libxml2-gen)
+set(VERSION 2.16.0)
+set(LIBXML_VERSION_NUMBER 21600)
+set(LIBXML_VERSION_EXTRA "")
+set(MODULE_EXTENSION "")
+set(WITH_THREADS 1)
+set(WITH_THREAD_ALLOC 0)
+set(WITH_OUTPUT 1)
+set(WITH_PUSH 1)
+set(WITH_READER 1)
+set(WITH_ISO8859X 1)
+set(WITH_HTML 0)
+set(WITH_SAX1 0)
+set(WITH_VALID 0)
+set(WITH_PATTERN 0)
+set(WITH_WRITER 0)
+set(WITH_HTTP 0)
+set(WITH_C14N 0)
+set(WITH_CATALOG 0)
+set(WITH_WINPATH 0)
+set(WITH_XPATH 0)
+set(WITH_XPTR 0)
+set(WITH_XINCLUDE 0)
+set(WITH_ICONV 0)
+set(WITH_ICU 0)
+set(WITH_DEBUG 0)
+set(WITH_REGEXPS 0)
+set(WITH_RELAXNG 0)
+set(WITH_SCHEMAS 0)
+set(WITH_SCHEMATRON 0)
+set(WITH_MODULES 0)
+set(WITH_ZLIB 0)
+set(HAVE_STDINT_H 1)
+set(HAVE_DECL_GETENTROPY 0)
+set(HAVE_DECL_GLOB 0)
+set(HAVE_DECL_MMAP 0)
+configure_file(${CPPXLS_XML_SRC}/config.h.cmake.in ${CPPXLS_XML_GEN}/config.h)
+configure_file(${CPPXLS_XML_SRC}/include/libxml/xmlversion.h.in
+  ${CPPXLS_XML_GEN}/libxml/xmlversion.h)
+add_library(cppxls_xml STATIC
+  src/third_party/libxml2/buf.c
+  src/third_party/libxml2/chvalid.c
+  src/third_party/libxml2/dict.c
+  src/third_party/libxml2/encoding.c
+  src/third_party/libxml2/entities.c
+  src/third_party/libxml2/error.c
+  src/third_party/libxml2/globals.c
+  src/third_party/libxml2/hash.c
+  src/third_party/libxml2/list.c
+  src/third_party/libxml2/parser.c
+  src/third_party/libxml2/parserInternals.c
+  src/third_party/libxml2/SAX2.c
+  src/third_party/libxml2/threads.c
+  src/third_party/libxml2/tree.c
+  src/third_party/libxml2/uri.c
+  src/third_party/libxml2/valid.c
+  src/third_party/libxml2/xmlIO.c
+  src/third_party/libxml2/xmlmemory.c
+  src/third_party/libxml2/xmlstring.c
+  src/third_party/libxml2/xmlreader.c
+  src/third_party/libxml2/xmlsave.c)
+set_target_properties(cppxls_xml PROPERTIES LINKER_LANGUAGE C)
+target_include_directories(cppxls_xml PUBLIC
+  ${CPPXLS_XML_GEN} ${CPPXLS_XML_SRC} ${CPPXLS_XML_SRC}/include)
+target_compile_definitions(cppxls_xml PUBLIC LIBXML_STATIC)
+target_compile_options(cppxls_xml PRIVATE -w ${CPPXLS_COMMON_FLAGS})
+if(WIN32)
+  target_link_libraries(cppxls_xml PUBLIC bcrypt)
+endif()
+if(CPPXLS_ASAN)
+  target_compile_options(cppxls_xml PRIVATE -fsanitize=address,undefined
+    -fno-omit-frame-pointer)
+elseif(CPPXLS_HARDENED)
+  target_compile_options(cppxls_xml PRIVATE -D_FORTIFY_SOURCE=3
+    -fstack-protector-strong)
+endif()
+
 add_library(cppxls STATIC
   src/core/botan.cpp
   src/core/bytes.cpp
   src/core/crypt.cpp
+  src/core/ooxml_crypt.cpp
   src/core/error.cpp
   src/core/fs.cpp
   src/core/text.cpp
+  src/core/xml.cpp
+  src/core/xmllib.cpp
   src/formula/rpn.cpp
-  src/reader/ole.cpp
-  src/reader/biff.cpp
-  src/writer/cfb.cpp
-  src/writer/biff.cpp)
+  src/xls/ole.cpp
+  src/xls/reader.cpp
+  src/xlsx/zip.cpp
+  src/xlsx/reader.cpp
+  src/xlsx/seq.cpp
+  src/xls/cfb.cpp
+  src/xls/writer.cpp)
 add_dependencies(cppxls cppxls_std_pcm cppxls_botan)
-target_link_libraries(cppxls PUBLIC cppxls_botan)
+target_link_libraries(cppxls PUBLIC cppxls_botan cppxls_zlib cppxls_xml)
 target_include_directories(cppxls PUBLIC src)
 target_compile_options(cppxls PRIVATE ${CPPXLS_COMPILE_FLAGS})
 
@@ -115,6 +226,12 @@ add_dependencies(xls_write_demo cppxls_std_pcm)
 target_link_libraries(xls_write_demo PRIVATE cppxls)
 target_compile_options(xls_write_demo PRIVATE ${CPPXLS_COMPILE_FLAGS})
 target_link_options(xls_write_demo PRIVATE ${CPPXLS_LINK_FLAGS})
+
+add_executable(xls_bench_xlsx Test/bench_xlsx.cpp)
+add_dependencies(xls_bench_xlsx cppxls_std_pcm)
+target_link_libraries(xls_bench_xlsx PRIVATE cppxls)
+target_compile_options(xls_bench_xlsx PRIVATE ${CPPXLS_COMPILE_FLAGS})
+target_link_options(xls_bench_xlsx PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_bench_save Test/bench_save.cpp)
 add_dependencies(xls_bench_save cppxls_std_pcm)
@@ -153,7 +270,17 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     crypt_vectors crypt_roundtrip crypt_errors
     xor_even_password rc4_salt_clamp formula_long_chain
     formula_rel_flags merge_span_coords write_formula_nan
-    label_continue fs_atomic_write)
+    label_continue fs_atomic_write
+    zip_eocd_truncated zip_bad_method zip_crc_fail zip_missing_entry
+    xlsx_minimal xlsx_sst_shared xlsx_sst_rich xlsx_inline xlsx_bool_err
+    xlsx_formula_text xlsx_formula_shared xlsx_merge_span xlsx_sparse
+    xlsx_row_1m xlsx_col_xfd xlsx_hidden xlsx_active_tab xlsx_date1904
+    xlsx_fonts xlsx_empty xlsx_bad_xml xlsx_password_unsupported xlsx_relup
+    xlsx_sniff
+    xlsx_agile_kat xlsx_std_kat xlsx_agile_roundtrip xlsx_agile_wrong_pw
+    xlsx_agile_no_pw xlsx_std_roundtrip xlsx_enc_bad_version
+    xlsx_seq_basic xlsx_seq_types xlsx_seq_multisheet xlsx_seq_encrypted
+    xlsx_seq_bad)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 
@@ -167,13 +294,19 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME cross_check_synth
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_synth.py
             $<TARGET_FILE:xls_csv_dump>)
+  add_test(NAME cross_check_xlsx
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_xlsx_openpyxl.py
+            $<TARGET_FILE:xls_csv_dump>)
+  add_test(NAME cross_check_xlsx_encrypted
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_xlsx_encrypted.py
+            $<TARGET_FILE:xls_csv_dump>)
   add_test(NAME cross_check_write
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_write_xlrd.py
             $<TARGET_FILE:xls_write_demo> $<TARGET_FILE:xls_csv_dump>)
   add_test(NAME cross_check_encrypted
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_encrypted.py
             $<TARGET_FILE:xls_write_demo> $<TARGET_FILE:xls_csv_dump>)
-  set_tests_properties(cross_check_xlrd cross_check_synth cross_check_write
+  set_tests_properties(cross_check_xlrd cross_check_synth cross_check_xlsx cross_check_xlsx_encrypted cross_check_write
                        cross_check_encrypted
     PROPERTIES
     ENVIRONMENT PYTHONIOENCODING=utf-8

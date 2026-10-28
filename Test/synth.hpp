@@ -28,6 +28,11 @@ struct ByteBuilder {
         .u4(static_cast<std::uint32_t>(ku8_bits >> 32));
   }
 
+  auto raw(std::span<const std::byte> sp_v) -> ByteBuilder& {
+    vec.insert(vec.end(), sp_v.begin(), sp_v.end());
+    return *this;
+  }
+
   auto raw(std::string_view str_v) -> ByteBuilder& {
     for (const char ch : str_v) {
       vec.push_back(static_cast<std::byte>(ch));
@@ -227,4 +232,340 @@ auto default_spec() -> OleSpec {
   return spec;
 }
 
+
+struct ZipSpec {
+  std::string str_name;
+  std::string str_data;
+  std::uint32_t u4_crc_override{0};
+};
+
+auto zip_crc32(std::string_view str_data) -> std::uint32_t {
+  std::uint32_t u4_crc{0xFFFFFFFFu};
+  for (const char ch : str_data) {
+    u4_crc ^= static_cast<std::uint8_t>(ch);
+    for (int i_bit{0}; i_bit < 8; ++i_bit) {
+      u4_crc = (u4_crc >> 1) ^ (0xEDB88320u & (0u - (u4_crc & 1u)));
+    }
+  }
+  return u4_crc ^ 0xFFFFFFFFu;
+}
+
+auto make_zip(const std::vector<ZipSpec>& vec_entries)
+    -> std::vector<std::byte> {
+  ByteBuilder out;
+  std::vector<std::uint32_t> vec_offsets;
+  std::vector<std::uint32_t> vec_crcs;
+  for (const ZipSpec& spec : vec_entries) {
+    const std::uint32_t ku4_crc{spec.u4_crc_override != 0
+                                    ? spec.u4_crc_override
+                                    : zip_crc32(spec.str_data)};
+    vec_offsets.push_back(static_cast<std::uint32_t>(out.vec.size()));
+    vec_crcs.push_back(ku4_crc);
+    out.u4(0x04034B50)
+        .u2(20)
+        .u2(0)
+        .u2(0)
+        .u2(0)
+        .u2(0)
+        .u4(ku4_crc)
+        .u4(static_cast<std::uint32_t>(spec.str_data.size()))
+        .u4(static_cast<std::uint32_t>(spec.str_data.size()))
+        .u2(static_cast<std::uint16_t>(spec.str_name.size()))
+        .u2(0);
+    for (const char ch : spec.str_name) {
+      out.u1(static_cast<std::uint8_t>(ch));
+    }
+    for (const char ch : spec.str_data) {
+      out.u1(static_cast<std::uint8_t>(ch));
+    }
+  }
+  const std::uint32_t ku4_cd_start{static_cast<std::uint32_t>(out.vec.size())};
+  for (std::size_t st_i{0}; st_i < vec_entries.size(); ++st_i) {
+    const ZipSpec& spec{vec_entries[st_i]};
+    out.u4(0x02014B50)
+        .u2(20)
+        .u2(20)
+        .u2(0)
+        .u2(0)
+        .u2(0)
+        .u2(0)
+        .u4(vec_crcs[st_i])
+        .u4(static_cast<std::uint32_t>(spec.str_data.size()))
+        .u4(static_cast<std::uint32_t>(spec.str_data.size()))
+        .u2(static_cast<std::uint16_t>(spec.str_name.size()))
+        .u2(0)
+        .u2(0)
+        .u2(0)
+        .u2(0)
+        .u4(0)
+        .u4(vec_offsets[st_i]);
+    for (const char ch : spec.str_name) {
+      out.u1(static_cast<std::uint8_t>(ch));
+    }
+  }
+  const std::uint32_t ku4_cd_size{static_cast<std::uint32_t>(out.vec.size()) -
+                                  ku4_cd_start};
+  out.u4(0x06054B50)
+      .u2(0)
+      .u2(0)
+      .u2(static_cast<std::uint16_t>(vec_entries.size()))
+      .u2(static_cast<std::uint16_t>(vec_entries.size()))
+      .u4(ku4_cd_size)
+      .u4(ku4_cd_start)
+      .u2(0);
+  return out.take();
+}
+
+struct XlsxSpec {
+  std::string str_sheet1{
+      "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>"};
+  std::string str_sheet2{};
+  std::string str_sst{};
+  std::string str_styles{};
+  std::string str_state1{};
+  std::string str_state2{};
+  std::string str_target1{"worksheets/sheet1.xml"};
+  std::optional<std::uint32_t> opt_active{};
+  bool b_1904{false};
+};
+
+auto make_xlsx(const XlsxSpec& spec) -> std::vector<std::byte> {
+  const std::string str_xml_decl{
+      "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"};
+  const std::string str_ns_main{
+      "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\""};
+  const std::string str_ns_r{
+      "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/"
+      "relationships\""};
+  const std::string str_rel_worksheet{
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+      "worksheet"};
+  std::string str_types{
+      str_xml_decl +
+      "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/"
+      "content-types\">"
+      "<Default Extension=\"rels\" ContentType=\"application/"
+      "vnd.openxmlformats-package.relationships+xml\"/>"
+      "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+      "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/"
+      "vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>"
+      "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType="
+      "\"application/vnd.openxmlformats-officedocument.spreadsheetml."
+      "worksheet+xml\"/>"};
+  std::string str_sheets{"<sheet name=\"Sheet1\" sheetId=\"1\""};
+  if (!spec.str_state1.empty()) {
+    str_sheets += " state=\"" + spec.str_state1 + "\"";
+  }
+  str_sheets += " r:id=\"rId1\"/>";
+  if (!spec.str_sheet2.empty()) {
+    str_types +=
+        "<Override PartName=\"/xl/worksheets/sheet2.xml\" ContentType="
+        "\"application/vnd.openxmlformats-officedocument.spreadsheetml."
+        "worksheet+xml\"/>";
+    str_sheets += "<sheet name=\"Sheet2\" sheetId=\"2\"";
+    if (!spec.str_state2.empty()) {
+      str_sheets += " state=\"" + spec.str_state2 + "\"";
+    }
+    str_sheets += " r:id=\"rId2\"/>";
+  }
+  if (!spec.str_sst.empty()) {
+    str_types +=
+        "<Override PartName=\"/xl/sharedStrings.xml\" ContentType="
+        "\"application/vnd.openxmlformats-officedocument.spreadsheetml."
+        "sharedStrings+xml\"/>";
+  }
+  if (!spec.str_styles.empty()) {
+    str_types +=
+        "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/"
+        "vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>";
+  }
+  str_types += "</Types>";
+  std::string str_workbook{str_xml_decl + "<workbook " + str_ns_main + " " +
+                           str_ns_r + ">"};
+  if (spec.b_1904) {
+    str_workbook += "<workbookPr date1904=\"1\"/>";
+  }
+  if (spec.opt_active) {
+    str_workbook += "<bookViews><workbookView activeTab=\"" +
+                    std::to_string(*spec.opt_active) +
+                    "\"/></bookViews>";
+  }
+  str_workbook += "<sheets>" + str_sheets + "</sheets></workbook>";
+  std::string str_rels{
+      str_xml_decl +
+      "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/"
+      "relationships\">"
+      "<Relationship Id=\"rId1\" Type=\"" +
+      str_rel_worksheet + "\" Target=\"" + spec.str_target1 + "\"/>"};
+  if (!spec.str_sheet2.empty()) {
+    str_rels += "<Relationship Id=\"rId2\" Type=\"" + str_rel_worksheet +
+                "\" Target=\"worksheets/sheet2.xml\"/>";
+  }
+  if (!spec.str_sst.empty()) {
+    str_rels +=
+        "<Relationship Id=\"rId10\" Type=\"http://schemas.openxmlformats.org/"
+        "officeDocument/2006/relationships/sharedStrings\" Target="
+        "\"sharedStrings.xml\"/>";
+  }
+  if (!spec.str_styles.empty()) {
+    str_rels +=
+        "<Relationship Id=\"rId11\" Type=\"http://schemas.openxmlformats.org/"
+        "officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>";
+  }
+  str_rels += "</Relationships>";
+  std::vector<ZipSpec> vec_zip;
+  vec_zip.push_back({"[Content_Types].xml", str_types, 0});
+  vec_zip.push_back({"_rels/.rels",
+                     str_xml_decl +
+                         "<Relationships xmlns=\"http://schemas."
+                         "openxmlformats.org/package/2006/relationships\">"
+                         "<Relationship Id=\"rId1\" Type=\"http://schemas."
+                         "openxmlformats.org/officeDocument/2006/"
+                         "relationships/officeDocument\" Target=\"xl/"
+                         "workbook.xml\"/></Relationships>",
+                     0});
+  vec_zip.push_back({"xl/workbook.xml", str_workbook, 0});
+  vec_zip.push_back({"xl/_rels/workbook.xml.rels", str_rels, 0});
+  vec_zip.push_back({"xl/worksheets/sheet1.xml",
+                     str_xml_decl + "<worksheet " + str_ns_main + ">" +
+                         spec.str_sheet1 + "</worksheet>",
+                     0});
+  if (!spec.str_sheet2.empty()) {
+    vec_zip.push_back({"xl/worksheets/sheet2.xml",
+                       str_xml_decl + "<worksheet " + str_ns_main + ">" +
+                           spec.str_sheet2 + "</worksheet>",
+                       0});
+  }
+  if (!spec.str_sst.empty()) {
+    vec_zip.push_back({"xl/sharedStrings.xml",
+                       str_xml_decl + "<sst " + str_ns_main + ">" +
+                           spec.str_sst + "</sst>",
+                       0});
+  }
+  if (!spec.str_styles.empty()) {
+    vec_zip.push_back({"xl/styles.xml",
+                       str_xml_decl + "<styleSheet " + str_ns_main + ">" +
+                           spec.str_styles + "</styleSheet>",
+                       0});
+  }
+  return make_zip(vec_zip);
+}
+
+
+auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
+               std::string_view str_name2, std::span<const std::byte> sp_data2)
+    -> std::vector<std::byte> {
+  constexpr std::size_t kStSector{512};
+  constexpr std::uint32_t ku4End{0xFFFFFFFE};
+  constexpr std::uint32_t ku4Free{0xFFFFFFFF};
+  constexpr std::uint32_t ku4Fat{0xFFFFFFFD};
+
+  const std::size_t kst_a{(sp_data1.size() + kStSector - 1) / kStSector};
+  const std::size_t kst_b{(sp_data2.size() + kStSector - 1) / kStSector};
+  const std::uint32_t ku4_a_start{2};
+  const std::uint32_t ku4_b_start{
+      static_cast<std::uint32_t>(2 + kst_a)};
+
+  ByteBuilder fat;
+  fat.u4(ku4Fat).u4(ku4End);
+  for (std::size_t st_i{0}; st_i < kst_a; ++st_i) {
+    fat.u4(st_i + 1 < kst_a
+               ? ku4_a_start + static_cast<std::uint32_t>(st_i) + 1
+               : ku4End);
+  }
+  for (std::size_t st_i{0}; st_i < kst_b; ++st_i) {
+    fat.u4(st_i + 1 < kst_b
+               ? ku4_b_start + static_cast<std::uint32_t>(st_i) + 1
+               : ku4End);
+  }
+  while (fat.vec.size() < kStSector) {
+    fat.u4(ku4Free);
+  }
+  const std::vector<std::byte> vec_fat{fat.take()};
+
+  auto fn_ascii16 = [](std::string_view str_in) {
+    std::u16string str16_out;
+    for (const char ch : str_in) {
+      str16_out.push_back(static_cast<char16_t>(ch));
+    }
+    return utf16le_bytes(str16_out);
+  };
+
+  ByteBuilder dir;
+  auto push_entry = [&dir](std::span<const std::byte> sp_name,
+                           std::uint8_t u1_type, std::uint32_t u4_right,
+                           std::uint32_t u4_start, std::uint64_t u8_size) {
+    const std::size_t kst_base{dir.vec.size()};
+    dir.vec.resize(kst_base + 128);
+    std::byte* p_name{dir.vec.data() + kst_base};
+    for (std::size_t st_i{0}; st_i < sp_name.size() && st_i < 62; ++st_i) {
+      p_name[st_i] = sp_name[st_i];
+    }
+    ByteBuilder meta;
+    meta.u2(static_cast<std::uint16_t>(sp_name.size()))
+        .u1(u1_type)
+        .u1(1)
+        .u4(0xFFFFFFFF)
+        .u4(u4_right)
+        .u4(0xFFFFFFFF);
+    for (std::size_t st_i{0}; st_i < 4; ++st_i) {
+      meta.u4(0);
+    }
+    for (std::size_t st_i{0}; st_i < 5; ++st_i) {
+      meta.u4(0);
+    }
+    meta.u4(u4_start)
+        .u4(static_cast<std::uint32_t>(u8_size))
+        .u4(static_cast<std::uint32_t>(u8_size >> 32));
+    std::copy(meta.vec.begin(), meta.vec.end(),
+              dir.vec.begin() + kst_base + 64);
+  };
+  push_entry(utf16le_bytes(u"Root Entry"), 5, 0xFFFFFFFF, ku4End, 0);
+  push_entry(fn_ascii16(str_name1), 2, 2, ku4_a_start, sp_data1.size());
+  push_entry(fn_ascii16(str_name2), 2, 0xFFFFFFFF, ku4_b_start,
+             sp_data2.size());
+  while (dir.vec.size() < kStSector) {
+    dir.u4(0);
+  }
+  const std::vector<std::byte> vec_dir{dir.take()};
+
+  ByteBuilder head;
+  const std::array<std::uint8_t, 8> karr_sig{0xD0, 0xCF, 0x11, 0xE0,
+                                             0xA1, 0xB1, 0x1A, 0xE1};
+  for (const std::uint8_t u1_b : karr_sig) {
+    head.u1(u1_b);
+  }
+  head.vec.resize(28);
+  head.u1(0xFE).u1(0xFF);
+  head.u2(9).u2(6);
+  head.vec.resize(44);
+  head.u4(1).u4(1);
+  head.vec.resize(60);
+  head.u4(ku4End);
+  head.vec.resize(68);
+  head.u4(ku4End).u4(0);
+  head.vec.resize(76);
+  head.u4(0);
+  head.vec.resize(512);
+  const std::vector<std::byte> vec_head{head.take()};
+
+  ByteBuilder out;
+  out.raw(vec_head).raw(vec_fat).raw(vec_dir);
+  auto fn_pad = [&](std::span<const std::byte> sp_tail,
+                    std::size_t st_len) {
+    std::vector<std::byte> vec_sec{
+        sp_tail.begin(),
+        sp_tail.begin() +
+            static_cast<std::ptrdiff_t>(std::min(sp_tail.size(), st_len))};
+    vec_sec.resize(st_len, std::byte{0});
+    out.raw(vec_sec);
+  };
+  for (std::size_t st_i{0}; st_i < kst_a; ++st_i) {
+    fn_pad(sp_data1.subspan(st_i * kStSector), kStSector);
+  }
+  for (std::size_t st_i{0}; st_i < kst_b; ++st_i) {
+    fn_pad(sp_data2.subspan(st_i * kStSector), kStSector);
+  }
+  return out.take();
+}
 }

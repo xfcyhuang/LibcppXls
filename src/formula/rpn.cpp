@@ -250,12 +250,12 @@ auto col_value(std::string_view str_letters) -> std::optional<std::uint32_t> {
   return u4_col - 1;
 }
 
-auto ref_text(std::uint16_t u2_rw, std::uint16_t u2_col) -> std::string {
-  const bool b_row_rel{(u2_col & 0x8000) != 0};
-  const bool b_col_rel{(u2_col & 0x4000) != 0};
+auto ref_text(std::uint16_t u2_rw, std::uint32_t u4_col) -> std::string {
+  const bool b_row_rel{(u4_col & 0x8000) != 0};
+  const bool b_col_rel{(u4_col & 0x4000) != 0};
   const std::uint32_t ku4_row{static_cast<std::uint32_t>(u2_rw)};
   const std::uint32_t ku4_col{
-      static_cast<std::uint32_t>(u2_col & 0x3FFF)};
+      static_cast<std::uint32_t>(u4_col & 0x3FFF)};
   std::string str_out;
   if (!b_col_rel) {
     str_out.push_back('$');
@@ -367,8 +367,8 @@ auto wrap_pos(std::int64_t int8_v, std::int32_t int4_mod) -> std::uint16_t {
 struct RpnReader {
   std::span<const std::byte> sp{};
   std::size_t st_pos{0};
-  std::uint16_t u2_row{0};
-  std::uint16_t u2_col{0};
+  std::uint32_t u4_row{0};
+  std::uint32_t u4_col{0};
   bool b_biff5{false};
   std::uint16_t u2_codepage{0};
   std::int32_t int4_drow{0};
@@ -496,19 +496,19 @@ struct RpnReader {
     }
   }
 
-  auto shift_row(std::uint16_t u2_row, bool b_rel) -> std::uint16_t {
+  auto shift_row(std::uint32_t u4_row, bool b_rel) -> std::uint16_t {
     if (!b_rel) {
-      return u2_row;
+      return u4_row;
     }
-    return wrap_pos(static_cast<std::int64_t>(u2_row) + int4_drow,
+    return wrap_pos(static_cast<std::int64_t>(u4_row) + int4_drow,
                     0x10000);
   }
 
-  auto shift_col(std::uint16_t u2_col, bool b_rel) -> std::uint16_t {
+  auto shift_col(std::uint32_t u4_col, bool b_rel) -> std::uint16_t {
     if (!b_rel) {
-      return u2_col;
+      return u4_col;
     }
-    return wrap_pos(static_cast<std::int64_t>(u2_col) + int4_dcol, 0x100);
+    return wrap_pos(static_cast<std::int64_t>(u4_col) + int4_dcol, 0x100);
   }
 
   auto push_ref(std::uint16_t u2_rw, std::uint16_t u2_cl) -> void {
@@ -546,7 +546,7 @@ struct RpnReader {
       const std::int32_t kint4_delta{
           kint4_raw >= 0x2000 ? kint4_raw - 0x4000 : kint4_raw};
       u2_row_out =
-          wrap_pos(static_cast<std::int64_t>(u2_row) + kint4_delta, 0x10000);
+          wrap_pos(static_cast<std::int64_t>(u4_row) + kint4_delta, 0x10000);
     } else {
       u2_row_out = static_cast<std::uint16_t>(u2_rw_field & 0x3FFF);
     }
@@ -554,7 +554,7 @@ struct RpnReader {
     if (kb_col_rel) {
       const std::int32_t kint4_delta{static_cast<std::int8_t>(u1_cl)};
       u2_col_out =
-          wrap_pos(static_cast<std::int64_t>(u2_col) + kint4_delta, 0x100);
+          wrap_pos(static_cast<std::int64_t>(u4_col) + kint4_delta, 0x100);
     } else {
       u2_col_out = u1_cl;
     }
@@ -571,7 +571,7 @@ struct RpnReader {
     std::uint16_t u2_row_out{};
     if (kb_row_rel) {
       const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u2_row) +
+          static_cast<std::int64_t>(u4_row) +
           static_cast<std::int16_t>(u2_rw_field)};
       u2_row_out = static_cast<std::uint16_t>(
           ((kint8_v % 0x10000) + 0x10000) % 0x10000);
@@ -589,7 +589,7 @@ struct RpnReader {
               u2_cl_field << 2)) >>
           2};
       const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u2_col) + kint4_dc};
+          static_cast<std::int64_t>(u4_col) + kint4_dc};
       u2_col_out =
           static_cast<std::uint16_t>(((kint8_v % 0x100) + 0x100) % 0x100);
     } else {
@@ -601,8 +601,8 @@ struct RpnReader {
     push(Node{ref_text(u2_row_out, ku2_flags), kInt4_prec_atom});
   }
 
-  auto push_area_rel(std::uint16_t u2_r1, std::uint16_t u2_r2,
-                     std::uint16_t u2_c1, std::uint16_t u2_c2) -> void {
+  auto push_area_rel(std::uint32_t u4_r1, std::uint32_t u4_r2,
+                     std::uint32_t u4_c1, std::uint32_t u4_c2) -> void {
     const auto fn_row{[](std::uint16_t u2_base, std::uint16_t u2_field,
                          bool b_rel) -> std::uint16_t {
       if (!b_rel) {
@@ -630,14 +630,14 @@ struct RpnReader {
           static_cast<std::int64_t>(u2_base) + kint4_dc};
       return static_cast<std::uint16_t>(((kint8_v % 0x100) + 0x100) % 0x100);
     }};
-    const bool kb_r1_rel{(u2_c1 & 0x8000) != 0};
-    const bool kb_r2_rel{(u2_c2 & 0x8000) != 0};
-    const bool kb_c1_rel{(u2_c1 & 0x4000) != 0};
-    const bool kb_c2_rel{(u2_c2 & 0x4000) != 0};
-    const std::uint16_t ku2_r1{fn_row(u2_row, u2_r1, kb_r1_rel)};
-    const std::uint16_t ku2_r2{fn_row(u2_row, u2_r2, kb_r2_rel)};
-    const auto o_c1{fn_col(u2_col, u2_c1, kb_c1_rel)};
-    const auto o_c2{fn_col(u2_col, u2_c2, kb_c2_rel)};
+    const bool kb_r1_rel{(u4_c1 & 0x8000) != 0};
+    const bool kb_r2_rel{(u4_c2 & 0x8000) != 0};
+    const bool kb_c1_rel{(u4_c1 & 0x4000) != 0};
+    const bool kb_c2_rel{(u4_c2 & 0x4000) != 0};
+    const std::uint16_t ku2_r1{fn_row(u4_row, u4_r1, kb_r1_rel)};
+    const std::uint16_t ku2_r2{fn_row(u4_row, u4_r2, kb_r2_rel)};
+    const auto o_c1{fn_col(u4_col, u4_c1, kb_c1_rel)};
+    const auto o_c2{fn_col(u4_col, u4_c2, kb_c2_rel)};
     if (!o_c1 || !o_c2 || ku2_r1 > ku2_r2 || *o_c1 > *o_c2) {
       b_ok = false;
       return;
@@ -652,18 +652,18 @@ struct RpnReader {
               kInt4_prec_atom});
   }
 
-  auto push_area_abs(std::uint16_t u2_r1, std::uint16_t u2_r2,
-                     std::uint16_t u2_c1, std::uint16_t u2_c2) -> void {
-    const bool kb_r1_rel{(u2_c1 & 0x8000) != 0};
-    const bool kb_c1_rel{(u2_c1 & 0x4000) != 0};
-    const bool kb_r2_rel{(u2_c2 & 0x8000) != 0};
-    const bool kb_c2_rel{(u2_c2 & 0x4000) != 0};
-    const std::uint16_t ku2_r1{shift_row(u2_r1, kb_r1_rel)};
-    const std::uint16_t ku2_r2{shift_row(u2_r2, kb_r2_rel)};
+  auto push_area_abs(std::uint32_t u4_r1, std::uint32_t u4_r2,
+                     std::uint32_t u4_c1, std::uint32_t u4_c2) -> void {
+    const bool kb_r1_rel{(u4_c1 & 0x8000) != 0};
+    const bool kb_c1_rel{(u4_c1 & 0x4000) != 0};
+    const bool kb_r2_rel{(u4_c2 & 0x8000) != 0};
+    const bool kb_c2_rel{(u4_c2 & 0x4000) != 0};
+    const std::uint16_t ku2_r1{shift_row(u4_r1, kb_r1_rel)};
+    const std::uint16_t ku2_r2{shift_row(u4_r2, kb_r2_rel)};
     const std::uint16_t ku2_c1{
-        shift_col(static_cast<std::uint16_t>(u2_c1 & 0x3FFF), kb_c1_rel)};
+        shift_col(static_cast<std::uint16_t>(u4_c1 & 0x3FFF), kb_c1_rel)};
     const std::uint16_t ku2_c2{
-        shift_col(static_cast<std::uint16_t>(u2_c2 & 0x3FFF), kb_c2_rel)};
+        shift_col(static_cast<std::uint16_t>(u4_c2 & 0x3FFF), kb_c2_rel)};
     if (ku2_r1 > ku2_r2 || ku2_c1 > ku2_c2) {
       b_ok = false;
       return;
@@ -716,7 +716,7 @@ struct RpnReader {
               static_cast<std::int32_t>(u2_field & 0x3FFF)};
           const std::int32_t kint4_delta{
               kint4_raw >= 0x2000 ? kint4_raw - 0x4000 : kint4_raw};
-          return wrap_pos(static_cast<std::int64_t>(u2_row) + kint4_delta,
+          return wrap_pos(static_cast<std::int64_t>(u4_row) + kint4_delta,
                           0x10000);
         }};
     const auto fn_col{
@@ -726,7 +726,7 @@ struct RpnReader {
           }
           const std::int32_t kint4_delta{
               static_cast<std::int8_t>(u1_field)};
-          return wrap_pos(static_cast<std::int64_t>(u2_col) + kint4_delta,
+          return wrap_pos(static_cast<std::int64_t>(u4_col) + kint4_delta,
                           0x100);
         }};
     const bool kb_r1_rel{(u2_r1w & 0x8000) != 0};
@@ -888,8 +888,8 @@ struct RpnReader {
           break;
         }
         result.b_shared = true;
-        result.u2_base_row = u2_next();
-        result.u2_base_col = u2_next();
+        result.u4_base_row = u2_next();
+        result.u4_base_col = u2_next();
         continue;
       }
       if (ku1_ptg == ku1_ptg_space) {
@@ -1276,8 +1276,8 @@ struct RpnReader {
 };
 
 struct RefField {
-  std::uint16_t u2_row{0};
-  std::uint16_t u2_col{0};
+  std::uint32_t u4_row{0};
+  std::uint32_t u4_col{0};
   bool b_abs_row{false};
   bool b_abs_col{false};
 };
@@ -1515,8 +1515,8 @@ auto parse_ref_word(std::string_view str_word) -> std::optional<RefField> {
   if (u8_row == 0) {
     return std::nullopt;
   }
-  ref.u2_col = static_cast<std::uint16_t>(*o_col);
-  ref.u2_row = static_cast<std::uint16_t>(u8_row - 1);
+  ref.u4_col = static_cast<std::uint16_t>(*o_col);
+  ref.u4_row = static_cast<std::uint16_t>(u8_row - 1);
   return ref;
 }
 
@@ -1895,8 +1895,8 @@ struct Parser {
           if (!o_ref2) {
             return fail_msg("formula range second ref invalid");
           }
-          if (o_ref->u2_row > o_ref2->u2_row ||
-              o_ref->u2_col > o_ref2->u2_col) {
+          if (o_ref->u4_row > o_ref2->u4_row ||
+              o_ref->u4_col > o_ref2->u4_col) {
             return fail_msg("formula range inverted");
           }
           st_pos += 1;
@@ -1939,9 +1939,9 @@ struct Parser {
 };
 
 auto ref_word_flags(const RefField& ref) -> std::pair<std::uint16_t, std::uint16_t> {
-  const std::uint16_t ku2_rw{ref.u2_row};
+  const std::uint16_t ku2_rw{static_cast<std::uint16_t>(ref.u4_row)};
   const std::uint16_t ku2_cl{static_cast<std::uint16_t>(
-      ref.u2_col | (ref.b_abs_row ? 0 : 0x8000) |
+      ref.u4_col | (ref.b_abs_row ? 0 : 0x8000) |
       (ref.b_abs_col ? 0 : 0x4000))};
   return {ku2_rw, ku2_cl};
 }
@@ -2078,8 +2078,8 @@ auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
   return {};
 }
 
-auto decode_rpn_impl(std::span<const std::byte> sp_rpn, std::uint16_t u2_row,
-                     std::uint16_t u2_col, bool b_biff5,
+auto decode_rpn_impl(std::span<const std::byte> sp_rpn, std::uint32_t u4_row,
+                     std::uint32_t u4_col, bool b_biff5,
                      std::uint16_t u2_codepage, std::int32_t int4_drow,
                      std::int32_t int4_dcol,
                      std::span<const std::byte> sp_array)
@@ -2089,8 +2089,8 @@ auto decode_rpn_impl(std::span<const std::byte> sp_rpn, std::uint16_t u2_row,
   }
   RpnReader reader;
   reader.sp = sp_rpn;
-  reader.u2_row = u2_row;
-  reader.u2_col = u2_col;
+  reader.u4_row = u4_row;
+  reader.u4_col = u4_col;
   reader.b_biff5 = b_biff5;
   reader.u2_codepage = u2_codepage;
   reader.int4_drow = int4_drow;
@@ -2101,26 +2101,26 @@ auto decode_rpn_impl(std::span<const std::byte> sp_rpn, std::uint16_t u2_row,
 
 }
 
-auto decode_rpn(std::span<const std::byte> sp_rpn, std::uint16_t u2_row,
-                std::uint16_t u2_col, bool b_biff5,
+auto decode_rpn(std::span<const std::byte> sp_rpn, std::uint32_t u4_row,
+                std::uint32_t u4_col, bool b_biff5,
                 std::span<const std::byte> sp_array,
                 std::uint16_t u2_codepage) -> std::optional<RpnText> {
-  return decode_rpn_impl(sp_rpn, u2_row, u2_col, b_biff5, u2_codepage, 0, 0,
+  return decode_rpn_impl(sp_rpn, u4_row, u4_col, b_biff5, u2_codepage, 0, 0,
                          sp_array);
 }
 
 auto decode_rpn_member(std::span<const std::byte> sp_rpn,
-                       std::uint16_t u2_row, std::uint16_t u2_col,
-                       std::uint16_t u2_base_row, std::uint16_t u2_base_col,
+                       std::uint32_t u4_row, std::uint32_t u4_col,
+                       std::uint32_t u4_base_row, std::uint32_t u4_base_col,
                        bool b_biff5, std::uint16_t u2_codepage,
                        std::span<const std::byte> sp_array)
     -> std::optional<RpnText> {
   return decode_rpn_impl(
-      sp_rpn, u2_row, u2_col, b_biff5, u2_codepage,
-      static_cast<std::int32_t>(u2_row) -
-          static_cast<std::int32_t>(u2_base_row),
-      static_cast<std::int32_t>(u2_col) -
-          static_cast<std::int32_t>(u2_base_col),
+      sp_rpn, u4_row, u4_col, b_biff5, u2_codepage,
+      static_cast<std::int32_t>(u4_row) -
+          static_cast<std::int32_t>(u4_base_row),
+      static_cast<std::int32_t>(u4_col) -
+          static_cast<std::int32_t>(u4_base_col),
       sp_array);
 }
 
