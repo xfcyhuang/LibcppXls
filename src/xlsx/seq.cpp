@@ -160,16 +160,9 @@ namespace {
                             ? static_cast<char>(ch - 'A' + 'a')
                             : ch);
   }
-  for (const ZipEntry& entry : zf.vec_entries) {
-    std::string str_entry;
-    str_entry.reserve(entry.str_name.size());
-    for (const char ch : entry.str_name) {
-      str_entry.push_back(ch >= 'A' && ch <= 'Z'
-                              ? static_cast<char>(ch - 'A' + 'a')
-                              : ch);
-    }
-    if (str_entry == str_lower) {
-      return &entry;
+  for (std::size_t st_i{0}; st_i < zf.vec_entries.size(); ++st_i) {
+    if (zf.vec_lower[st_i] == str_lower) {
+      return &zf.vec_entries[st_i];
     }
   }
   return nullptr;
@@ -351,8 +344,7 @@ namespace {
 }
 
 [[nodiscard]] auto fn_seq_init(SeqStream& stream) -> core::Result<void> {
-  std::vector<std::byte> vec_copy{stream.vec_zip};
-  auto res_zf{zip_open_owned(std::move(vec_copy))};
+  auto res_zf{zip_open_owned(std::move(stream.vec_zip))};
   if (!res_zf) {
     return std::unexpected{res_zf.error()};
   }
@@ -663,7 +655,9 @@ auto seq_cell_next(SeqStream& stream)
     }
     const std::uint32_t u4_row{stream.u4_next_row};
     std::uint32_t u4_col{stream.u4_next_col};
-    if (const auto opt_r{core::xml_attr_view(cur, "r")}) {
+    const core::XmlPick3 pick{core::xml_attr_pick3(cur, "r", "t", "s")};
+    const auto opt_r{pick.opt_a};
+    if (opt_r) {
       std::uint32_t u4_letters{0};
       std::size_t st_i{0};
       for (; st_i < opt_r->size() && (*opt_r)[st_i] >= 'A' &&
@@ -703,10 +697,10 @@ auto seq_cell_next(SeqStream& stream)
     }
     stream.u4_next_col = u4_col + 1;
 
-    const auto opt_t{core::xml_attr_view(cur, "t")};
+    const auto opt_t{pick.opt_b};
     const std::string_view str_type{opt_t ? *opt_t : std::string_view{"n"}};
     std::uint16_t u2_xf{0};
-    if (const auto opt_s{core::xml_attr_view(cur, "s")}) {
+    if (const auto opt_s{pick.opt_c}) {
       std::uint32_t u4_style{0};
       const auto res_num{std::from_chars(opt_s->data(),
                                          opt_s->data() + opt_s->size(),

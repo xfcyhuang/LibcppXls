@@ -3,6 +3,7 @@ import std;
 #include "synth.hpp"
 #include "xls/reader.hpp"
 #include "xlsx/reader.hpp"
+#include "core/ooxml_crypt.hpp"
 #include "xlsx/seq.hpp"
 
 namespace {
@@ -94,5 +95,15 @@ auto main() -> int {
     std::println("speedup: {:.2f}x",
                  static_cast<double>(ms_full) / static_cast<double>(ms_seq));
   }
+
+  const std::vector<std::byte> vec_salt(16, std::byte{0x41});
+  const auto tk0{now_ms()};
+  for (int i{0}; i < 3; ++i) {
+    (void)cppxls::core::ooxml_agile_key(vec_salt, "SHA512", 100000, 256,
+                                        vec_salt, "bench-pw");
+  }
+  const auto tk1{now_ms()};
+  std::println("agile kdf spin=100000: {} ms/run",
+               (tk1 - tk0).count() / 3);
   return 0;
 }

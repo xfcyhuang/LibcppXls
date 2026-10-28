@@ -42,4 +42,14 @@ struct XmlCursor {
 
 [[nodiscard]] auto xml_had_error(const XmlCursor& cur) -> bool;
 
+struct XmlPick3 {
+  std::optional<std::string_view> opt_a{};
+  std::optional<std::string_view> opt_b{};
+  std::optional<std::string_view> opt_c{};
+};
+
+[[nodiscard]] auto xml_attr_pick3(const XmlCursor& cur, std::string_view str_a,
+                                  std::string_view str_b,
+                                  std::string_view str_c) -> XmlPick3;
+
 }

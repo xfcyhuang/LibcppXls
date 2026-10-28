@@ -135,24 +135,35 @@ auto fn_ecb_enc(AesBox& box, std::span<const std::byte> sp_in,
                       sp_in.size() / kSt_block);
 }
 
+[[nodiscard]] auto fn_cbc_dec_box(AesBox& box,
+                                  std::span<const std::byte> sp_iv,
+                                  std::span<const std::byte> sp_data)
+    -> std::vector<std::byte> {
+  std::vector<std::byte> vec_dec(sp_data.size());
+  if (!sp_data.empty()) {
+    fn_ecb_dec(box, sp_data, vec_dec.data());
+  }
+  std::vector<std::byte> vec_out;
+  vec_out.reserve(sp_data.size());
+  std::span<const std::byte> sp_prev{sp_iv};
+  for (std::size_t st_off{0}; st_off < sp_data.size(); st_off += kSt_block) {
+    const std::span<const std::byte> sp_cipher{sp_data.data() + st_off,
+                                               kSt_block};
+    const std::span<const std::byte> sp_plain{vec_dec.data() + st_off,
+                                              kSt_block};
+    std::ranges::transform(sp_plain, sp_prev, std::back_inserter(vec_out),
+                           std::bit_xor<std::byte>{});
+    sp_prev = sp_cipher;
+  }
+  return vec_out;
+}
+
 [[nodiscard]] auto fn_cbc_dec(std::span<const std::byte> sp_key,
                               std::span<const std::byte> sp_iv,
                               std::span<const std::byte> sp_data)
     -> std::vector<std::byte> {
   AesBox box{fn_aes_new(sp_key)};
-  std::vector<std::byte> vec_prev{sp_iv.begin(), sp_iv.end()};
-  std::vector<std::byte> vec_out;
-  vec_out.reserve(sp_data.size());
-  std::vector<std::byte> vec_tmp(kSt_block);
-  for (std::size_t st_off{0}; st_off < sp_data.size(); st_off += kSt_block) {
-    const std::span<const std::byte> sp_block{sp_data.data() + st_off,
-                                              kSt_block};
-    fn_ecb_dec(box, sp_block, vec_tmp.data());
-    std::ranges::transform(vec_tmp, vec_prev, std::back_inserter(vec_out),
-                           std::bit_xor<std::byte>{});
-    std::ranges::copy(sp_block, vec_prev.begin());
-  }
-  return vec_out;
+  return fn_cbc_dec_box(box, sp_iv, sp_data);
 }
 
 [[nodiscard]] auto fn_pw16(std::string_view str_pw) -> std::vector<std::byte> {
@@ -408,14 +419,41 @@ struct StdPlan {
   return {};
 }
 
+auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
+  if (vec_out.size() != box.st_size) {
+    vec_out.resize(box.st_size);
+  }
+  switch (box.e_kind) {
+    case HKind::eSha1:
+      botanc::sha1_final(box.up.get(),
+                         reinterpret_cast<std::uint8_t*>(vec_out.data()));
+      break;
+    case HKind::eSha256:
+      botanc::sha256_final(box.up.get(),
+                           reinterpret_cast<std::uint8_t*>(vec_out.data()));
+      break;
+    case HKind::eSha512:
+      botanc::sha512_final(box.up.get(),
+                           reinterpret_cast<std::uint8_t*>(vec_out.data()));
+      break;
+  }
+}
+
 [[nodiscard]] auto fn_spin_hash(HKind e_hash, std::span<const std::byte> sp_pw,
                                 std::span<const std::byte> sp_salt,
                                 std::uint32_t u4_spin)
     -> std::vector<std::byte> {
-  std::vector<std::byte> vec_h{fn_hash(e_hash, sp_salt, sp_pw)};
+  HashBox box{fn_hash_new(e_hash)};
+  fn_hash_update(box, sp_salt);
+  fn_hash_update(box, sp_pw);
+  std::vector<std::byte> vec_h{fn_hash_final(box)};
+  std::vector<std::byte> vec_buf{vec_h};
   for (std::uint32_t u4_i{0}; u4_i < u4_spin; ++u4_i) {
     const auto arr_i{fn_u32(u4_i)};
-    vec_h = fn_hash(e_hash, arr_i, vec_h);
+    fn_hash_update(box, arr_i);
+    fn_hash_update(box, vec_h);
+    fn_final_into(box, vec_buf);
+    vec_h.swap(vec_buf);
   }
   return vec_h;
 }
@@ -467,15 +505,15 @@ struct StdPlan {
   std::vector<std::byte> vec_out;
   vec_out.reserve(u8_total);
   std::uint64_t u8_remaining{u8_total};
+  AesBox box_secret{fn_aes_new(vec_secret)};
   for (std::size_t st_off{0}; st_off < sp_body.size(); st_off += kSt_segment) {
     const std::size_t kst_take{
         std::min(kSt_segment, sp_body.size() - st_off)};
     const auto arr_idx{fn_u32(st_off / kSt_segment)};
     const std::vector<std::byte> vec_iv_raw{
         fn_hash(plan.e_hash, plan.vec_key_salt, arr_idx)};
-    const std::vector<std::byte> vec_plain{fn_cbc_dec(
-        vec_secret,
-        std::span<const std::byte>{vec_iv_raw.data(), kSt_block},
+    const std::vector<std::byte> vec_plain{fn_cbc_dec_box(
+        box_secret, std::span<const std::byte>{vec_iv_raw.data(), kSt_block},
         std::span<const std::byte>{sp_body.data() + st_off, kst_take})};
     const std::size_t kst_keep{
         static_cast<std::size_t>(std::min<std::uint64_t>(u8_remaining,

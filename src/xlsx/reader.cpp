@@ -93,17 +93,6 @@ struct A1Ref {
   return str_out;
 }
 
-[[nodiscard]] auto fn_lower(std::string_view str_in) -> std::string {
-  std::string str_out;
-  str_out.reserve(str_in.size());
-  for (const char ch : str_in) {
-    str_out.push_back(ch >= 'A' && ch <= 'Z'
-                          ? static_cast<char>(ch - 'A' + 'a')
-                          : ch);
-  }
-  return str_out;
-}
-
 [[nodiscard]] auto fn_parse_a1(std::string_view str_ref)
     -> std::optional<A1Ref> {
   if (str_ref.empty() || str_ref.size() > 10) {
@@ -265,10 +254,16 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
   if (const ZipEntry* p_exact{zip_find(zf, str_name)}) {
     return p_exact;
   }
-  const std::string str_lower{fn_lower(str_name)};
-  for (const ZipEntry& entry : zf.vec_entries) {
-    if (fn_lower(entry.str_name) == str_lower) {
-      return &entry;
+  std::string str_lower;
+  str_lower.reserve(str_name.size());
+  for (const char ch : str_name) {
+    str_lower.push_back(ch >= 'A' && ch <= 'Z'
+                            ? static_cast<char>(ch - 'A' + 'a')
+                            : ch);
+  }
+  for (std::size_t st_i{0}; st_i < zf.vec_entries.size(); ++st_i) {
+    if (zf.vec_lower[st_i] == str_lower) {
+      return &zf.vec_entries[st_i];
     }
   }
   return nullptr;
@@ -288,6 +283,8 @@ struct SharedMaster {
   std::string str_formula;
   std::uint32_t u4_row{0};
   std::uint32_t u4_col{0};
+  std::optional<std::vector<std::byte>> opt_rgce{};
+  bool b_rgce_tried{false};
 };
 
 struct SharedPend {
@@ -297,7 +294,7 @@ struct SharedPend {
 };
 
 struct SheetCells {
-  std::map<std::uint32_t, std::map<std::uint32_t, Cell>> map_rows;
+  std::deque<Cell> deq_cells;
   std::vector<SharedPend> vec_shared;
   std::map<std::uint32_t, SharedMaster> map_shared;
   std::uint32_t u4_maxrow{0};
@@ -312,7 +309,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   if (u4_col > cells.u4_maxcol) {
     cells.u4_maxcol = u4_col;
   }
-  Cell& cell{cells.map_rows[u4_row][u4_col]};
+  Cell& cell{cells.deq_cells.emplace_back()};
   cell.u4_row = u4_row;
   cell.u4_col = u4_col;
   return cell;
@@ -656,6 +653,29 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
     }
   }
 
+  std::vector<const Cell*> vec_ptr;
+  vec_ptr.reserve(cells.deq_cells.size());
+  for (const Cell& cell : cells.deq_cells) {
+    vec_ptr.push_back(&cell);
+  }
+  std::stable_sort(vec_ptr.begin(), vec_ptr.end(),
+                   [](const Cell* p_a, const Cell* p_b) {
+                     return p_a->u4_row != p_b->u4_row
+                                ? p_a->u4_row < p_b->u4_row
+                                : p_a->u4_col < p_b->u4_col;
+                   });
+  std::vector<Cell> vec_sorted;
+  vec_sorted.reserve(vec_ptr.size());
+  for (const Cell* p_cell : vec_ptr) {
+    if (!vec_sorted.empty() &&
+        vec_sorted.back().u4_row == p_cell->u4_row &&
+        vec_sorted.back().u4_col == p_cell->u4_col) {
+      vec_sorted.back() = *p_cell;
+    } else {
+      vec_sorted.push_back(*p_cell);
+    }
+  }
+
   for (const MergeRange& range : vec_merges) {
     ws.vec_merges.push_back(range);
     if (range.u4_r2 > cells.u4_maxrow) {
@@ -664,22 +684,49 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
     if (range.u4_c2 > cells.u4_maxcol) {
       cells.u4_maxcol = range.u4_c2;
     }
-    Cell& anchor{fn_touch(cells, range.u4_r1, range.u4_c1)};
-    anchor.u4_rowspan = range.u4_r2 - range.u4_r1 + 1;
-    anchor.u4_colspan = range.u4_c2 - range.u4_c1 + 1;
+    const auto it_anchor{std::lower_bound(
+        vec_sorted.begin(), vec_sorted.end(), range.u4_r1,
+        [](const Cell& cell, std::uint32_t u4_key) {
+          return cell.u4_row < u4_key;
+        })};
+    std::vector<Cell>::iterator it_cell{vec_sorted.end()};
+    for (auto it{it_anchor};
+         it != vec_sorted.end() && it->u4_row == range.u4_r1; ++it) {
+      if (it->u4_col == range.u4_c1) {
+        it_cell = it;
+        break;
+      }
+      if (it->u4_col > range.u4_c1) {
+        break;
+      }
+    }
+    if (it_cell == vec_sorted.end()) {
+      Cell blank;
+      blank.u4_row = range.u4_r1;
+      blank.u4_col = range.u4_c1;
+      blank.u4_rowspan = range.u4_r2 - range.u4_r1 + 1;
+      blank.u4_colspan = range.u4_c2 - range.u4_c1 + 1;
+      vec_sorted.insert(
+          std::upper_bound(vec_sorted.begin(), vec_sorted.end(), blank,
+                           [](const Cell& a, const Cell& b) {
+                             return a.u4_row != b.u4_row
+                                        ? a.u4_row < b.u4_row
+                                        : a.u4_col < b.u4_col;
+                           }),
+          blank);
+    } else {
+      it_cell->u4_rowspan = range.u4_r2 - range.u4_r1 + 1;
+      it_cell->u4_colspan = range.u4_c2 - range.u4_c1 + 1;
+    }
     b_data = true;
   }
 
-  if (b_data && !cells.map_rows.empty()) {
+  if (b_data && !vec_sorted.empty()) {
     ws.b_empty = false;
     ws.u4_maxcol = cells.u4_maxcol;
     ws.vec_rows.resize(static_cast<std::size_t>(cells.u4_maxrow) + 1);
-    for (const auto& [u4_row, map_cols] : cells.map_rows) {
-      RowData& row{ws.vec_rows[u4_row]};
-      row.vec_cells.reserve(map_cols.size());
-      for (const auto& [u4_col, cell] : map_cols) {
-        row.vec_cells.push_back(cell);
-      }
+    for (const Cell& cell : vec_sorted) {
+      ws.vec_rows[cell.u4_row].vec_cells.push_back(cell);
     }
   }
   for (std::size_t st_r{0}; st_r < ws.vec_rows.size(); ++st_r) {
@@ -696,12 +743,20 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
       if (cell.u4_col != pend.u4_col || cell.e_id != Record::kFormula) {
         continue;
       }
-      const SharedMaster& master{it_find->second};
-      const auto res_rgce{formula::encode_rpn(master.str_formula)};
-      if (res_rgce) {
+      SharedMaster& master{it_find->second};
+      if (!master.b_rgce_tried) {
+        const auto res_rgce{formula::encode_rpn(master.str_formula)};
+        if (res_rgce) {
+          master.opt_rgce = std::move(*res_rgce);
+        } else {
+          master.opt_rgce.reset();
+        }
+        master.b_rgce_tried = true;
+      }
+      if (master.opt_rgce) {
         const auto o_member{formula::decode_rpn_member(
-            *res_rgce, pend.u4_row, pend.u4_col, master.u4_row, master.u4_col,
-            false, 1200, {})};
+            *master.opt_rgce, pend.u4_row, pend.u4_col, master.u4_row,
+            master.u4_col, false, 1200, {})};
         cell.opt_formula = o_member && !o_member->str_formula.empty()
                                ? std::move(o_member->str_formula)
                                : master.str_formula;
@@ -1188,12 +1243,14 @@ auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode,
                    "xlsx: file is not encrypted");
   }
   Workbook wb;
-  wb.vec_stream = vec_zip;
-  const auto res_zf{fn_zip_open_copy(wb.vec_stream)};
+  auto res_zf{zip_open_owned(std::move(vec_zip))};
   if (!res_zf) {
     return std::unexpected{res_zf.error()};
   }
-  const ZipFile& zf{*res_zf};
+  const std::shared_ptr<ZipFile> sp_zf{
+      std::make_shared<ZipFile>(std::move(*res_zf))};
+  wb.sp_xlsx_zip = sp_zf;
+  const ZipFile& zf{*sp_zf};
 
   std::map<std::string, std::string> map_types;
   {
@@ -1360,11 +1417,18 @@ auto xlsx_container_to_zip(std::vector<std::byte> vec_data,
 
 auto parse_xlsx_worksheet(const Workbook& wb, std::size_t st_idx)
     -> core::Result<Worksheet> {
-  const auto res_zf{fn_zip_open_copy(wb.vec_stream)};
-  if (!res_zf) {
-    return std::unexpected{res_zf.error()};
+  const ZipFile* p_zf{
+      static_cast<const ZipFile*>(wb.sp_xlsx_zip.get())};
+  std::optional<ZipFile> opt_fallback;
+  if (p_zf == nullptr) {
+    auto res_zf{fn_zip_open_copy(wb.vec_stream)};
+    if (!res_zf) {
+      return std::unexpected{res_zf.error()};
+    }
+    opt_fallback = std::move(*res_zf);
+    p_zf = &*opt_fallback;
   }
-  const auto res_bytes{fn_read_part(*res_zf, wb.vec_xlsx_parts[st_idx])};
+  const auto res_bytes{fn_read_part(*p_zf, wb.vec_xlsx_parts[st_idx])};
   if (!res_bytes) {
     return std::unexpected{res_bytes.error()};
   }

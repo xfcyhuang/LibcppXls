@@ -280,7 +280,7 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     xlsx_agile_kat xlsx_std_kat xlsx_agile_roundtrip xlsx_agile_wrong_pw
     xlsx_agile_no_pw xlsx_std_roundtrip xlsx_enc_bad_version
     xlsx_seq_basic xlsx_seq_types xlsx_seq_multisheet xlsx_seq_encrypted
-    xlsx_seq_bad)
+    xlsx_seq_bad xlsx_dup_lastwins)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 

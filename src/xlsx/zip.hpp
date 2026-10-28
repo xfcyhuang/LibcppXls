@@ -18,6 +18,7 @@ struct ZipEntry {
 struct ZipFile {
   std::vector<std::byte> vec_data;
   std::vector<ZipEntry> vec_entries;
+  std::vector<std::string> vec_lower;
 };
 
 [[nodiscard]] auto zip_open_owned(std::vector<std::byte> vec_data)

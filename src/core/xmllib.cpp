@@ -153,6 +153,52 @@ int reader_attr_view(void* p_reader, const char* p_name,
   return i_found;
 }
 
+int reader_attr_pick3(void* p_reader, const char* p_n1, const char* p_n2,
+                      const char* p_n3, const char** pp_o1,
+                      const char** pp_o2, const char** pp_o3) {
+  ReaderBox* p_box{fn_box(p_reader)};
+  *pp_o1 = nullptr;
+  *pp_o2 = nullptr;
+  *pp_o3 = nullptr;
+  if (xmlTextReaderMoveToFirstAttribute(p_box->p_reader) != 1) {
+    return 0;
+  }
+  int i_found{0};
+  do {
+    const xmlChar* p_attr{xmlTextReaderConstLocalName(p_box->p_reader)};
+    if (p_attr == nullptr) {
+      continue;
+    }
+    const char* p_val{reinterpret_cast<const char*>(
+        xmlTextReaderConstValue(p_box->p_reader))};
+    if (p_val == nullptr) {
+      p_val = "";
+    }
+    if (*pp_o1 == nullptr &&
+        xmlStrcmp(p_attr, reinterpret_cast<const xmlChar*>(p_n1)) == 0) {
+      *pp_o1 = p_val;
+      ++i_found;
+    } else if (*pp_o2 == nullptr &&
+               xmlStrcmp(p_attr, reinterpret_cast<const xmlChar*>(p_n2)) ==
+                   0) {
+      *pp_o2 = p_val;
+      ++i_found;
+    } else if (p_n3 != nullptr && *pp_o3 == nullptr &&
+               xmlStrcmp(p_attr, reinterpret_cast<const xmlChar*>(p_n3)) ==
+                   0) {
+      *pp_o3 = p_val;
+      ++i_found;
+    }
+    if ((*pp_o1 != nullptr || p_n1 == nullptr) &&
+        (*pp_o2 != nullptr || p_n2 == nullptr) &&
+        (*pp_o3 != nullptr || p_n3 == nullptr)) {
+      break;
+    }
+  } while (xmlTextReaderMoveToNextAttribute(p_box->p_reader) == 1);
+  xmlTextReaderMoveToElement(p_box->p_reader);
+  return i_found;
+}
+
 void attr_free(void* p_value) {
   if (p_value != nullptr) {
     xmlFree(p_value);

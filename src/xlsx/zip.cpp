@@ -105,6 +105,17 @@ auto zip_open_owned(std::vector<std::byte> vec_data) -> core::Result<ZipFile> {
     zf.vec_entries.push_back(std::move(entry));
     st_pos = st_next;
   }
+  zf.vec_lower.reserve(zf.vec_entries.size());
+  for (const ZipEntry& entry : zf.vec_entries) {
+    std::string str_low;
+    str_low.reserve(entry.str_name.size());
+    for (const char ch : entry.str_name) {
+      str_low.push_back(ch >= 'A' && ch <= 'Z'
+                            ? static_cast<char>(ch - 'A' + 'a')
+                            : ch);
+    }
+    zf.vec_lower.push_back(std::move(str_low));
+  }
   zf.vec_data = std::move(vec_data);
   return zf;
 }

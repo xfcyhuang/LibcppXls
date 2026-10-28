@@ -120,6 +120,7 @@ struct Workbook {
   std::vector<FormatInfo> vec_formats;
   std::vector<XfInfo> vec_xfs;
   std::vector<std::string> vec_xlsx_parts;
+  std::shared_ptr<void> sp_xlsx_zip{};
   std::uint16_t u2_active_sheet{0};
   std::uint16_t u2_codepage{0};
   bool b_1904{false};

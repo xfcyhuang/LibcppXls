@@ -2914,7 +2914,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 141> karr_cases{
+constexpr std::array<std::string_view, 142> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -2990,6 +2990,8 @@ constexpr std::array<std::string_view, 141> karr_cases{
     "xlsx_seq_multisheet",
     "xlsx_seq_encrypted",
     "xlsx_seq_bad"
+,
+    "xlsx_dup_lastwins"
 };
 
 auto case_crypt_vectors() -> int {
@@ -4797,7 +4799,37 @@ auto case_xlsx_seq_bad() -> int {
              : 1;
 }
 
+auto case_xlsx_dup_lastwins() -> int {
+  XlsxSpec spec;
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\">"
+      "<c r=\"A1\"><v>1</v></c>"
+      "<c r=\"A1\" t=\"inlineStr\"><is><t>later</t></is></c>"
+      "<c r=\"A1\"><v>7.5</v></c>"
+      "<c r=\"B1\"><v>2</v></c>"
+      "</row></sheetData>";
+  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  const cppxls::xls::Cell* p_a1{sheet_cell(*res, 0, 0)};
+  const cppxls::xls::Cell* p_b1{sheet_cell(*res, 0, 1)};
+  if (p_a1 == nullptr || p_b1 == nullptr) {
+    return 1;
+  }
+  if (res->vec_rows[0].vec_cells.size() != 2) {
+    std::println("dup cells not deduped: {}",
+                 res->vec_rows[0].vec_cells.size());
+    return 1;
+  }
+  return p_a1->fp8_value == 7.5 && p_a1->e_id == cppxls::xls::Record::kNumber
+             ? 0
+             : 1;
+}
+
 auto run_case(std::string_view str_case) -> int {
+  if (str_case == "xlsx_dup_lastwins") {
+    return case_xlsx_dup_lastwins();
+  }
+
   if (str_case == "xlsx_seq_basic") {
     return case_xlsx_seq_basic();
   }
