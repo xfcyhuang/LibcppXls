@@ -249,7 +249,9 @@ auto ror5(std::uint8_t u1_v) -> std::uint8_t {
 }
 
 auto xor_key_method1(std::u16string_view str16_pw) -> std::uint16_t {
-  std::uint16_t u2_key{karr_xor_initial.at(str16_pw.size() - 1)};
+  // 空密码由调用方先行拒绝；此处兜底防 size()-1 回绕
+  const std::size_t st_len{str16_pw.empty() ? 1 : str16_pw.size()};
+  std::uint16_t u2_key{karr_xor_initial.at(st_len - 1)};
   std::size_t st_elem{0x68};
   for (std::size_t st_c{str16_pw.size()}; st_c-- > 0;) {
     std::uint32_t u4_ch{str16_pw[st_c]};

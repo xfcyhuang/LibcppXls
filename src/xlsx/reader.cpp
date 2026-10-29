@@ -358,15 +358,18 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
       if (*res_kind != core::XmlKind::eElem) {
         continue;
       }
+      // str_name 视图经 fn_read_text 推进后失效，先固化为布尔再进入子树
       const std::string_view str_name{core::xml_local_name(cur)};
-      if (str_name == "v" || str_name == "is") {
+      const bool b_name_v{str_name == "v"};
+      const bool b_name_is{str_name == "is"};
+      if (b_name_v || b_name_is) {
         const auto res_text{fn_read_text(cur)};
         if (!res_text) {
           return std::unexpected{res_text.error()};
         }
-        if (str_name == "v" && str_v.empty()) {
+        if (b_name_v && str_v.empty()) {
           str_v = std::move(*res_text);
-        } else if (str_name == "is") {
+        } else if (b_name_is) {
           str_v = std::move(*res_text);
         }
       } else if (str_name == "f") {
@@ -626,8 +629,8 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
             info.u2_first = static_cast<std::uint16_t>(*opt_min - 1);
             info.u2_last = static_cast<std::uint16_t>(*opt_max - 1);
             if (opt_width && *opt_width >= 0.0 && *opt_width < 256.0) {
-              info.u2_width =
-                  static_cast<std::uint16_t>(*opt_width * 256.0 + 0.5);
+              info.u2_width = static_cast<std::uint16_t>(std::min(
+                  *opt_width * 256.0 + 0.5, 65535.0));
             }
             if (fn_attr_flag(cur, "hidden")) {
               info.u2_flags |= 0x0001;
@@ -643,8 +646,8 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
       std::optional<double> opt_width;
       fn_attr_fp(cur, "defaultColWidth", opt_width);
       if (opt_width && *opt_width >= 0.0 && *opt_width < 256.0) {
-        ws.u2_defcolwidth =
-            static_cast<std::uint16_t>(*opt_width * 256.0 + 0.5);
+        ws.u2_defcolwidth = static_cast<std::uint16_t>(
+            std::min(*opt_width * 256.0 + 0.5, 65535.0));
       }
       if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
         return std::unexpected{res_skip.error()};
@@ -1516,6 +1519,9 @@ auto xlsx_container_to_zip(std::vector<std::byte> vec_data,
 
 auto parse_xlsx_worksheet(const Workbook& wb, std::size_t st_idx)
     -> core::Result<Worksheet> {
+  if (st_idx >= wb.vec_xlsx_parts.size()) {
+    return fn_fail(core::ErrorCode::kInvalid, "xlsx: bad sheet index");
+  }
   const ZipFile* p_zf{
       static_cast<const ZipFile*>(wb.sp_xlsx_zip.get())};
   std::optional<ZipFile> opt_fallback;

@@ -9,6 +9,9 @@ import std;
 
 namespace cppxls::xlsx {
 
+// str_text/str_formula 为借用视图：t="s" 指向 stream.vec_sst（预载后稳定），
+// 其余（t="str"/inlineStr/公式文本）指向 stream.str_scratch*——两者均在下一次
+// seq_cell_next（或任何推进 stream 的调用）后失效，消费方须即时拷贝。
 struct SeqCell {
   std::uint32_t u4_row{0};
   std::uint32_t u4_col{0};

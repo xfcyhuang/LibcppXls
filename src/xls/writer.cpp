@@ -74,10 +74,9 @@ auto default_font() -> WriteFont {
   return font;
 }
 
-auto font_rec(const WriteFont& font, bool b_validate)
-    -> core::Result<std::vector<std::byte>> {
+auto font_rec(const WriteFont& font) -> core::Result<std::vector<std::byte>> {
   const std::u16string str16{core::encode_utf16(font.str_name)};
-  if (b_validate && str16.size() > kst_font_name_units_max) {
+  if (str16.size() > kst_font_name_units_max) {
     return core::fail(core::ErrorCode::kInvalid, "font name too long");
   }
   OutBytes body;
@@ -265,7 +264,7 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
       if (cell.opt_str) {
         str16_scratch.clear();
         core::encode_utf16_to(str16_scratch, *cell.opt_str);
-        if (b_validate && str16_scratch.size() > kst_label_chars_max) {
+        if (str16_scratch.size() > kst_label_chars_max) {
           return core::fail(core::ErrorCode::kInvalid,
                             "inline string too long: " + ws.str_name);
         }
@@ -357,7 +356,7 @@ auto globals_size(const std::vector<std::u16string>& vec_names,
 
 auto serialize_globals(const std::vector<std::u16string>& vec_names,
                        const std::vector<std::uint32_t>& vec_positions,
-                       const WriteWorkbook& wb, bool b_validate,
+                       const WriteWorkbook& wb,
                        const std::vector<std::byte>& vec_file_pass)
     -> core::Result<std::vector<std::byte>> {
   OutBytes out;
@@ -379,14 +378,14 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
   out.bytes(rec(ku2_rec_window1, std::move(win.vec)));
 
   if (wb.vec_fonts.empty()) {
-    auto res_font{font_rec(default_font(), b_validate)};
+    auto res_font{font_rec(default_font())};
     if (!res_font) {
       return std::unexpected{res_font.error()};
     }
     out.bytes(std::move(*res_font));
   } else {
     for (const WriteFont& font : wb.vec_fonts) {
-      auto res_font{font_rec(font, b_validate)};
+      auto res_font{font_rec(font)};
       if (!res_font) {
         return std::unexpected{res_font.error()};
       }
@@ -452,6 +451,10 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
   std::set<std::u16string> set_seen;
   for (const WriteSheet& ws : wb.vec_sheets) {
     const std::u16string str16{core::encode_utf16(ws.str_name)};
+    if (str16.empty() || str16.size() > kst_name_units_max) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "sheet name length out of range: " + ws.str_name);
+    }
     if (b_validate) {
       if (ws.str_name.find_first_of(kstr_name_bad) != std::string::npos) {
         return core::fail(core::ErrorCode::kInvalid,
@@ -471,10 +474,6 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
       if (b_bad_units) {
         return core::fail(core::ErrorCode::kInvalid,
                           "sheet name has illegal character: " + ws.str_name);
-      }
-      if (str16.empty() || str16.size() > kst_name_units_max) {
-        return core::fail(core::ErrorCode::kInvalid,
-                          "sheet name length out of range: " + ws.str_name);
       }
       if (!set_seen.insert(str16).second) {
         return core::fail(core::ErrorCode::kInvalid,
@@ -518,7 +517,7 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
     }
   }
 
-  auto res_globals{serialize_globals(vec_names, vec_positions, wb, b_validate,
+  auto res_globals{serialize_globals(vec_names, vec_positions, wb,
                                      vec_file_pass)};
   if (!res_globals) {
     return std::unexpected{res_globals.error()};

@@ -2917,7 +2917,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 156> karr_cases{
+constexpr std::array<std::string_view, 162> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3009,7 +3009,13 @@ constexpr std::array<std::string_view, 156> karr_cases{
     "ro_formulas",
     "ro_err_named",
     "ro_iter_rows",
-    "ro_fast_styles"
+    "ro_fast_styles",
+    "seq_value_long",
+    "xlsx_agile_bad_fields",
+    "xlsx_agile_long_secret",
+    "xlsx_col_width_edge",
+    "xlsx_worksheet_bad_idx",
+    "write_fast_long_label"
 };
 
 auto case_crypt_vectors() -> int {
@@ -4426,15 +4432,19 @@ auto t_spin(std::span<const std::byte> sp_pw, std::span<const std::byte> sp_salt
 }
 
 auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
-                 std::uint32_t u4_spin) -> std::vector<std::byte> {
+                 std::uint32_t u4_spin,
+                 std::size_t kst_secret_units = 32)
+    -> std::vector<std::byte> {
   const std::vector<std::byte> vec_pw_salt{
       t_hex("000102030405060708090a0b0c0d0e0f")};
   const std::vector<std::byte> vec_key_salt{
       t_hex("101112131415161718191a1b1c1d1e1f")};
   const std::vector<std::byte> vec_ver_in{t_hex(
       "202122232425262728292a2b2c2d2e2f")};
-  const std::vector<std::byte> vec_secret{t_hex(
-      "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f")};
+  std::vector<std::byte> vec_secret{};
+  for (std::size_t st_i{0}; st_i < kst_secret_units; ++st_i) {
+    vec_secret.push_back(static_cast<std::byte>(0x30 + st_i));
+  }
   const std::vector<std::byte> vec_h{
       t_spin(t_pw16(str_pw), vec_pw_salt, u4_spin)};
   const std::vector<std::byte> vec_k1{
@@ -4460,10 +4470,14 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
   for (std::size_t st_off{0}; st_off < sp_zip.size(); st_off += 4096) {
     const std::vector<std::byte> vec_iv{t_sha(
         512, vec_key_salt, t_u32b(static_cast<std::uint32_t>(st_off / 4096)))};
-    pkg.raw(t_cbc_enc(vec_secret,
-                      std::span<const std::byte>{vec_iv.data(), 16},
-                      sp_zip.subspan(
-                          st_off, std::min<std::size_t>(4096, sp_zip.size() - st_off))));
+    // 非 32 字节 secret 变体在包体解密前即被库拒绝，此处密钥切片仅为
+    // 构造合法 AES 密钥
+    pkg.raw(t_cbc_enc(
+        std::span<const std::byte>{
+            vec_secret.data(), std::min<std::size_t>(vec_secret.size(), 32)},
+        std::span<const std::byte>{vec_iv.data(), 16},
+        sp_zip.subspan(
+            st_off, std::min<std::size_t>(4096, sp_zip.size() - st_off))));
   }
   while (pkg.vec.size() < 4200) {
     pkg.u1(0);
@@ -5611,6 +5625,171 @@ auto case_ro_fast_styles() -> int {
   return 0;
 }
 
+// #65：≥16 字节 <v> 文本走 libxml2 堆分配路径，旧码在推进后使用已释放视图
+auto case_seq_value_long() -> int {
+  XlsxSpec spec;
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\">"
+      "<c r=\"A1\"><v>2.7182818284590452</v></c>"
+      "<c r=\"B1\" t=\"str\"><v>0123456789abcdefghij</v></c>"
+      "<c r=\"C1\"><v>0.30000000000000004</v></c>"
+      "</row></sheetData>";
+  auto res{cppxls::xlsx::seq_open_owned(make_xlsx(spec), {})};
+  if (!res) {
+    std::println("seq open failed: {}", res.error().str_message);
+    return 1;
+  }
+  cppxls::xlsx::SeqStream& stream{*res};
+  if (const auto res_sheet{cppxls::xlsx::seq_sheet_next(stream)};
+      !res_sheet || !*res_sheet) {
+    return 1;
+  }
+  const auto c1{cppxls::xlsx::seq_cell_next(stream)};
+  const auto c2{cppxls::xlsx::seq_cell_next(stream)};
+  const auto c3{cppxls::xlsx::seq_cell_next(stream)};
+  if (!c1 || !*c1 || (*c1)->e_id != cppxls::xls::Record::kNumber ||
+      (*c1)->fp8_value != 2.7182818284590452) {
+    std::println("long numeric wrong: {}", c1 && *c1 ? (*c1)->fp8_value : -1);
+    return 1;
+  }
+  if (!c2 || !*c2 || !(*c2)->b_text ||
+      (*c2)->str_text != "0123456789abcdefghij") {
+    std::println("long str wrong");
+    return 1;
+  }
+  if (!c3 || !*c3 || (*c3)->fp8_value != 0.30000000000000004) {
+    std::println("long numeric 2 wrong");
+    return 1;
+  }
+  return 0;
+}
+
+// #66/#67：agile 描述符敌意字段——非 16 倍数 verifier 与 hash/keyBits 交叉
+auto case_xlsx_agile_bad_fields() -> int {
+  const auto fn_info{
+      [](std::string_view str_hash, std::string_view str_ver_in) {
+        const std::string str_xml{
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+            "<encryption xmlns=\"http://schemas.microsoft.com/office/2006/"
+            "encryption\">"
+            "<keyData saltSize=\"16\" blockSize=\"16\" keyBits=\"256\" "
+            "hashSize=\"64\" cipherAlgorithm=\"AES\" "
+            "cipherChaining=\"ChainingModeCBC\" hashAlgorithm=\"SHA512\" "
+            "saltValue=\"AAAAAAAAAAAAAAAAAAAAAA==\"/>"
+            "<keyEncryptors><keyEncryptor uri=\"http://schemas.microsoft.com/"
+            "office/2006/keyEncryptor/password\">"
+            "<p:encryptedKey xmlns:p=\"http://schemas.microsoft.com/office/"
+            "2006/keyEncryptor/password\" spinCount=\"1\" saltSize=\"16\" "
+            "blockSize=\"16\" keyBits=\"256\" hashSize=\"64\" "
+            "cipherAlgorithm=\"AES\" cipherChaining=\"ChainingModeCBC\" "
+            "hashAlgorithm=\""};
+        const std::string str_tail{
+            "\" saltValue=\"AAAAAAAAAAAAAAAAAAAAAA==\" "
+            "encryptedVerifierHashInput=\""};
+        const std::string str_tail2{
+            "\" encryptedVerifierHashValue=\"AAAAAAAAAAAAAAAAAAAAAA==\" "
+            "encryptedKeyValue=\"AAAAAAAAAAAAAAAAAAAAAA==\"/>"
+            "</keyEncryptor></keyEncryptors></encryption>"};
+        std::vector<std::byte> vec_info{
+            std::byte{4}, std::byte{0}, std::byte{4}, std::byte{0},
+            std::byte{0x40}, std::byte{0}, std::byte{0}, std::byte{0}};
+        const std::string str_all{
+            str_xml + std::string{str_hash} + str_tail +
+            std::string{str_ver_in} + str_tail2};
+        for (const char ch : str_all) {
+          vec_info.push_back(static_cast<std::byte>(ch));
+        }
+        return vec_info;
+      }};
+  const std::vector<std::byte> vec_pkg(24, std::byte{0});
+  {
+    const auto res{cppxls::core::ooxml_decrypt(
+        fn_info("SHA512", "AAAAAAAAAAAA"), vec_pkg, "pw")};
+    if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+      std::println("9-byte verifier accepted");
+      return 1;
+    }
+  }
+  {
+    const auto res{cppxls::core::ooxml_decrypt(
+        fn_info("SHA1", "AAAAAAAAAAAAAAAAAAAAAA=="), vec_pkg, "pw")};
+    if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+      std::println("SHA1+256 accepted");
+      return 1;
+    }
+  }
+  return 0;
+}
+
+// #67：48 字节 encryptedKeyValue（密码校验通过后）→ 干净报错而非异常逃逸
+auto case_xlsx_agile_long_secret() -> int {
+  XlsxSpec spec;
+  const std::vector<std::byte> vec_ole{
+      t_agile_ole(make_xlsx(spec), "pw1", 64, 48)};
+  const auto res{cppxls::xlsx::open_xlsx_owned(
+      std::vector<std::byte>{vec_ole}, cppxls::xls::OpenMode::eFull, "pw1")};
+  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+    std::println("48-byte secret accepted");
+    return 1;
+  }
+  return 0;
+}
+
+// #70：width∈[255.998046875,256) 的浮点截断 UB 界——钳位后落 65535
+auto case_xlsx_col_width_edge() -> int {
+  XlsxSpec spec;
+  spec.str_sheet1 =
+      "<cols><col min=\"1\" max=\"1\" width=\"255.999\" customWidth=\"1\"/>"
+      "<col min=\"2\" max=\"2\" width=\"8.5\" customWidth=\"1\"/></cols>"
+      "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>";
+  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res || res->vec_colinfo.size() != 2 ||
+      res->vec_colinfo[0].u2_width != 65535 ||
+      res->vec_colinfo[1].u2_width != 2176) {
+    std::println("col widths wrong: {} entries",
+                 res ? res->vec_colinfo.size() : 0);
+    return 1;
+  }
+  return 0;
+}
+
+// #79：越界 sheet 索引 → kInvalid 而非 operator[] UB
+auto case_xlsx_worksheet_bad_idx() -> int {
+  XlsxSpec spec;
+  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  const auto res{cppxls::xlsx::parse_xlsx_worksheet(wb, 5)};
+  if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("bad sheet index accepted");
+    return 1;
+  }
+  return 0;
+}
+
+// #77：超长 LABEL 串在 fast 模式同样拒绝（u16 记录长回绕产出畸形文件）
+auto case_write_fast_long_label() -> int {
+  cppxls::xls::WriteWorkbook wb;
+  cppxls::xls::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_cells = {cppxls::xls::WriteCell{
+      .u4_row = 0, .u4_col = 0, .opt_str = std::string(4200, 'x')}};
+  wb.vec_sheets = {sheet};
+  const auto res_full{cppxls::xls::write_workbook_bytes(wb)};
+  if (res_full ||
+      res_full.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("full mode accepted long label");
+    return 1;
+  }
+  const auto res_fast{cppxls::xls::write_workbook_bytes(
+      wb, cppxls::xls::SaveMode::eFastWrite)};
+  if (res_fast ||
+      res_fast.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("fast mode accepted long label");
+    return 1;
+  }
+  return 0;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "xlsx_dup_lastwins") {
     return case_xlsx_dup_lastwins();
@@ -6081,6 +6260,24 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "ro_fast_styles") {
     return case_ro_fast_styles();
+  }
+  if (str_case == "seq_value_long") {
+    return case_seq_value_long();
+  }
+  if (str_case == "xlsx_agile_bad_fields") {
+    return case_xlsx_agile_bad_fields();
+  }
+  if (str_case == "xlsx_agile_long_secret") {
+    return case_xlsx_agile_long_secret();
+  }
+  if (str_case == "xlsx_col_width_edge") {
+    return case_xlsx_col_width_edge();
+  }
+  if (str_case == "xlsx_worksheet_bad_idx") {
+    return case_xlsx_worksheet_bad_idx();
+  }
+  if (str_case == "write_fast_long_label") {
+    return case_write_fast_long_label();
   }
   std::println("unknown case: {}", str_case);
   return 2;

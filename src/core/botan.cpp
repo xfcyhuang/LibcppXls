@@ -4,7 +4,6 @@
 
 #include <array>
 #include <memory>
-#include <stdexcept>
 
 namespace cppxls::core::botanc {
 
@@ -54,13 +53,16 @@ void sha512_final(void* p_ctx, uint8_t* p_out64) {
 
 void* aes_new(const uint8_t* p_key, size_t st_key_len) {
   if (st_key_len != 16 && st_key_len != 24 && st_key_len != 32) {
-    throw std::invalid_argument("bad aes key length");
+    return nullptr;
   }
   AesPtr p_cipher{st_key_len == 16
-                      ? Botan::BlockCipher::create_or_throw("AES-128")
+                      ? Botan::BlockCipher::create("AES-128")
                       : (st_key_len == 24
-                             ? Botan::BlockCipher::create_or_throw("AES-192")
-                             : Botan::BlockCipher::create_or_throw("AES-256"))};
+                             ? Botan::BlockCipher::create("AES-192")
+                             : Botan::BlockCipher::create("AES-256"))};
+  if (p_cipher == nullptr) {
+    return nullptr;
+  }
   p_cipher->set_key(p_key, st_key_len);
   return new AesPtr{std::move(p_cipher)};
 }

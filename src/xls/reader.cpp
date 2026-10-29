@@ -676,7 +676,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     bool b_span{false};
     Cell cell_value{};
   };
-  std::unordered_map<std::uint16_t, std::vector<PendCell>> map_pend;
+  std::unordered_map<std::uint32_t, std::vector<PendCell>> map_pend;
   const auto fn_pend_add{
       [&](std::uint32_t ku4_row, std::uint32_t ku4_col,
           bool b_span) -> Cell* {
@@ -708,8 +708,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         }
         const auto it_find{std::lower_bound(
             vec_cells.begin(), vec_cells.end(), ku4_col,
-            [](const Cell& cell, std::uint16_t ku2_key) {
-              return cell.u4_col < ku2_key;
+            [](const Cell& cell, std::uint32_t ku4_key) {
+              return cell.u4_col < ku4_key;
             })};
         if (it_find != vec_cells.end() && it_find->u4_col == ku4_col) {
           return &*it_find;
@@ -736,8 +736,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     std::vector<Cell>& vec_cells{ws.vec_rows[ku4_row].vec_cells};
     const auto it_find{std::lower_bound(
         vec_cells.begin(), vec_cells.end(), ku4_col,
-        [](const Cell& cell, std::uint16_t ku2_key) {
-          return cell.u4_col < ku2_key;
+        [](const Cell& cell, std::uint32_t ku4_key) {
+          return cell.u4_col < ku4_key;
         })};
     if (it_find != vec_cells.end() && it_find->u4_col == ku4_col) {
       return &*it_find;
@@ -1249,12 +1249,12 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     return core::fail(core::ErrorCode::kParse, "record body truncated");
   }
 
-  for (auto& [u2_row_key, vec_pend] : map_pend) {
+  for (auto& [u4_row_key, vec_pend] : map_pend) {
     std::stable_sort(vec_pend.begin(), vec_pend.end(),
                      [](const PendCell& p_a, const PendCell& p_b) {
                        return p_a.u4_col < p_b.u4_col;
                      });
-    std::vector<Cell>& vec_main{ws.vec_rows[u2_row_key].vec_cells};
+    std::vector<Cell>& vec_main{ws.vec_rows[u4_row_key].vec_cells};
     std::vector<Cell> vec_out;
     vec_out.reserve(vec_main.size() + vec_pend.size());
     std::size_t st_m{0};

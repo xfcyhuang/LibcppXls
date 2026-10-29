@@ -449,9 +449,9 @@ namespace {
 }
 
 [[nodiscard]] auto fn_value_text(core::XmlCursor& cur)
-    -> std::optional<std::string_view> {
+    -> std::optional<std::string> {
   if (core::xml_empty(cur)) {
-    return std::string_view{};
+    return std::string{};
   }
   const int i_depth{core::xml_depth(cur)};
   while (true) {
@@ -461,10 +461,12 @@ namespace {
     }
     if (*res_kind == core::XmlKind::eEndElem &&
         core::xml_depth(cur) <= i_depth) {
-      return std::string_view{};
+      return std::string{};
     }
     if (*res_kind == core::XmlKind::eText) {
-      const std::string_view str_val{core::xml_value(cur)};
+      // xml_value 的视图在下一次 xml_next 即失效（libxml2 推进离开文本
+      // 节点时释放 content 缓冲），必须在推进前完成拷贝
+      std::string str_val{core::xml_value(cur)};
       while (true) {
         const auto res_next{core::xml_next(cur)};
         if (!res_next) {
@@ -605,6 +607,7 @@ auto seq_sheet_next(SeqStream& stream)
   }
   const std::size_t st_idx{stream.st_sheet};
   ++stream.st_sheet;
+  stream.opt_cur.reset();
   auto res_cur{
       fn_open_part(*stream.sp_zf, stream.vec_sheet_parts[st_idx],
                    stream.vec_part)};
@@ -735,7 +738,10 @@ auto seq_cell_next(SeqStream& stream)
     stream.u4_next_col = u4_col + 1;
 
     const auto opt_t{pick.opt_b};
-    const std::string_view str_type{opt_t ? *opt_t : std::string_view{"n"}};
+    std::string str_type{"n"};
+    if (opt_t) {
+      str_type.assign(*opt_t);
+    }
     std::uint16_t u2_xf{0};
     if (const auto opt_s{pick.opt_c}) {
       std::uint32_t u4_style{0};
@@ -772,7 +778,7 @@ auto seq_cell_next(SeqStream& stream)
         }
         const std::string_view str_child{core::xml_local_name(cur)};
         if (str_child == "v") {
-          const std::optional<std::string_view> opt_text{fn_value_text(cur)};
+          const std::optional<std::string> opt_text{fn_value_text(cur)};
           if (!opt_text) {
             return fn_fail(core::ErrorCode::kParse, "xlsx: bad value element");
           }

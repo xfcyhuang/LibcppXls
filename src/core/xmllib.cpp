@@ -2,6 +2,7 @@
 
 #include <libxml/xmlreader.h>
 
+#include <climits>
 #include <cstring>
 #include <string>
 
@@ -42,7 +43,8 @@ ReaderBox* fn_box(void* p_reader) {
 }
 
 void* reader_new(const void* p_data, size_t st_len) {
-  if (p_data == nullptr || st_len == 0) {
+  if (p_data == nullptr || st_len == 0 ||
+      st_len > static_cast<size_t>(INT_MAX)) {
     return nullptr;
   }
   ReaderBox* p_box{new ReaderBox{}};
@@ -174,11 +176,11 @@ int reader_attr_pick3(void* p_reader, const char* p_n1, const char* p_n2,
     if (p_val == nullptr) {
       p_val = "";
     }
-    if (*pp_o1 == nullptr &&
+    if (p_n1 != nullptr && *pp_o1 == nullptr &&
         xmlStrcmp(p_attr, reinterpret_cast<const xmlChar*>(p_n1)) == 0) {
       *pp_o1 = p_val;
       ++i_found;
-    } else if (*pp_o2 == nullptr &&
+    } else if (p_n2 != nullptr && *pp_o2 == nullptr &&
                xmlStrcmp(p_attr, reinterpret_cast<const xmlChar*>(p_n2)) ==
                    0) {
       *pp_o2 = p_val;

@@ -41,8 +41,10 @@ if(CPPXLS_ASAN)
 elseif(CPPXLS_HARDENED)
   set(CPPXLS_PRESET hard)
   list(APPEND CPPXLS_COMMON_FLAGS -D_FORTIFY_SOURCE=3
-    -fstack-protector-strong -fPIE)
-  list(APPEND CPPXLS_PCM_FLAGS -fstack-protector-strong)
+    -fstack-protector-strong -fPIE
+    -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE)
+  list(APPEND CPPXLS_PCM_FLAGS -fstack-protector-strong
+    -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE)
   list(APPEND CPPXLS_LINK_FLAGS -Wl,--dynamicbase,--nxcompat)
 endif()
 
@@ -291,7 +293,9 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     xlsx_seq_bad xlsx_dup_lastwins
     ro_value_units ro_autodetect ro_value_types ro_dates_builtin
     ro_dates_custom ro_dates_1904 ro_dates_time ro_skip_empty ro_by_name
-    ro_merges ro_formulas ro_err_named ro_iter_rows ro_fast_styles)
+    ro_merges ro_formulas ro_err_named ro_iter_rows ro_fast_styles
+    seq_value_long xlsx_agile_bad_fields xlsx_agile_long_secret
+    xlsx_col_width_edge xlsx_worksheet_bad_idx write_fast_long_label)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 

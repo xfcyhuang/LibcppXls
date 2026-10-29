@@ -445,3 +445,66 @@
 用例 14 项新增（`karr_cases` 142→156）：`ro_value_units`（纯函数锚点：45000=2023-03-15、59/60/61 假闰窗、1904、12:00:00、23:59:59.999 钳位、int/double/duration 拆分、格式启发式正反例、错误映射）/`ro_autodetect`（双格式同入口 + 垃圾字节 kBadFormat）/`ro_value_types`（六型 × 双格式，xls RK 位型 0x40040000）/`ro_dates_builtin`（内置 14 + General 对照 × 双格式）/`ro_dates_custom`（自定义日期/时长/数值 + 负时长 × 双格式）/`ro_dates_1904`（DATEMODE 与 date1904 × 双格式）/`ro_dates_time`（0.5/0/0.999999999 + 假闰日降级）/`ro_skip_empty`（默认裁剪/锚回 A1/nrows 封顶与 0/xls 侧）/`ro_by_name`（按名索引 + kSheetNotFound + 重复读缓存幂等）/`ro_merges`（双格式区间透出）/`ro_formulas`（公式网格选装）/`ro_err_named`（四错误枚举 × 读路径/迭代路径/xls——锁死 #62 修复）/`ro_iter_rows`（gap 行产出、行宽语义、双表定位、xls 拒绝 kInvalid）/`ro_fast_styles`（xlsx fast 最小样式新契约）。基准 `xls_bench_ro`（20000×8 含日期列 + 400×8 xls）：ro::read / raw engine / iter_rows 三路校验和互证。
 
 验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest 全绿 ×3，重编译零 warning。ADR-046 登记。
+
+## 第二十轮（2026-10-29）——WebKit 内存安全法专项（cpp-memory-safety-webkit / C++Now 2025 Geoffrey Garen）
+
+全量复审 `src/`（core 11 文件 / formula / ro / xls / xlsx，约 11.4k 行；third_party 仅审第一方调用面），方法换轴：不对照功能规格，专按 WebKit 四类缺陷（**Bounds 越界 / Type 类型混淆 / Lifetime 生命周期（引用计数+视图型） / UB**）逐调用点核查守卫算术，辅以 `-Wunsafe-buffer-usage` 旗级摸底与 vendored libxml2 的 ASan 微实验实证。产出 **2 CRITICAL + 3 MAJOR + 10 MINOR**；既有 19 轮功能审查覆盖面（守卫配对、SST/CONTINUE 拼接、FAT 环、RK 位移、共享公式平移等）在本方法下复核全部干净——缺陷集中在**视图生命周期**与**解密前置数据长度门**，恰是功能审查的盲区。
+
+### 关键实证方法（本轮证据链——先说清楚为什么 ASan 三编排 96/96 全绿却漏掉了 CRITICAL）
+
+对 `xlsx/seq.cpp fn_value_text` 的悬垂指控做了三级裁决：① vendored `xmlreader.c` 源码读证（1403-1412：Read 上移离开文本节点时对父节点 `last` 子节点 `xmlTextReaderFreeNode`，`DICT_FREE(cur->content)` 释放文本内容缓冲）；② 用 vendored libxml2 新鲜编译 ASan 微实验复刻「ConstValue 取视图 → Read 推进 → 使用视图」——**heap-use-after-free 实锤**（释放栈：xmlreader.c:1412 → FreeNode:474；分配栈：SAX2.c:1845 `xmlStrndup`）；③ 二分变体矩阵定位真实触发阈值：**`<v>` 文本 ≥ 2·sizeof(void\*)（x64 上 16 字节）才走堆分配**——`xmlreader.c:4728` reader 无条件附加 `XML_PARSE_COMPACT`，短文本内联进节点结构体（SAX2.c:1810-1815，覆盖 `properties`/`nsDef` 字段），节点进 `freeElems` 复用链而内容字节暂存——故**既有单测全部用 1~2 字符 `<v>` 值（"1"、"3"、"10"、"4"）恰好全落内联区**，ASan 无从报警。这不是守卫正确性胜利，是语料长度侥幸。
+
+### 缺陷清单
+
+- **#65 [CRITICAL][Lifetime-B] `xlsx/seq.cpp:466-475 fn_value_text` 返回悬垂视图（热路径 UAF 读）**：在文本节点上取 `xml_value`（= `xmlTextReaderConstValue` 纯借用 `node->content`），随后内层 `xml_next` 推进离开文本节点（对 ≥16 字节文本，该次 Read 在 xmlreader.c:1412 处释放 content 堆缓冲），再返回视图；`fn_fill_value`（seq.cpp:779）立刻 `from_chars`/串比较解引用 → 读已释放堆。**触发面即常规数据**：任何 ≥16 字符的数值格（17 位有效数字 double 如 `2.718281828459045`、`0.30000000000000004`）、长 `t="str"` 公式串结果——真实工程表格常态；敌意 xlsx 零密码直接触发。后果：ASan 崩溃 / 相邻堆字节被解析为格值（csv_dump 可观测 → 堆信息泄露）。ro 层 `iter_rows` 同路径受累（ro 的「即时拷贝」发生在 UAF 读之后）。**最小修复**：镜像 `fn_read_text` 的次序——先拷 `std::string` 再推进。回归锚点：seq 用例补 ≥16 字节 `<v>` 断言（现有一票用例均短文本，正是漏检根因）。
+- **#66 [CRITICAL][Bounds] `core/ooxml_crypt.cpp:141-149 fn_cbc_dec_box` 非 16 倍数输入堆越界读（密码校验前可达）**：循环按 `kSt_block=16` 步进并构造定宽 16 字节 `sp_plain{vec_dec.data()+st_off, 16}`，`std::ranges::transform` 逐字节读——`vec_dec` 尺寸=输入尺寸，非 16 倍数时末轮越界读至多 15 字节。上游 `fn_parse_agile`（317-328）只验 `saltValue` 长度（==16）与三个 base64 字段**解码成功**，不验 `encryptedVerifierHashInput/encryptedKeyValue/encryptedVerifierHashValue` 长度；`fn_agile_decrypt`（468-469）在**任何哈希比对（即密码校验）之前**就把 `plan.vec_ver_in` 送入 `fn_cbc_dec`。敌意加密 xlsx（12 字符 base64 → 9 字节 verifier）+ 任意密码即达。只读越界（喂入哈希比较，泄露价值低）但属敌意输入直接堆 OOB。同型残留：`ooxml_agile_key`（约 658 行，现无调用方）。**最小修复**：`fn_cbc_dec_box` 入口 `% 16 != 0` 即 fail；`fn_parse_agile` 对三字段补长度门。
+- **#67 [MAJOR][UB/契约] `core/botan.cpp:55-58 aes_new` throw 逃逸无抛出契约 API（两条敌意触发路径）**：库内零 try/catch（grep 实证）、全库错误码纪律，但 `aes_new` 对非 16/24/32 密钥长度 `throw std::invalid_argument`（另 `create_or_throw`）。路径 a：`fn_parse_agile` 独立校验 `hashAlgorithm` 与 `keyBits`（299-316）不交叉核对——`SHA1`（摘要 20B）+ `keyBits=256`（需 32B）→ `fn_key_bytes` 返 20B → 468 行 `fn_aes_new` 抛；路径 b：`encryptedKeyValue` 长度不受控（见 #66）→ `vec_secret` 可为 48B → 500 行抛。异常穿越 Result 帧直达应用（Test 亦无 catch → terminate）。**最小修复**：`aes_new` 返 nullptr + 调用方 fail；或 parse 阶段交叉核对 hash 摘要长 ≥ keyBits/8 与三字段长度门。
+- **#68 [MAJOR][Lifetime-B] `xlsx/seq.hpp SeqCell::str_text/str_formula` 公共 API 返回复用缓冲视图**：`t="str"`/`is`/`f` 路径 `cell.str_text = stream.str_scratch`（seq.cpp:505-506/787-788/800-801）——指向 `SeqStream` 单一成员缓冲，下一次 `seq_cell_next` 的 `assign`（可能重分配）或 move 赋值（直接释放旧缓冲）即悬垂。库内唯一消费方 ro 已即时拷贝（ro/reader.cpp:104,118，实证），故当前无活缺陷；但 SeqCell 经公共头暴露、零生命周期标注——WebKit lifetimebound 纪律的正典违例。**最小修复**：头文件显式契约注释「视图仅存活至下一次 seq_cell_next」+ `[[clang::lifetimebound]]`；长期改返回拥有串。
+- **#69 [MAJOR][Lifetime-B] `xlsx/seq.cpp:738→779 str_type` 属性视图跨推进使用（踩文档契约红线）**：`pick3` 在 `<c>` 上取 `t` 属性值视图（attr→children->content），随后 reader 多次推进深入 `<c>` 子树后 `fn_fill_value` 才解引用——违反 xmlTextReader「ConstValue 结果下次 Read 即释放」的文档契约；现存活仅因实现细节（`<c>` 元素节点及其属性在越过 `</c>` 回溯时才释放）。与 #65 同型一步之遥。**最小修复**：`pick.opt_b` 命中即拷 `std::string`。
+- **#70 [MINOR][UB] `xlsx/reader.cpp:628,645 列宽换算浮点→整型越域 UB**：`width∈[255.998046875,256)` 时 `width*256.0+0.5 ≥ 65536.0`，截断值 65536 不可表示于 uint16 → [conv.fpint] UB（`<col width="255.999"/>` 触发）。实践良性，形式无界。修复：乘后 clamp 再转型。1004 行 `*20.0+0.5` 有界安全。
+- **#71 [MINOR][Lifetime] `xlsx/reader.cpp:361-367 str_name` 跨 `fn_read_text` 推进后再比较**：同 #69 型；元素名经 dict 驻留（vendored reader 明注 names interned）故必活，纯契约卫生。
+- **#72 [MINOR][Bounds·系统性] `core/bytes.cpp u1_at…f8_at` 无检下标基座**：NDEBUG 下 `span::operator[]` 无界，全库约百处调用点守卫经本轮与既往轮次逐一验证正确，但「守卫+读取」分离意味着未来任何一处漏配即静默 UB——WebKit 法以受检读基元+旗级强制消除该类。属加固项非活缺陷（详见旗级建议）。
+- **#73 [MINOR][UB] `core/crypt.cpp:252 xor_key_method1` 空密码 `size()-1` 回绕**：`.at()` 受检但全库无 catch → 实际 terminate 而非报错。现不可达（crypt.cpp:551/592 前置拒绝空 XOR 密码，实证）。
+- **#74 [MINOR][UB] `core/xmllib.cpp:177-183 reader_attr_pick3` 空 attr 名传 `xmlStrcmp(nullptr,…)`**：`fn_key` 对空名返 nullptr，兄弟函数（reader_attr_view 与 186 行 p_n3 分支）有判空而 p_n1/p_n2 无。现有调用方全为非空字面量（seq.cpp:695 "r"/"t"/"s"），潜伏。
+- **#75 [MINOR][Bounds] `core/xmllib.cpp:50 reader_new` size_t→int 截断喂 C API**：`static_cast<int>(st_len)` 在 XML 部件 ≥2GiB 时错位（2^31→INT_MIN）。zip 路径有 512MiB 上限、OLE 路径需 ≥2GiB 实体文件，可达性低，降级登记。
+- **#76 [MINOR][UB] `xls/ole.cpp:248-253` 敌意 u8_size 回绕使 reserve 估算塌缩**：`u8_size + st_sector - 1` 在 u64 域回绕 → 估算 0；后续插入受 FAT 链上限约束且 261 行长度校验失败收口——定义但错算，无内存后果。
+- **#77 [MINOR][Bounds] `xls/writer.cpp eFastWrite` 长度门仅在 eFull 生效**：`b_validate` 关闭时 >4107 UTF-16 单元的 LABEL 串 u16 记录长/字数回绕（268-279）；font 名 u1 截断（93）、sheet 名长字节（414）同型。产出畸形文件（本库自读有界安全），写侧输入为调用方数据故非敌意面。
+- **#78 [MINOR][Type·卫生] `xls/reader.cpp:710-712` lower_bound lambda 形参 u16 收窄 + `map_pend` u16 键**：上游 `ku4_maxcol` 门保证现值域安全，隐式收窄无编译期护栏。
+- **#79 [MINOR][Bounds·API] `xlsx/reader.cpp:1530 parse_xlsx_worksheet` 不查 `st_idx < vec_xlsx_parts.size()`**：越界为 `operator[]` UB；索引来自 API 调用方非文件数据，ro 层姊妹入口有门。
+- **#80 [MINOR][Bounds·DoS] 内存放大**：512MiB 部件门 + xml_open 二次拷贝 + seq 表切换瞬时旧游标并存 ≈1.5GiB 峰；SST 空 `<si/>` 头放大 ~6x（2.8GiB）。均限界无损坏。
+- **#81 [MINOR][UB·契约] `ro/reader.hpp cell()` 用 `.at()`（抛出）破错误码纪律**；`read()/iter_rows() const` 经 `mutable vec_cache_` 无同步写——并发 const 读为数据竞争（UB），单线程语义下无虞，契约需文档或去 const。
+
+### 旗级与工程化建议（WebKit 落地路线图第 1/2/4/5/6 步，本轮未动码）
+
+1. **`-Wunsafe-buffer-usage -Wunsafe-buffer-usage-in-libc-call` 摸底已跑**：第一方 19 文件共 **68 条告警**（crypt.cpp KDF 的 std::array 迭代器算术 12 处、crypt/ooxml_crypt 两参 span 构造 9 处、`.data()+off` 算术若干）——本轮逐条核对**均无活缺陷**（尺寸常量局部可证），但旗不在 CI。建议按路线图：新文件即 error、旧文件入 skip list 单调递减（WebKit 9M+ 行一年 Bounds 采用率 94%、端到端性能成本实测 0%）。
+2. **libc++ hardening 未开**：`_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE` 可使 span/vector 操作符全程带界——#72 受检读基座的编译期级解法；ASan 编排已有，但发布构建无兜底。
+3. **View 型接口 `[[clang::lifetimebound]]` 全缺**（全库 0 处）：至少 `SeqCell::str_text/str_formula`、`xml_value/xml_local_name/xml_attr_view` 两族补标——#65/#68/#69 三案均可被 `-Wdangling` 家族前移拦截。
+4. **快速失败断言缺位**（src/ 零断言）：逻辑不可达内部不变量（如 rpn `emit` 的 front()/back() 前置）建议 RELEASE_ASSERT 化——WebKit UB 封口法。断言≠错误处理：可预期失败仍走 Result。
+5. 附带观察：`BuildAsan/`（大写）二进制陈旧（10-25，无 seq/ro 用例），实际 ASan 编排为 `build-asan/`——建议清理避免误跑旧覆盖。
+
+### 验证
+
+本轮纯审查+实证，未改动 src/。证据：vendored libxml2 ASan 微实验（三变体矩阵：len=1 内联不炸 / len=20 堆 UAF / 文档深度无关）与 xmlreader.c:4728、SAX2.c:1810/1845 源码引证；`build-asan/xls_unit` 现状全绿复跑（其绿恰为阈值侥幸的证据）；`fn_parse_agile`/`fn_agile_decrypt`/`aes_new` 调用链亲读定谳；`-Wunsafe-buffer-usage` 基线 68 条存档 `/tmp/unsafebuf_baseline.txt`。既有 19 轮基线（#1-64）不涉。悬置项 #45-49/#61 维持。
+
+## 第二十一轮（2026-10-29）——WebKit 法审查修复批（#65–#81 全量落码）
+
+第二十轮 17 项发现全数修复，14 文件 +361/−56。三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **155/155 全绿 ×3**，第一方全量强制重编零 warning，`xls_bench_xlsx`/`xls_bench_ro` 无回归信号（seq 68ms/160k 格维持，典型数值串走 libc++ SSO 无堆分配）。用例 `karr_cases` 156→162。
+
+**CRITICAL 修复：**
+
+- **#65 `fn_value_text` 先拷贝后推进**：返回型改 `optional<string>`，视图在 `xml_next` 离开文本节点前固化为拥有串（典型数值 ≤22 单元走 SSO，长串才堆分配）。**旧码必拒实证**：临时还原修复后 `build-asan` 下新用例 `seq_value_long`（18–20 字符 `<v>` 三型：长数值/长 `t="str"`/长小数）立即 `heap-use-after-free`（释放栈 xmlreader.c:1412，触点 `basic_string::__assign_external` 即 `fn_fill_value` 消费处），恢复修复后全绿——回归锚点与根因闭环。
+- **#66 agile 长度门双层**：`fn_parse_agile` 对 `encryptedVerifierHashInput/encryptedVerifierHashValue/encryptedKeyValue` 补 `%16==0` 门（OOB 主修）；`fn_cbc_dec_box` 入口兜底同门（界内不变量局部化）；公共入口 `ooxml_agile_key` 对 `sp_enc_key_value` 补同门。
+
+**MAJOR 修复：**
+
+- **#67 aes 无抛出化**：`botanc::aes_new` 非 16/24/32 键长改返 nullptr（`create_or_throw` 同步换 `create`，`<stdexcept>` 移除）；`fn_parse_agile`/`ooxml_agile_key` 补 `fn_hash_size(e_hash) >= keyBits/8` 交叉核对（封 SHA1+256 类摘要短于键长的组合）；`fn_cbc_dec`/`fn_agile_decrypt`/`fn_standard_decrypt` 三处空盒守卫转 kParse 干净报错。新 `fn_hash_size` constexpr 助手。
+- **#68 SeqCell 契约文档化**：`seq.hpp` 头注明确 str_text/str_formula 借用规则（`t="s"` 指向预载 SST 稳定；其余指向 scratch，下一次 `seq_cell_next` 失效，消费方须即时拷贝）。
+- **#69 `str_type` 即时拷贝**：`pick.opt_b` 命中即 `assign` 为 `std::string`，消除跨 reader 推进的属性视图（其余 pick 字段 `opt_r/opt_s` 本就先于推进消费）。
+
+**MINOR 修复（#70–#81）：** #70 列宽 `min(w*256+0.5, 65535.0)` 钳位（两处，UB 界 `[255.998046875,256)` 封死）；#71 `str_name` 在 `fn_read_text` 前固化为 `b_name_v/b_name_is` 布尔；#73 `xor_key_method1` 空密码兜底（`st_len` 钳 1，`.at()` 免回绕）；#74 `reader_attr_pick3` p_n1/p_n2 补判空（对齐 p_n3 分支）；#75 `reader_new` 补 `st_len > INT_MAX` 门（>2GiB 部件经 `xml_open` 转 kParse 而非长度错位喂 libxml2）；#76 ole 两处 reserve 估算改无回绕天花板除法（`u/s + (u%s!=0)`）；#78 `map_pend` 键与两处 lower_bound lambda 形参 u16→u32（消隐式收窄，绑定点更名 `u4_row_key`）；#79 `parse_xlsx_worksheet` 补 `st_idx` 界门转 kInvalid；#77 writer 三处结构性长度门（LABEL 4107+/font 255+/sheet 名 31）移出 `b_validate` 无条件化（对齐 formula 门先例；`font_rec`/`serialize_globals` 收窄签名）；#80 `seq_sheet_next` 先 `opt_cur.reset()` 再解压下一表（表切换峰值 3×part → 2×part）；#81 `ro/reader.hpp` 两处契约注释（`cell()` 前置条件与 at() 语义、`read()/iter_rows() const` 的惰性缓存并发语义）。
+
+**工程化（路线图收口第一步）：** `CPPXLS_HARDENED` 预设补 `-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE`（pcm 与目标同步）——硬化编排下 span/vector 全程受检零断言触发，即 #72 受检读基座的编译期级落位；发布基线保持无检查（性能优先），硬化编排入 CI 兜底。
+
+**新增回归用例 6 项**（156→162）：`seq_value_long`（≥16 字节三型 `<v>`，旧码 ASan 必拒）/`xlsx_agile_bad_fields`（9 字节 verifier 与 SHA1+256 两变体直击 `ooxml_decrypt`）/`xlsx_agile_long_secret`（`t_agile_ole` 参数化 48 字节 secret，密码校验通过后干净报错）/`xlsx_col_width_edge`（255.999→65535、8.5→2176）/`xlsx_worksheet_bad_idx`/`write_fast_long_label`（full/fast 双模式同拒）。
+
+验证：三编排 155/155 ×3；第一方全量 touch 强制重编零 warning（error.cpp 文件名误匹配除外）；`seq_value_long` 旧码还原对照实测 UAF；`xls_bench_xlsx`（seq 68ms/160k、full 94ms、agile KDF 22ms）与 `xls_bench_ro`（ro::read 304ms/3轮、iter_rows 218ms）与第二十轮前量级一致。悬置项 #45-49/#61 维持不变。

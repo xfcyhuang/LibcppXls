@@ -53,6 +53,8 @@ struct SheetGrid {
     return vec_rows.empty() ? std::size_t{0} : vec_rows.front().size();
   }
 
+  // 前置条件：st_row < height() 且 st_col < width()（越界为调用方契约违约，
+  // 走受检 at() 抛出而非返回错误码）
   [[nodiscard]] auto cell(std::size_t st_row, std::size_t st_col) const
       -> const CellValue& {
     return vec_rows.at(st_row).at(st_col);
@@ -91,6 +93,9 @@ private:
   bool b_done{false};
 };
 
+// read()/iter_rows() 逻辑上为只读，但首次访问按惰性缓存写入（mutable
+// vec_cache_）——同一 Reader 实例的并发调用无同步，为数据竞争（UB）；
+// 跨线程须各自持有 Reader 或外部串行化。
 class Reader {
 public:
   Reader(Reader&&) noexcept = default;

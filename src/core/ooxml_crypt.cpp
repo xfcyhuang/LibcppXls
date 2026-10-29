@@ -35,6 +35,18 @@ struct HashBox {
   std::size_t st_size{20};
 };
 
+[[nodiscard]] constexpr auto fn_hash_size(HKind e_kind) -> std::size_t {
+  switch (e_kind) {
+    case HKind::eSha256:
+      return 32;
+    case HKind::eSha512:
+      return 64;
+    case HKind::eSha1:
+      break;
+  }
+  return 20;
+}
+
 [[nodiscard]] auto fn_hash_new(HKind e_kind) -> HashBox {
   HashBox box;
   box.e_kind = e_kind;
@@ -131,6 +143,11 @@ auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
                                   std::span<const std::byte> sp_iv,
                                   std::span<const std::byte> sp_data)
     -> std::vector<std::byte> {
+  // 非 16 倍数输入使下方定宽 span 越界；全部调用方在解析层已拒绝该输入，
+  // 此处兜底保证界内
+  if (sp_data.size() % kSt_block != 0) {
+    return {};
+  }
   std::vector<std::byte> vec_dec(sp_data.size());
   if (!sp_data.empty()) {
     fn_ecb_dec(box, sp_data, vec_dec.data());
@@ -155,6 +172,9 @@ auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
                               std::span<const std::byte> sp_data)
     -> std::vector<std::byte> {
   AesBox box{fn_aes_new(sp_key)};
+  if (box.up == nullptr) {
+    return {};
+  }
   return fn_cbc_dec_box(box, sp_iv, sp_data);
 }
 
@@ -311,6 +331,7 @@ struct AgilePlan {
       if (res_bits.ec != std::errc{} || res_spin.ec != std::errc{} ||
           (plan.u4_keybits != 128 && plan.u4_keybits != 192 &&
            plan.u4_keybits != 256) ||
+          fn_hash_size(plan.e_hash) < plan.u4_keybits / 8 ||
           plan.u4_spin > 10000000) {
         return fail(ErrorCode::kParse, "agile: bad spin/keyBits");
       }
@@ -319,7 +340,10 @@ struct AgilePlan {
       const auto vec_ver_val{fn_b64_decode(*opt_ver_val)};
       const auto vec_key_val{fn_b64_decode(*opt_key_val)};
       if (!vec_salt || vec_salt->size() != kSt_block || !vec_ver_in ||
-          !vec_ver_val || !vec_key_val) {
+          !vec_ver_val || !vec_key_val ||
+          vec_ver_in->size() % kSt_block != 0 ||
+          vec_ver_val->size() % kSt_block != 0 ||
+          vec_key_val->size() % kSt_block != 0) {
         return fail(ErrorCode::kParse, "agile: bad base64 field");
       }
       plan.vec_pw_salt = std::move(*vec_salt);
@@ -498,6 +522,9 @@ auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
   vec_out.reserve(u8_total);
   std::uint64_t u8_remaining{u8_total};
   AesBox box_secret{fn_aes_new(vec_secret)};
+  if (box_secret.up == nullptr) {
+    return fail(ErrorCode::kParse, "agile: bad decrypted key length");
+  }
   for (std::size_t st_off{0}; st_off < sp_body.size(); st_off += kSt_segment) {
     const std::size_t kst_take{
         std::min(kSt_segment, sp_body.size() - st_off)};
@@ -553,6 +580,9 @@ auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
       fn_std_x2_expand(vec_hfinal, plan.u4_keybits / 8)};
 
   AesBox box{fn_aes_new(vec_key)};
+  if (box.up == nullptr) {
+    return fail(ErrorCode::kParse, "standard: bad key length");
+  }
   std::vector<std::byte> vec_verifier(kSt_block);
   fn_ecb_dec(box, plan.vec_verifier, vec_verifier.data());
   const std::vector<std::byte> vec_hash_calc{fn_hash(HKind::eSha1, vec_verifier)};
@@ -645,6 +675,12 @@ auto ooxml_agile_key(std::span<const std::byte> sp_pw_salt,
   }
   if (u4_keybits != 128 && u4_keybits != 192 && u4_keybits != 256) {
     return fail(ErrorCode::kParse, "agile: bad keyBits");
+  }
+  if (fn_hash_size(e_hash) < u4_keybits / 8) {
+    return fail(ErrorCode::kParse, "agile: hash too short for keyBits");
+  }
+  if (sp_enc_key_value.size() % 16 != 0) {
+    return fail(ErrorCode::kParse, "agile: bad encryptedKeyValue length");
   }
   if (str_password.empty()) {
     return fail(ErrorCode::kUnsupportedEncryption, "password required");
