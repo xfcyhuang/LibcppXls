@@ -127,14 +127,6 @@ auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
                       sp_in.size() / kSt_block);
 }
 
-auto fn_ecb_enc(AesBox& box, std::span<const std::byte> sp_in,
-                std::byte* p_out) -> void {
-  botanc::aes_ecb_enc(box.up.get(),
-                      reinterpret_cast<const std::uint8_t*>(sp_in.data()),
-                      reinterpret_cast<std::uint8_t*>(p_out),
-                      sp_in.size() / kSt_block);
-}
-
 [[nodiscard]] auto fn_cbc_dec_box(AesBox& box,
                                   std::span<const std::byte> sp_iv,
                                   std::span<const std::byte> sp_data)

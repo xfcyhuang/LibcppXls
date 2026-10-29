@@ -419,3 +419,29 @@
 其余维度结论（全模块合计）：生命周期/悬垂（全 span 即期、`SpliceRgce`/`SharedDef` 拷贝存无悬垂、`Parser::peek` 静态哨兵 Tok 安全）、UB（`u*_at`/`need`/`need_extra` 全调用点门限复核、`u16 << 2` 整型提升无溢出、`emit` 显式栈 `Ast` 裸指针随 `res_ast` 生存期稳定、`stream.vec.resize(kst_globals)` 后 memcpy 定长核验）、所有权（botanc RAII 配对、`OleFile` 移动单拷贝）、容器/迭代器（延迟行归并 span/val 优先级矩阵、`map_pend` rehash 不涉 `vec_rows` 引用、`vec_final` 双路去重）、并发（单线程既定；fs 随机后缀维持）、异常安全（无 throw、失败路径无半提交、写侧 globals 不变量门在位）、移动（`stream.vec` 接管、`res_globals` 拷贝前尺寸校验）、浮点（NaN 规范化、ptgNum/数组常量 isfinite 门控）、字符串编码（SST 代理对跨界三态、`encode_utf16_to` 过长/代理/续字节全拒、BIFF5 ptgStr 码页路径）、错误处理（`[[nodiscard]]` 全覆盖、三编排全绿）、模板/编译期、C++26 专项（无 execution/contracts/reflection/simd/占位符使用面）、性能（`fn_def` 二分、`st_est` 预算、`push_call` reserve、writer 单缓冲）均未发现问题。
 
 验证：工作树即第十七轮修复提交（ade7a39），三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest 实测 **96/96 全绿 ×3**。上轮新增 1 CRITICAL + 1 MAJOR + 5 MINOR 已全数修复（#44/#52 补落 + #55–#60），本轮新增 **0**。悬置清单：#45（0x18 ptgSpace 规格引据纠偏）/#46（push_call 低优先级实参括号）/#47（tRef/tArea 绝对列域 >0xFF 校验）/#48（mem 族 rgcb 游标）/#49（UDF 名覆盖声明）/#61（XOR 密码非 Latin-1 码元待规格定谳）——均 MINOR 级遗留，不阻塞收敛。**本轮新增 BLOCKER / CRITICAL 数量为 0，审查已收敛，可结束。**
+
+## 第十九轮（2026-10-29）——ro 只读门面批（参考 python-calamine）
+
+新增 `src/ro` 统一只读层（`cppxls::ro`）：`Reader::open_file/buffer/owned`（格式自动嗅探 zip→xlsx / OLE→xls，含 OLE 封装加密包与密码透传，嗅探失败报新增 `kBadFormat`）+ `sheet_names/sheets_metadata/sheet_by_name`（新错误码 `kSheetNotFound`）+ `read(idx, ReadOpts{b_skip_empty_area, opt_nrows, b_formulas})` 产出 `SheetGrid`（类型化 `CellValue` 稠密网格，锚定实际单元格推导的 used-range，不信文件 dimension）+ `iter_rows(idx)` 行级惰性迭代（仅 xlsx）。引擎 API（`open_workbook_*`/`parse_worksheet`/`seq_*`/写路径）零破坏。
+
+**顺带修复的既有缺陷（实证三处）：**
+
+- **#62 [MAJOR] xlsx 错误串→BIFF 码映射错位**（`xlsx/reader.cpp fn_err_code` 与 `xlsx/seq.cpp fn_fill_value` 同病）：`#NAME?`→0x24（应 0x1D）、`#NUM!`→0x2A（应 0x24）、`#N/A`→0x2B（应 0x2A），且漏 `#GETTING_DATA`（0x2B）——与 MS-XLS 2.5.6、openpyxl ERROR_CODES、本库自持 `rpn.cpp err_text` 三源不符。既有单测仅断言 0x07（两处一致）故未拦截。ro 层具名错误枚举（`CellErr`）落地即暴露，两处同步订正。
+- **#63 [MAJOR] numFmt formatCode 属性从未被读取**（`fn_walk_styles` numFmt 分支误用 `fn_read_text` 读子树文本，OOXML 格式串在 `formatCode` 属性中，恒得空串）：既有测试无 numFmts 覆盖（grep 实证）。新增 `fn_walk_numfmt` 与公共 `load_styles_numfmt` 从属性正确读取。
+- **#64 [MINOR] `ooxml_crypt.cpp fn_ecb_enc` 死代码**（性能修复批遗留，-Wunused-function 破坏零告警基线）：删除。
+
+**引擎行为增强（有意变更，ADR-046）：** xls `eFastRead` 由「跳 FONT+FORMAT+XF」收窄为「仅跳 FONT」（FORMAT/XF 保留——ifmt 链为日期判定服务，记录体小、提速大头本就是 FONT）；xlsx `eFastRead` 由「整跳 styles.xml」改为「仅解析 numFmts+cellXfs」（跳 fonts/fills）；seq 管线 init 预载最小 numfmt + 捕获 `workbookPr@date1904`（`SeqStream` 增 `vec_formats/vec_xfs/b_1904`），`SeqCell` 增 `b_text` 标志（区分公式空串结果与缺失值）。`case_fast_open_parity` 断言按新契约翻正（fast 下 fonts 空、formats/xfs 在位）。
+
+**ro 层设计要点：**
+
+- `CellValue = variant<monostate, bool, int64, double, string, DateVal, TimeVal, DateTimeVal, DurationVal, CellErr>`；整值 double（|v|≤2^53）拆 int64，否则 double（对齐 python-calamine int/float 二分）。
+- 日期判定样式驱动：`Cell::u2_xf → XfInfo::u2_format`（xls=ifmt / xlsx=numFmtId 统一）→ 自定义表（`vec_formats` 按 id 匹配优先，内含 duration `[h]`/`[mm]`/`[ss]` 括号段判定）或内置 id 表（14-22/27-36/45-47/50-58）；`is_date_format` 剥引文/转义/方括号段后扫描 d/D/y/Y/m/M/h/H/s/S。
+- 序列数→日历：1900 系 serial≤60 假闰日区（60 = 不存在的 1900-02-29 → 降级回 double，对齐 python-calamine 越界降级语义），≥61 按 25569 纪元、≤59 按 25568 纪元；1904 系 0 = 1904-01-01；年份界 [1,9999] 外降级；分类规则 v<1→Time、整日→Date、混合→DateTime、时长格式→Duration（负值保号）；毫秒四舍五入进位跨日回写日期。
+- used-range 取「首个非 kBlank 单元格至末行末列」；`b_skip_empty_area=false` 锚回 A1 补 monostate；`opt_nrows` 绝对行号封顶（0 → 空网格）。
+- 网格规模门：`rows×cols > 2^24` 报 `kOutOfMemory`（远端单格面，xlsx 满幅 1M×16K 的理论 655GB 分配在 allocate 前拒绝；与引擎 `vec_rows` 连续化同类取舍见 ADR-046）。
+- `RowIter`（xlsx）：`seq_attach(shared_ptr<ZipFile>)` 零拷贝复用打开期的 zip（新公共入口，`fn_seq_init` 拆分为部件预载两段）；按表名直跳目标表（`st_sheet` 游标定位，不顺序解压前置大表）；行状态机产出「首行前空行（size-0 span）→各行（行宽=该行末格列+1，行内空洞补 monostate）」，`row_index()` 给绝对行号；seq 视图即时转存拥有串（SST string_view 生命周期约束在迭代器内消化）。
+- 公式文本（`opt_formula`，去前导 `=`）经 `ReadOpts::b_formulas` 选装，同形网格——保留本库超出 calamine 的能力，默认零开销语义。
+
+用例 14 项新增（`karr_cases` 142→156）：`ro_value_units`（纯函数锚点：45000=2023-03-15、59/60/61 假闰窗、1904、12:00:00、23:59:59.999 钳位、int/double/duration 拆分、格式启发式正反例、错误映射）/`ro_autodetect`（双格式同入口 + 垃圾字节 kBadFormat）/`ro_value_types`（六型 × 双格式，xls RK 位型 0x40040000）/`ro_dates_builtin`（内置 14 + General 对照 × 双格式）/`ro_dates_custom`（自定义日期/时长/数值 + 负时长 × 双格式）/`ro_dates_1904`（DATEMODE 与 date1904 × 双格式）/`ro_dates_time`（0.5/0/0.999999999 + 假闰日降级）/`ro_skip_empty`（默认裁剪/锚回 A1/nrows 封顶与 0/xls 侧）/`ro_by_name`（按名索引 + kSheetNotFound + 重复读缓存幂等）/`ro_merges`（双格式区间透出）/`ro_formulas`（公式网格选装）/`ro_err_named`（四错误枚举 × 读路径/迭代路径/xls——锁死 #62 修复）/`ro_iter_rows`（gap 行产出、行宽语义、双表定位、xls 拒绝 kInvalid）/`ro_fast_styles`（xlsx fast 最小样式新契约）。基准 `xls_bench_ro`（20000×8 含日期列 + 400×8 xls）：ro::read / raw engine / iter_rows 三路校验和互证。
+
+验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest 全绿 ×3，重编译零 warning。ADR-046 登记。

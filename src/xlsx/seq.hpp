@@ -20,6 +20,7 @@ struct SeqCell {
   std::uint16_t u2_xf{0};
   bool b_bool{false};
   bool b_err{false};
+  bool b_text{false};
 };
 
 struct SeqStream {
@@ -28,7 +29,9 @@ struct SeqStream {
   std::vector<std::string> vec_sst;
   std::vector<std::string> vec_sheet_names;
   std::vector<std::string> vec_sheet_parts;
-  std::optional<ZipFile> opt_zf;
+  std::vector<xls::FormatInfo> vec_formats;
+  std::vector<xls::XfInfo> vec_xfs;
+  std::shared_ptr<ZipFile> sp_zf{};
   std::optional<core::XmlCursor> opt_cur;
   std::string str_scratch;
   std::string str_scratch_f;
@@ -39,6 +42,7 @@ struct SeqStream {
   bool b_in_sheet{false};
   bool b_sheet_done{false};
   bool b_root_closed{false};
+  bool b_1904{false};
 };
 
 [[nodiscard]] auto seq_open_file(const std::filesystem::path& pth_file,
@@ -50,7 +54,10 @@ struct SeqStream {
     -> core::Result<SeqStream>;
 
 [[nodiscard]] auto seq_open_owned(std::vector<std::byte> vec_data,
-                                  std::string_view str_password)
+                                 std::string_view str_password)
+    -> core::Result<SeqStream>;
+
+[[nodiscard]] auto seq_attach(std::shared_ptr<ZipFile> sp_zf)
     -> core::Result<SeqStream>;
 
 [[nodiscard]] auto seq_sheet_next(SeqStream& stream)

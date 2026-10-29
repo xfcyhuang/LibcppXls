@@ -23,6 +23,8 @@ auto to_string(ErrorCode e_code) -> std::string_view {
     case kStreamNotFound: return "ole stream not found";
     case kInvalid: return "invalid argument";
     case kWrite: return "unable to write file";
+    case kSheetNotFound: return "worksheet not found";
+    case kBadFormat: return "cannot detect workbook format";
   }
   std::unreachable();
 }

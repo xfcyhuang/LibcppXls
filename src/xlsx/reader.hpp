@@ -4,6 +4,7 @@ import std;
 
 #include "core/error.hpp"
 #include "xls/reader.hpp"
+#include "xlsx/zip.hpp"
 
 namespace cppxls::xlsx {
 
@@ -44,6 +45,12 @@ using xls::OpenMode;
 
 [[nodiscard]] auto parse_xlsx_worksheet(const Workbook& wb, std::size_t st_idx)
     -> core::Result<Worksheet>;
+
+[[nodiscard]] auto load_styles_numfmt(const ZipFile& zf,
+                                      std::string_view str_part,
+                                      std::vector<FormatInfo>& vec_formats,
+                                      std::vector<XfInfo>& vec_xfs)
+    -> core::Result<void>;
 
 [[nodiscard]] auto xlsx_container_to_zip(std::vector<std::byte> vec_data,
                                          std::string_view str_password)

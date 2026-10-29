@@ -141,12 +141,15 @@ struct A1Ref {
     return 0x17;
   }
   if (str_err == "#NAME?") {
-    return 0x24;
+    return 0x1D;
   }
   if (str_err == "#NUM!") {
-    return 0x2A;
+    return 0x24;
   }
   if (str_err == "#N/A") {
+    return 0x2A;
+  }
+  if (str_err == "#GETTING_DATA") {
     return 0x2B;
   }
   return 0xFF;
@@ -1127,14 +1130,13 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
         if (core::xml_local_name(cur) == "numFmt") {
           std::optional<std::uint32_t> opt_id;
           fn_attr_u32(cur, "numFmtId", opt_id);
+          const auto opt_code{core::xml_attr(cur, "formatCode")};
           if (opt_id && *opt_id <= 0xFFFF) {
             FormatInfo info;
             info.u2_index = static_cast<std::uint16_t>(*opt_id);
-            const auto res_text{fn_read_text(cur)};
-            if (!res_text) {
-              return std::unexpected{res_text.error()};
+            if (opt_code) {
+              info.str_value = std::string{*opt_code};
             }
-            info.str_value = std::move(*res_text);
             wb.vec_formats.push_back(std::move(info));
           }
         }
@@ -1192,6 +1194,80 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   }
 }
 
+[[nodiscard]] auto fn_walk_numfmt(core::XmlCursor& cur,
+                                  std::vector<FormatInfo>& vec_formats,
+                                  std::vector<XfInfo>& vec_xfs)
+    -> core::Result<void> {
+  while (true) {
+    const auto res_kind{core::xml_next(cur)};
+    if (!res_kind) {
+      return std::unexpected{res_kind.error()};
+    }
+    if (*res_kind == core::XmlKind::eEnd) {
+      break;
+    }
+    if (*res_kind != core::XmlKind::eElem) {
+      continue;
+    }
+    const std::string_view str_name{core::xml_local_name(cur)};
+    if (str_name != "numFmts" && str_name != "cellXfs") {
+      if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+        return std::unexpected{res_skip.error()};
+      }
+      continue;
+    }
+    if (core::xml_empty(cur)) {
+      continue;
+    }
+    const bool b_fmts{str_name == "numFmts"};
+    const int i_depth{core::xml_depth(cur)};
+    while (true) {
+      const auto res_in{core::xml_next(cur)};
+      if (!res_in) {
+        return std::unexpected{res_in.error()};
+      }
+      if (*res_in == core::XmlKind::eEnd) {
+        return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+      }
+      if (*res_in == core::XmlKind::eEndElem &&
+          core::xml_depth(cur) <= i_depth) {
+        break;
+      }
+      if (*res_in != core::XmlKind::eElem) {
+        continue;
+      }
+      if (b_fmts) {
+        if (core::xml_local_name(cur) != "numFmt") {
+          continue;
+        }
+        std::optional<std::uint32_t> opt_id;
+        fn_attr_u32(cur, "numFmtId", opt_id);
+        const auto opt_code{core::xml_attr(cur, "formatCode")};
+        if (opt_id && *opt_id <= 0xFFFF) {
+          FormatInfo info;
+          info.u2_index = static_cast<std::uint16_t>(*opt_id);
+          if (opt_code) {
+            info.str_value = std::string{*opt_code};
+          }
+          vec_formats.push_back(std::move(info));
+        }
+      } else {
+        if (core::xml_local_name(cur) != "xf") {
+          continue;
+        }
+        std::optional<std::uint32_t> opt_fmt;
+        fn_attr_u32(cur, "numFmtId", opt_fmt);
+        XfInfo info;
+        if (opt_fmt && *opt_fmt <= 0xFFFF) {
+          info.u2_format = static_cast<std::uint16_t>(*opt_fmt);
+        }
+        vec_xfs.push_back(info);
+      }
+    }
+  }
+  return {};
+}
+
 [[nodiscard]] auto fn_xml_open_part(const ZipFile& zf,
                                     std::string_view str_part)
     -> core::Result<core::XmlCursor> {
@@ -1233,6 +1309,23 @@ auto looks_like_xlsx(std::span<const std::byte> sp_data) -> bool {
     return false;
   }
   return static_cast<bool>(xls::ole_read_stream(*res_ole, "EncryptionInfo"));
+}
+
+auto load_styles_numfmt(const ZipFile& zf, std::string_view str_part,
+                        std::vector<FormatInfo>& vec_formats,
+                        std::vector<XfInfo>& vec_xfs) -> core::Result<void> {
+  const auto res_bytes{fn_read_part(zf, str_part)};
+  if (!res_bytes) {
+    return std::unexpected{res_bytes.error()};
+  }
+  auto res_cur{core::xml_open(*res_bytes)};
+  if (!res_cur) {
+    return std::unexpected{res_cur.error()};
+  }
+  if (const auto res_root{fn_root(*res_cur)}; !res_root) {
+    return std::unexpected{res_root.error()};
+  }
+  return fn_walk_numfmt(*res_cur, vec_formats, vec_xfs);
 }
 
 auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode,
@@ -1335,8 +1428,8 @@ auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode,
     }
   }
 
-  if (e_mode == OpenMode::eFull) {
-    if (const auto opt_st{fn_find_part_by_type(map_types, "styles+xml")}) {
+  if (const auto opt_st{fn_find_part_by_type(map_types, "styles+xml")}) {
+    if (e_mode == OpenMode::eFull) {
       auto res_st{fn_xml_open_part(zf, *opt_st)};
       if (!res_st) {
         return std::unexpected{res_st.error()};
@@ -1347,6 +1440,12 @@ auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode,
       const auto res_walk{fn_walk_styles(*res_st, wb)};
       if (!res_walk) {
         return std::unexpected{res_walk.error()};
+      }
+    } else {
+      const auto res_numfmt{
+          load_styles_numfmt(zf, *opt_st, wb.vec_formats, wb.vec_xfs)};
+      if (!res_numfmt) {
+        return std::unexpected{res_numfmt.error()};
       }
     }
   }

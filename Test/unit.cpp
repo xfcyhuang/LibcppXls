@@ -14,6 +14,8 @@ import std;
 #include "xlsx/reader.hpp"
 #include "xlsx/seq.hpp"
 #include "xlsx/zip.hpp"
+#include "ro/reader.hpp"
+#include "ro/value.hpp"
 
 namespace {
 
@@ -1059,9 +1061,10 @@ auto case_fast_open_parity() -> int {
     std::println("full mode styles malformed");
     return 1;
   }
-  if (!wb_fast.vec_fonts.empty() || !wb_fast.vec_formats.empty()
-      || !wb_fast.vec_xfs.empty()) {
-    std::println("fast mode styles not skipped: fonts {} formats {} xfs {}",
+  if (!wb_fast.vec_fonts.empty() || wb_fast.vec_formats.size() != 1
+      || wb_fast.vec_formats[0].str_value != "0.00"
+      || wb_fast.vec_xfs.size() != 1 || wb_fast.vec_xfs[0].u2_format != 1) {
+    std::println("fast mode styles malformed: fonts {} formats {} xfs {}",
                  wb_fast.vec_fonts.size(), wb_fast.vec_formats.size(),
                  wb_fast.vec_xfs.size());
     return 1;
@@ -2914,7 +2917,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 142> karr_cases{
+constexpr std::array<std::string_view, 156> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -2992,6 +2995,21 @@ constexpr std::array<std::string_view, 142> karr_cases{
     "xlsx_seq_bad"
 ,
     "xlsx_dup_lastwins"
+,
+    "ro_value_units",
+    "ro_autodetect",
+    "ro_value_types",
+    "ro_dates_builtin",
+    "ro_dates_custom",
+    "ro_dates_1904",
+    "ro_dates_time",
+    "ro_skip_empty",
+    "ro_by_name",
+    "ro_merges",
+    "ro_formulas",
+    "ro_err_named",
+    "ro_iter_rows",
+    "ro_fast_styles"
 };
 
 auto case_crypt_vectors() -> int {
@@ -4825,6 +4843,774 @@ auto case_xlsx_dup_lastwins() -> int {
              : 1;
 }
 
+auto ro_open(const std::vector<std::byte>& vec_data) -> cppxls::ro::Reader {
+  auto res{cppxls::ro::Reader::open_buffer(vec_data)};
+  if (!res) {
+    std::println("ro open failed: {}", res.error().str_message);
+    std::exit(1);
+  }
+  return std::move(*res);
+}
+
+auto ro_read(const cppxls::ro::Reader& rd, std::size_t st_idx,
+             const cppxls::ro::ReadOpts& opts) -> cppxls::ro::SheetGrid {
+  auto res{rd.read(st_idx, opts)};
+  if (!res) {
+    std::println("ro read failed: {}", res.error().str_message);
+    std::exit(1);
+  }
+  return std::move(*res);
+}
+
+auto ro_cat(std::vector<std::vector<std::byte>> vec_parts)
+    -> std::vector<std::byte> {
+  std::vector<std::byte> vec_out;
+  for (std::vector<std::byte>& vec_p : vec_parts) {
+    vec_out.insert(vec_out.end(), vec_p.begin(), vec_p.end());
+  }
+  return vec_out;
+}
+
+auto ro_globals(std::vector<std::vector<std::byte>> vec_mid,
+                std::vector<std::byte> vec_sheet) -> std::vector<std::byte> {
+  std::size_t st_mid{0};
+  for (const std::vector<std::byte>& vec_rec : vec_mid) {
+    st_mid += vec_rec.size();
+  }
+  const std::uint32_t ku4_pos{static_cast<std::uint32_t>(
+      bof_globals().size() + 13 + st_mid + 4 + (kStPad + 4))};
+  vec_mid.insert(vec_mid.begin(), boundsheet(ku4_pos));
+  vec_mid.insert(vec_mid.begin(), bof_globals());
+  vec_mid.push_back(eof_rec());
+  vec_mid.push_back(pad_rec(kStPad));
+  vec_mid.push_back(bof_sheet());
+  vec_mid.push_back(std::move(vec_sheet));
+  vec_mid.push_back(eof_rec());
+  return make_ole(ro_cat(std::move(vec_mid)), default_spec());
+}
+
+auto ro_format(std::uint16_t u2_id, std::string_view str_code)
+    -> std::vector<std::byte> {
+  ByteBuilder bb;
+  bb.u2(u2_id)
+      .u2(static_cast<std::uint16_t>(str_code.size()))
+      .u1(0)
+      .raw(str_code);
+  return rec(0x041E, bb.take());
+}
+
+auto ro_xf(std::uint16_t u2_ifmt) -> std::vector<std::byte> {
+  ByteBuilder bb;
+  bb.u2(0).u2(u2_ifmt);
+  return rec(0x00E0, bb.take());
+}
+
+auto ro_number(std::uint16_t u2_row, std::uint16_t u2_col, std::uint16_t u2_xf,
+               double fp8_v) -> std::vector<std::byte> {
+  ByteBuilder bb;
+  bb.u2(u2_row).u2(u2_col).u2(u2_xf).f8(fp8_v);
+  return rec(0x0203, bb.take());
+}
+
+auto ro_boolerr(std::uint16_t u2_row, std::uint16_t u2_col,
+                std::uint16_t u2_xf, std::uint8_t u1_val, std::uint8_t u1_err)
+    -> std::vector<std::byte> {
+  ByteBuilder bb;
+  bb.u2(u2_row).u2(u2_col).u2(u2_xf).u1(u1_val).u1(u1_err);
+  return rec(0x0205, bb.take());
+}
+
+auto ro_date_eq(const cppxls::ro::CellValue& val, std::uint16_t u2_year,
+                std::uint8_t u1_month, std::uint8_t u1_day) -> bool {
+  const auto* p{std::get_if<cppxls::ro::DateVal>(&val)};
+  return p != nullptr && p->u2_year == u2_year && p->u1_month == u1_month &&
+         p->u1_day == u1_day;
+}
+
+auto ro_time_eq(const cppxls::ro::CellValue& val, std::uint8_t u1_hour,
+                std::uint8_t u1_minute, std::uint8_t u1_second,
+                std::uint32_t u4_ms) -> bool {
+  const auto* p{std::get_if<cppxls::ro::TimeVal>(&val)};
+  return p != nullptr && p->u1_hour == u1_hour && p->u1_minute == u1_minute &&
+         p->u1_second == u1_second && p->u4_ms == u4_ms;
+}
+
+auto case_ro_value_units() -> int {
+  using cppxls::ro::NumInfo;
+  using cppxls::ro::NumKind;
+  if (!ro_date_eq(cppxls::ro::number_value(45000.0, NumInfo{.e_kind = NumKind::eDate}), 2023, 3, 15)) {
+    std::println("serial 45000 wrong");
+    return 1;
+  }
+  if (!ro_date_eq(cppxls::ro::number_value(1.0, NumInfo{.e_kind = NumKind::eDate}), 1900, 1, 1) ||
+      !ro_date_eq(cppxls::ro::number_value(59.0, NumInfo{.e_kind = NumKind::eDate}), 1900, 2, 28) ||
+      !ro_date_eq(cppxls::ro::number_value(61.0, NumInfo{.e_kind = NumKind::eDate}), 1900, 3, 1)) {
+    std::println("1900 anchors wrong");
+    return 1;
+  }
+  if (cppxls::ro::number_value(60.0, NumInfo{.e_kind = NumKind::eDate}).index() != 3) {
+    std::println("fake leap day not falling back to double");
+    return 1;
+  }
+  if (!ro_date_eq(cppxls::ro::number_value(1.0, NumInfo{.e_kind = NumKind::eDate, .b_1904 = true}), 1904, 1, 2)) {
+    std::println("1904 anchor wrong");
+    return 1;
+  }
+  if (!ro_time_eq(cppxls::ro::number_value(0.5, NumInfo{.e_kind = NumKind::eDate}), 12, 0, 0, 0) ||
+      !ro_time_eq(cppxls::ro::number_value(0.0, NumInfo{.e_kind = NumKind::eDate}), 0, 0, 0, 0) ||
+      !ro_time_eq(cppxls::ro::number_value(0.999999999, NumInfo{.e_kind = NumKind::eDate}), 23, 59, 59, 999)) {
+    std::println("time anchors wrong");
+    return 1;
+  }
+  const auto val_dt{
+      cppxls::ro::number_value(45000.75, NumInfo{.e_kind = NumKind::eDate})};
+  const auto* p_dt{std::get_if<cppxls::ro::DateTimeVal>(&val_dt)};
+  if (p_dt == nullptr || p_dt->date.u2_year != 2023 || p_dt->date.u1_month != 3 ||
+      p_dt->date.u1_day != 15 || p_dt->time.u1_hour != 18) {
+    std::println("datetime anchor wrong");
+    return 1;
+  }
+  const auto val_dur{
+      cppxls::ro::number_value(1.5, NumInfo{.e_kind = NumKind::eDuration})};
+  const auto* p_dur{std::get_if<cppxls::ro::DurationVal>(&val_dur)};
+  if (p_dur == nullptr || p_dur->b_neg || p_dur->u4_days != 1 ||
+      p_dur->u1_hour != 12) {
+    std::println("duration anchor wrong");
+    return 1;
+  }
+  const auto val_neg{
+      cppxls::ro::number_value(-0.25, NumInfo{.e_kind = NumKind::eDuration})};
+  const auto* p_neg{std::get_if<cppxls::ro::DurationVal>(&val_neg)};
+  if (p_neg == nullptr || !p_neg->b_neg || p_neg->u4_days != 0 ||
+      p_neg->u1_hour != 6) {
+    std::println("negative duration wrong");
+    return 1;
+  }
+  if (!std::holds_alternative<std::int64_t>(
+          cppxls::ro::number_value(3.0, NumInfo{})) ||
+      !std::holds_alternative<std::int64_t>(
+          cppxls::ro::number_value(-3.0, NumInfo{})) ||
+      !std::holds_alternative<double>(
+          cppxls::ro::number_value(2.5, NumInfo{}))) {
+    std::println("int/double split wrong");
+    return 1;
+  }
+  if (!cppxls::ro::is_date_format("dd/mm/yyyy") ||
+      !cppxls::ro::is_date_format("[$-409]m/d/yy h:mm") ||
+      !cppxls::ro::is_date_format("h:mm") ||
+      cppxls::ro::is_date_format("0.00") ||
+      cppxls::ro::is_date_format("General") ||
+      cppxls::ro::is_date_format("0.00%") ||
+      cppxls::ro::is_date_format("\"day\"0.00") ||
+      cppxls::ro::is_date_format("\\d0.00")) {
+    std::println("date format heuristic wrong");
+    return 1;
+  }
+  if (!cppxls::ro::is_duration_format("[h]:mm:ss") ||
+      !cppxls::ro::is_duration_format("[mm]") ||
+      !cppxls::ro::is_duration_format("[ss].00") ||
+      cppxls::ro::is_duration_format("hh:mm") ||
+      cppxls::ro::is_duration_format("[Red]0.00") ||
+      cppxls::ro::is_duration_format("[$-409]0.00")) {
+    std::println("duration format heuristic wrong");
+    return 1;
+  }
+  if (!cppxls::ro::builtin_date_format(14) ||
+      !cppxls::ro::builtin_date_format(22) ||
+      !cppxls::ro::builtin_date_format(58) ||
+      cppxls::ro::builtin_date_format(13) ||
+      cppxls::ro::builtin_date_format(23) ||
+      cppxls::ro::builtin_date_format(164)) {
+    std::println("builtin ids wrong");
+    return 1;
+  }
+  if (cppxls::ro::err_from_code(0x17) != cppxls::ro::CellErr::eRef ||
+      cppxls::ro::err_from_code(0x1D) != cppxls::ro::CellErr::eName ||
+      cppxls::ro::err_from_code(0x24) != cppxls::ro::CellErr::eNum ||
+      cppxls::ro::err_from_code(0x2A) != cppxls::ro::CellErr::eNa ||
+      cppxls::ro::err_text(cppxls::ro::CellErr::eName) != "#NAME?" ||
+      cppxls::ro::err_from_text("#NUM!") != cppxls::ro::CellErr::eNum ||
+      cppxls::ro::err_from_text("#BOGUS!").has_value()) {
+    std::println("error mapping wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_autodetect() -> int {
+  const std::vector<std::byte> vec_xls{
+      ro_globals({}, join({ro_number(0, 0, 0, 1.0)}))};
+  cppxls::ro::Reader rd_xls{ro_open(vec_xls)};
+  if (rd_xls.b_xlsx() || rd_xls.sheet_count() != 1 ||
+      rd_xls.sheet_names().size() != 1 || rd_xls.sheet_names()[0] != "S") {
+    std::println("xls sniff wrong");
+    return 1;
+  }
+  const std::vector<std::byte> vec_xlsx{make_xlsx(XlsxSpec{})};
+  cppxls::ro::Reader rd_xlsx{ro_open(vec_xlsx)};
+  if (!rd_xlsx.b_xlsx() || rd_xlsx.sheet_names().size() != 1 ||
+      rd_xlsx.sheet_names()[0] != "Sheet1") {
+    std::println("xlsx sniff wrong");
+    return 1;
+  }
+  const std::vector<std::byte> vec_garbage(16, std::byte{0});
+  const auto res_bad{cppxls::ro::Reader::open_buffer(vec_garbage)};
+  if (res_bad ||
+      res_bad.error().u1_code != cppxls::core::ErrorCode::kBadFormat) {
+    std::println("garbage not rejected");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_value_types() -> int {
+  XlsxSpec spec;
+  spec.str_sst = "<si><t>Alpha</t></si>";
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\">"
+      "<c r=\"A1\"><v>3</v></c>"
+      "<c r=\"B1\"><v>2.5</v></c>"
+      "<c r=\"C1\" t=\"s\"><v>0</v></c>"
+      "<c r=\"D1\" t=\"inlineStr\"><is><t>Inl</t></is></c>"
+      "<c r=\"E1\" t=\"b\"><v>1</v></c>"
+      "<c r=\"F1\" t=\"e\"><v>#DIV/0!</v></c>"
+      "</row>"
+      "<row r=\"2\"><c r=\"A2\"><f>A1+1</f><v>4</v></c></row>"
+      "</sheetData>";
+  const cppxls::ro::SheetGrid grid{
+      ro_read(ro_open(make_xlsx(spec)), 0, cppxls::ro::ReadOpts{})};
+  if (grid.height() != 2 || grid.width() != 6 || grid.u4_r0 != 0 ||
+      grid.u4_c0 != 0 || grid.u4_r1 != 1 || grid.u4_c1 != 5) {
+    std::println("xlsx grid shape {}x{}", grid.height(), grid.width());
+    return 1;
+  }
+  if (!std::holds_alternative<std::int64_t>(grid.cell(0, 0)) ||
+      std::get<std::int64_t>(grid.cell(0, 0)) != 3 ||
+      !std::holds_alternative<double>(grid.cell(0, 1)) ||
+      std::get<double>(grid.cell(0, 1)) != 2.5 ||
+      !std::holds_alternative<std::string>(grid.cell(0, 2)) ||
+      std::get<std::string>(grid.cell(0, 2)) != "Alpha" ||
+      std::get<std::string>(grid.cell(0, 3)) != "Inl" ||
+      !std::holds_alternative<bool>(grid.cell(0, 4)) ||
+      !std::get<bool>(grid.cell(0, 4)) ||
+      grid.cell(0, 5) != cppxls::ro::CellValue{cppxls::ro::CellErr::eDiv0} ||
+      !std::holds_alternative<std::int64_t>(grid.cell(1, 0)) ||
+      std::get<std::int64_t>(grid.cell(1, 0)) != 4) {
+    std::println("xlsx value types wrong");
+    return 1;
+  }
+  ByteBuilder sst;
+  sst.u4(1).u4(1).u2(3).u1(0).raw("AAA");
+  ByteBuilder rk;
+  rk.u2(0).u2(1).u2(0).u4(0x40040000);
+  ByteBuilder labelsst;
+  labelsst.u2(0).u2(2).u2(0).u4(0);
+  const std::vector<std::byte> vec_xls{ro_globals(
+      {rec(0x00FC, sst.take())},
+      join({ro_number(0, 0, 0, 3.0), rec(0x027E, rk.take()),
+            rec(0x00FD, labelsst.take()), ro_boolerr(0, 3, 0, 1, 0),
+            ro_boolerr(0, 4, 0, 0x07, 1), ro_number(1, 0, 0, 2.5)}))};
+  const cppxls::ro::SheetGrid grid2{
+      ro_read(ro_open(vec_xls), 0, cppxls::ro::ReadOpts{})};
+  if (grid2.height() != 2 || grid2.width() != 5) {
+    std::println("xls grid shape {}x{}", grid2.height(), grid2.width());
+    return 1;
+  }
+  if (!std::holds_alternative<std::int64_t>(grid2.cell(0, 0)) ||
+      std::get<std::int64_t>(grid2.cell(0, 0)) != 3 ||
+      !std::holds_alternative<double>(grid2.cell(0, 1)) ||
+      std::get<double>(grid2.cell(0, 1)) != 2.5 ||
+      std::get<std::string>(grid2.cell(0, 2)) != "AAA" ||
+      !std::get<bool>(grid2.cell(0, 3)) ||
+      grid2.cell(0, 4) != cppxls::ro::CellValue{cppxls::ro::CellErr::eDiv0} ||
+      !std::holds_alternative<double>(grid2.cell(1, 0))) {
+    std::println("xls value types wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_dates_builtin() -> int {
+  const std::vector<std::byte> vec_xls{ro_globals(
+      {ro_xf(14), ro_xf(0)},
+      join({ro_number(0, 0, 0, 45000.0), ro_number(0, 1, 0, 45000.75),
+            ro_number(0, 2, 1, 45000.0)}))};
+  const cppxls::ro::SheetGrid grid{
+      ro_read(ro_open(vec_xls), 0, cppxls::ro::ReadOpts{})};
+  if (!ro_date_eq(grid.cell(0, 0), 2023, 3, 15)) {
+    std::println("builtin date wrong");
+    return 1;
+  }
+  const auto* p_dt{std::get_if<cppxls::ro::DateTimeVal>(&grid.cell(0, 1))};
+  if (p_dt == nullptr || p_dt->date.u1_day != 15 || p_dt->time.u1_hour != 18) {
+    std::println("builtin datetime wrong");
+    return 1;
+  }
+  if (!std::holds_alternative<std::int64_t>(grid.cell(0, 2)) ||
+      std::get<std::int64_t>(grid.cell(0, 2)) != 45000) {
+    std::println("general format not int");
+    return 1;
+  }
+  XlsxSpec spec;
+  spec.str_styles =
+      "<cellXfs count=\"2\"><xf numFmtId=\"14\"/><xf numFmtId=\"0\"/></cellXfs>";
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\">"
+      "<c r=\"A1\" s=\"0\"><v>45000</v></c>"
+      "<c r=\"B1\" s=\"1\"><v>45000</v></c>"
+      "</row></sheetData>";
+  const cppxls::ro::SheetGrid grid2{
+      ro_read(ro_open(make_xlsx(spec)), 0, cppxls::ro::ReadOpts{})};
+  if (!ro_date_eq(grid2.cell(0, 0), 2023, 3, 15) ||
+      !std::holds_alternative<std::int64_t>(grid2.cell(0, 1))) {
+    std::println("xlsx builtin date wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_dates_custom() -> int {
+  const std::vector<std::byte> vec_xls{ro_globals(
+      {ro_format(164, "dd/mm/yyyy"), ro_format(165, "[h]:mm:ss"),
+       ro_format(166, "0.00"), ro_xf(164), ro_xf(165), ro_xf(166)},
+      join({ro_number(0, 0, 0, 1.0), ro_number(0, 1, 1, 1.5),
+            ro_number(0, 2, 1, -0.25), ro_number(0, 3, 2, 2.5)}))};
+  const cppxls::ro::SheetGrid grid{
+      ro_read(ro_open(vec_xls), 0, cppxls::ro::ReadOpts{})};
+  if (!ro_date_eq(grid.cell(0, 0), 1900, 1, 1)) {
+    std::println("custom date wrong");
+    return 1;
+  }
+  const auto* p_dur{std::get_if<cppxls::ro::DurationVal>(&grid.cell(0, 1))};
+  const auto* p_neg{std::get_if<cppxls::ro::DurationVal>(&grid.cell(0, 2))};
+  if (p_dur == nullptr || p_dur->u4_days != 1 || p_dur->u1_hour != 12 ||
+      p_neg == nullptr || !p_neg->b_neg || p_neg->u1_hour != 6) {
+    std::println("custom duration wrong");
+    return 1;
+  }
+  if (!std::holds_alternative<double>(grid.cell(0, 3)) ||
+      std::get<double>(grid.cell(0, 3)) != 2.5) {
+    std::println("custom numeric wrong");
+    return 1;
+  }
+  XlsxSpec spec;
+  spec.str_styles =
+      "<numFmts count=\"2\"><numFmt numFmtId=\"164\" formatCode=\"dd/mm/yyyy\"/>"
+      "<numFmt numFmtId=\"165\" formatCode=\"[h]:mm:ss\"/></numFmts>"
+      "<cellXfs count=\"2\"><xf numFmtId=\"164\"/><xf numFmtId=\"165\"/></cellXfs>";
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\">"
+      "<c r=\"A1\" s=\"0\"><v>1</v></c>"
+      "<c r=\"B1\" s=\"1\"><v>1.5</v></c>"
+      "</row></sheetData>";
+  const cppxls::ro::SheetGrid grid2{
+      ro_read(ro_open(make_xlsx(spec)), 0, cppxls::ro::ReadOpts{})};
+  if (!ro_date_eq(grid2.cell(0, 0), 1900, 1, 1)) {
+    std::println("xlsx custom date wrong");
+    return 1;
+  }
+  const auto* p_dur2{std::get_if<cppxls::ro::DurationVal>(&grid2.cell(0, 1))};
+  if (p_dur2 == nullptr || p_dur2->u4_days != 1 || p_dur2->u1_hour != 12) {
+    std::println("xlsx custom duration wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_dates_1904() -> int {
+  ByteBuilder dm;
+  dm.u2(1);
+  const std::vector<std::byte> vec_xls{ro_globals(
+      {rec(0x0022, dm.take()), ro_xf(14)},
+      join({ro_number(0, 0, 0, 1.0), ro_number(0, 1, 0, 0.5)}))};
+  const cppxls::ro::SheetGrid grid{
+      ro_read(ro_open(vec_xls), 0, cppxls::ro::ReadOpts{})};
+  if (!ro_date_eq(grid.cell(0, 0), 1904, 1, 2)) {
+    std::println("xls 1904 date wrong");
+    return 1;
+  }
+  if (!ro_time_eq(grid.cell(0, 1), 12, 0, 0, 0)) {
+    std::println("xls 1904 time wrong");
+    return 1;
+  }
+  XlsxSpec spec;
+  spec.b_1904 = true;
+  spec.str_styles = "<cellXfs count=\"1\"><xf numFmtId=\"14\"/></cellXfs>";
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\">"
+      "<c r=\"A1\" s=\"0\"><v>1</v></c>"
+      "<c r=\"B1\" s=\"0\"><v>0.5</v></c>"
+      "</row></sheetData>";
+  const cppxls::ro::SheetGrid grid2{
+      ro_read(ro_open(make_xlsx(spec)), 0, cppxls::ro::ReadOpts{})};
+  if (!ro_date_eq(grid2.cell(0, 0), 1904, 1, 2) ||
+      !ro_time_eq(grid2.cell(0, 1), 12, 0, 0, 0)) {
+    std::println("xlsx 1904 wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_dates_time() -> int {
+  const std::vector<std::byte> vec_xls{ro_globals(
+      {ro_format(164, "hh:mm:ss"), ro_format(165, "dd/mm/yyyy"), ro_xf(164),
+       ro_xf(165)},
+      join({ro_number(0, 0, 0, 0.5), ro_number(0, 1, 0, 0.0),
+            ro_number(0, 2, 0, 0.999999999), ro_number(0, 3, 1, 59.0),
+            ro_number(0, 4, 1, 60.0), ro_number(0, 5, 1, 61.0)}))};
+  const cppxls::ro::SheetGrid grid{
+      ro_read(ro_open(vec_xls), 0, cppxls::ro::ReadOpts{})};
+  if (!ro_time_eq(grid.cell(0, 0), 12, 0, 0, 0) ||
+      !ro_time_eq(grid.cell(0, 1), 0, 0, 0, 0) ||
+      !ro_time_eq(grid.cell(0, 2), 23, 59, 59, 999)) {
+    std::println("time values wrong");
+    return 1;
+  }
+  if (!ro_date_eq(grid.cell(0, 3), 1900, 2, 28) ||
+      !std::holds_alternative<double>(grid.cell(0, 4)) ||
+      std::get<double>(grid.cell(0, 4)) != 60.0 ||
+      !ro_date_eq(grid.cell(0, 5), 1900, 3, 1)) {
+    std::println("fake leap window wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_skip_empty() -> int {
+  XlsxSpec spec;
+  spec.str_sheet1 =
+      "<sheetData>"
+      "<row r=\"2\">"
+      "<c r=\"B2\" t=\"inlineStr\"><is><t>x</t></is></c>"
+      "<c r=\"C2\" t=\"inlineStr\"><is><t>y</t></is></c>"
+      "</row>"
+      "<row r=\"3\"><c r=\"B3\" t=\"inlineStr\"><is><t>z</t></is></c></row>"
+      "</sheetData>";
+  const cppxls::ro::Reader rd{ro_open(make_xlsx(spec))};
+  const cppxls::ro::SheetGrid grid{
+      ro_read(rd, 0, cppxls::ro::ReadOpts{})};
+  if (grid.u4_r0 != 1 || grid.u4_c0 != 1 || grid.u4_r1 != 2 ||
+      grid.u4_c1 != 2 || grid.height() != 2 || grid.width() != 2 ||
+      std::get<std::string>(grid.cell(0, 0)) != "x" ||
+      std::get<std::string>(grid.cell(0, 1)) != "y" ||
+      std::get<std::string>(grid.cell(1, 0)) != "z" ||
+      !std::holds_alternative<std::monostate>(grid.cell(1, 1))) {
+    std::println("skip_empty_area default wrong r0 {} c0 {}", grid.u4_r0,
+                 grid.u4_c0);
+    return 1;
+  }
+  cppxls::ro::ReadOpts opts_anchor;
+  opts_anchor.b_skip_empty_area = false;
+  const cppxls::ro::SheetGrid grid_anchor{ro_read(rd, 0, opts_anchor)};
+  if (grid_anchor.u4_r0 != 0 || grid_anchor.u4_c0 != 0 ||
+      grid_anchor.height() != 3 || grid_anchor.width() != 3 ||
+      !std::holds_alternative<std::monostate>(grid_anchor.cell(0, 0)) ||
+      std::get<std::string>(grid_anchor.cell(1, 1)) != "x" ||
+      !std::holds_alternative<std::monostate>(grid_anchor.cell(2, 2))) {
+    std::println("skip_empty_area anchor wrong");
+    return 1;
+  }
+  cppxls::ro::ReadOpts opts_nrows;
+  opts_nrows.b_skip_empty_area = false;
+  opts_nrows.opt_nrows = 2;
+  const cppxls::ro::SheetGrid grid_nrows{ro_read(rd, 0, opts_nrows)};
+  if (grid_nrows.height() != 2 ||
+      std::get<std::string>(grid_nrows.cell(1, 1)) != "x") {
+    std::println("nrows cap wrong height {}", grid_nrows.height());
+    return 1;
+  }
+  cppxls::ro::ReadOpts opts_zero;
+  opts_zero.opt_nrows = 0;
+  const cppxls::ro::SheetGrid grid_zero{ro_read(rd, 0, opts_zero)};
+  if (grid_zero.height() != 0) {
+    std::println("nrows zero wrong");
+    return 1;
+  }
+  const std::vector<std::byte> vec_xls{
+      ro_globals({}, join({ro_number(1, 1, 0, 7.0)}))};
+  const cppxls::ro::SheetGrid grid_xls{
+      ro_read(ro_open(vec_xls), 0, cppxls::ro::ReadOpts{})};
+  if (grid_xls.u4_r0 != 1 || grid_xls.u4_c0 != 1 || grid_xls.height() != 1 ||
+      std::get<std::int64_t>(grid_xls.cell(0, 0)) != 7) {
+    std::println("xls skip_empty wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_by_name() -> int {
+  XlsxSpec spec;
+  spec.str_sheet1 = "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>";
+  spec.str_sheet2 = "<sheetData><row r=\"1\"><c r=\"A1\"><v>2</v></c></row></sheetData>";
+  const cppxls::ro::Reader rd{ro_open(make_xlsx(spec))};
+  const std::vector<std::string_view> vec_names{rd.sheet_names()};
+  if (vec_names.size() != 2 || vec_names[0] != "Sheet1" ||
+      vec_names[1] != "Sheet2") {
+    std::println("names wrong");
+    return 1;
+  }
+  const auto res_idx{rd.sheet_by_name("Sheet2")};
+  if (!res_idx || *res_idx != 1) {
+    std::println("by name wrong");
+    return 1;
+  }
+  const auto res_missing{rd.sheet_by_name("Nope")};
+  if (res_missing ||
+      res_missing.error().u1_code != cppxls::core::ErrorCode::kSheetNotFound) {
+    std::println("missing name not rejected");
+    return 1;
+  }
+  const cppxls::ro::SheetGrid grid{
+      ro_read(rd, *res_idx, cppxls::ro::ReadOpts{})};
+  const cppxls::ro::SheetGrid grid_again{
+      ro_read(rd, *res_idx, cppxls::ro::ReadOpts{})};
+  if (grid.height() != 1 ||
+      std::get<std::int64_t>(grid.cell(0, 0)) != 2 ||
+      grid_again.height() != grid.height() ||
+      std::get<std::int64_t>(grid_again.cell(0, 0)) != 2) {
+    std::println("sheet2 read wrong");
+    return 1;
+  }
+  const auto res_range{rd.read(2, cppxls::ro::ReadOpts{})};
+  if (res_range ||
+      res_range.error().u1_code != cppxls::core::ErrorCode::kSheetNotFound) {
+    std::println("index range not rejected");
+    return 1;
+  }
+  const std::vector<std::byte> vec_xls{
+      ro_globals({}, join({ro_number(0, 0, 0, 1.0)}))};
+  const cppxls::ro::Reader rd_xls{ro_open(vec_xls)};
+  if (!rd_xls.sheet_by_name("S") || *rd_xls.sheet_by_name("S") != 0) {
+    std::println("xls by name wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_merges() -> int {
+  ByteBuilder merged;
+  merged.u2(1).u2(0).u2(1).u2(0).u2(1);
+  const std::vector<std::byte> vec_xls{ro_globals(
+      {}, join({ro_number(0, 0, 0, 1.0), rec(0x00E5, merged.take())}))};
+  const cppxls::ro::SheetGrid grid{
+      ro_read(ro_open(vec_xls), 0, cppxls::ro::ReadOpts{})};
+  if (grid.vec_merges.size() != 1 || grid.vec_merges[0].u4_r1 != 0 ||
+      grid.vec_merges[0].u4_r2 != 1 || grid.vec_merges[0].u4_c1 != 0 ||
+      grid.vec_merges[0].u4_c2 != 1) {
+    std::println("xls merges wrong");
+    return 1;
+  }
+  XlsxSpec spec;
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>"
+      "<mergeCells count=\"1\"><mergeCell ref=\"A1:B2\"/></mergeCells>";
+  const cppxls::ro::SheetGrid grid2{
+      ro_read(ro_open(make_xlsx(spec)), 0, cppxls::ro::ReadOpts{})};
+  if (grid2.vec_merges.size() != 1 || grid2.vec_merges[0].u4_r2 != 1 ||
+      grid2.vec_merges[0].u4_c2 != 1) {
+    std::println("xlsx merges wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_formulas() -> int {
+  XlsxSpec spec;
+  spec.str_sheet1 =
+      "<sheetData>"
+      "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>2</v></c></row>"
+      "<row r=\"2\"><c r=\"A2\"><f>A1+B1</f><v>3</v></c></row>"
+      "</sheetData>";
+  const cppxls::ro::Reader rd{ro_open(make_xlsx(spec))};
+  cppxls::ro::ReadOpts opts;
+  opts.b_formulas = true;
+  const cppxls::ro::SheetGrid grid{ro_read(rd, 0, opts)};
+  if (std::get<std::int64_t>(grid.cell(1, 0)) != 3 ||
+      grid.vec_formulas.size() != 2 ||
+      grid.vec_formulas[1][0] != "A1+B1" ||
+      !grid.vec_formulas[0][0].empty()) {
+    std::println("formulas wrong");
+    return 1;
+  }
+  const cppxls::ro::SheetGrid grid_plain{ro_read(rd, 0, cppxls::ro::ReadOpts{})};
+  if (!grid_plain.vec_formulas.empty()) {
+    std::println("formulas present without opt-in");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_err_named() -> int {
+  XlsxSpec spec;
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\">"
+      "<c r=\"A1\" t=\"e\"><v>#NAME?</v></c>"
+      "<c r=\"B1\" t=\"e\"><v>#NUM!</v></c>"
+      "<c r=\"C1\" t=\"e\"><v>#N/A</v></c>"
+      "<c r=\"D1\" t=\"e\"><v>#GETTING_DATA</v></c>"
+      "</row></sheetData>";
+  const std::vector<std::byte> vec_xlsx{make_xlsx(spec)};
+  const cppxls::ro::Reader rd{ro_open(vec_xlsx)};
+  const cppxls::ro::SheetGrid grid{ro_read(rd, 0, cppxls::ro::ReadOpts{})};
+  if (grid.cell(0, 0) != cppxls::ro::CellValue{cppxls::ro::CellErr::eName} ||
+      grid.cell(0, 1) != cppxls::ro::CellValue{cppxls::ro::CellErr::eNum} ||
+      grid.cell(0, 2) != cppxls::ro::CellValue{cppxls::ro::CellErr::eNa} ||
+      grid.cell(0, 3) !=
+          cppxls::ro::CellValue{cppxls::ro::CellErr::eGettingData}) {
+    std::println("xlsx named errors wrong");
+    return 1;
+  }
+  auto res_it{rd.iter_rows(0)};
+  if (!res_it) {
+    std::println("iter_rows open failed: {}", res_it.error().str_message);
+    return 1;
+  }
+  std::array<cppxls::ro::CellErr, 4> arr_seen{
+      cppxls::ro::CellErr::eNull, cppxls::ro::CellErr::eNull,
+      cppxls::ro::CellErr::eNull, cppxls::ro::CellErr::eNull};
+  while (true) {
+    const auto res_row{(*res_it).next()};
+    if (!res_row) {
+      std::println("iter_rows next failed: {}", res_row.error().str_message);
+      return 1;
+    }
+    if (!*res_row) {
+      break;
+    }
+    for (std::size_t st_i{0}; st_i < (*res_row)->size() && st_i < 4; ++st_i) {
+      const auto* p_err{
+          std::get_if<cppxls::ro::CellErr>(&(**res_row)[st_i])};
+      if (p_err != nullptr) {
+        arr_seen[st_i] = *p_err;
+      }
+    }
+  }
+  if (arr_seen[0] != cppxls::ro::CellErr::eName ||
+      arr_seen[1] != cppxls::ro::CellErr::eNum ||
+      arr_seen[2] != cppxls::ro::CellErr::eNa ||
+      arr_seen[3] != cppxls::ro::CellErr::eGettingData) {
+    std::println("seq named errors wrong");
+    return 1;
+  }
+  const std::vector<std::byte> vec_xls{ro_globals(
+      {}, join({ro_boolerr(0, 0, 0, 0x1D, 1), ro_boolerr(0, 1, 0, 0x24, 1)}))};
+  const cppxls::ro::SheetGrid grid2{
+      ro_read(ro_open(vec_xls), 0, cppxls::ro::ReadOpts{})};
+  if (grid2.cell(0, 0) != cppxls::ro::CellValue{cppxls::ro::CellErr::eName} ||
+      grid2.cell(0, 1) != cppxls::ro::CellValue{cppxls::ro::CellErr::eNum}) {
+    std::println("xls named errors wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_iter_rows() -> int {
+  XlsxSpec spec;
+  spec.str_sheet1 =
+      "<sheetData>"
+      "<row r=\"1\">"
+      "<c r=\"A1\"><v>1</v></c>"
+      "<c r=\"B1\" t=\"inlineStr\"><is><t>x</t></is></c>"
+      "</row>"
+      "<row r=\"3\"><c r=\"A3\"><v>5</v></c></row>"
+      "</sheetData>";
+  spec.str_sheet2 = "<sheetData><row r=\"1\"><c r=\"A1\"><v>9</v></c></row></sheetData>";
+  const cppxls::ro::Reader rd{ro_open(make_xlsx(spec))};
+  const cppxls::ro::SheetGrid grid{ro_read(rd, 0, cppxls::ro::ReadOpts{})};
+  auto res_it{rd.iter_rows(0)};
+  if (!res_it) {
+    std::println("iter_rows failed: {}", res_it.error().str_message);
+    return 1;
+  }
+  std::size_t st_rows{0};
+  bool b_ok{true};
+  while (true) {
+    const auto res_row{(*res_it).next()};
+    if (!res_row) {
+      std::println("iter next failed: {}", res_row.error().str_message);
+      return 1;
+    }
+    if (!*res_row) {
+      break;
+    }
+    const std::span<const cppxls::ro::CellValue> sp_row{**res_row};
+    if (st_rows == 0) {
+      b_ok = b_ok && (*res_it).row_index() == 0 && sp_row.size() == 2 &&
+             std::get<std::int64_t>(sp_row[0]) == 1 &&
+             std::get<std::string>(sp_row[1]) == "x";
+    } else if (st_rows == 1) {
+      b_ok = b_ok && (*res_it).row_index() == 1 && sp_row.empty();
+    } else if (st_rows == 2) {
+      b_ok = b_ok && (*res_it).row_index() == 2 && sp_row.size() == 1 &&
+             std::get<std::int64_t>(sp_row[0]) == 5;
+    } else {
+      b_ok = false;
+    }
+    st_rows += 1;
+  }
+  if (!b_ok || st_rows != 3) {
+    std::println("iter rows wrong count {}", st_rows);
+    return 1;
+  }
+  if (!std::holds_alternative<std::monostate>(grid.cell(1, 0)) ||
+      !std::holds_alternative<std::monostate>(grid.cell(1, 1)) ||
+      std::get<std::int64_t>(grid.cell(2, 0)) != 5) {
+    std::println("grid gap wrong");
+    return 1;
+  }
+  auto res_it2{rd.iter_rows(1)};
+  if (!res_it2) {
+    std::println("iter_rows sheet2 failed: {}", res_it2.error().str_message);
+    return 1;
+  }
+  const auto res_row2{(*res_it2).next()};
+  if (!res_row2 || !*res_row2 || (**res_row2).size() != 1 ||
+      std::get<std::int64_t>((**res_row2)[0]) != 9) {
+    std::println("iter_rows sheet2 row wrong");
+    return 1;
+  }
+  const std::vector<std::byte> vec_xls{
+      ro_globals({}, join({ro_number(0, 0, 0, 1.0)}))};
+  const cppxls::ro::Reader rd_xls{ro_open(vec_xls)};
+  const auto res_bad{rd_xls.iter_rows(0)};
+  if (res_bad || res_bad.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("xls iter_rows not rejected");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_ro_fast_styles() -> int {
+  XlsxSpec spec;
+  spec.str_styles =
+      "<fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>"
+      "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"0.00\"/></numFmts>"
+      "<cellXfs count=\"1\"><xf numFmtId=\"164\" fontId=\"0\"/></cellXfs>";
+  const std::vector<std::byte> vec_xlsx{make_xlsx(spec)};
+  auto res_fast{cppxls::xlsx::open_xlsx_buffer(
+      vec_xlsx, cppxls::xls::OpenMode::eFastRead, "")};
+  auto res_full{cppxls::xlsx::open_xlsx_buffer(
+      vec_xlsx, cppxls::xls::OpenMode::eFull, "")};
+  if (!res_fast || !res_full) {
+    std::println("xlsx open failed");
+    return 1;
+  }
+  if (!res_fast->vec_fonts.empty() || res_full->vec_fonts.size() != 1) {
+    std::println("fonts fast/full wrong {} {}", res_fast->vec_fonts.size(),
+                 res_full->vec_fonts.size());
+    return 1;
+  }
+  if (res_fast->vec_formats.size() != 1 ||
+      res_fast->vec_formats[0].str_value != "0.00" ||
+      res_fast->vec_xfs.size() != 1 || res_fast->vec_xfs[0].u2_format != 164 ||
+      res_full->vec_formats.size() != 1 ||
+      res_full->vec_xfs.size() != 1) {
+    std::println("numfmt fast/full wrong");
+    return 1;
+  }
+  return 0;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "xlsx_dup_lastwins") {
     return case_xlsx_dup_lastwins();
@@ -5253,6 +6039,48 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "row_reserved3_flag") {
     return case_row_reserved3_flag();
+  }
+  if (str_case == "ro_value_units") {
+    return case_ro_value_units();
+  }
+  if (str_case == "ro_autodetect") {
+    return case_ro_autodetect();
+  }
+  if (str_case == "ro_value_types") {
+    return case_ro_value_types();
+  }
+  if (str_case == "ro_dates_builtin") {
+    return case_ro_dates_builtin();
+  }
+  if (str_case == "ro_dates_custom") {
+    return case_ro_dates_custom();
+  }
+  if (str_case == "ro_dates_1904") {
+    return case_ro_dates_1904();
+  }
+  if (str_case == "ro_dates_time") {
+    return case_ro_dates_time();
+  }
+  if (str_case == "ro_skip_empty") {
+    return case_ro_skip_empty();
+  }
+  if (str_case == "ro_by_name") {
+    return case_ro_by_name();
+  }
+  if (str_case == "ro_merges") {
+    return case_ro_merges();
+  }
+  if (str_case == "ro_formulas") {
+    return case_ro_formulas();
+  }
+  if (str_case == "ro_err_named") {
+    return case_ro_err_named();
+  }
+  if (str_case == "ro_iter_rows") {
+    return case_ro_iter_rows();
+  }
+  if (str_case == "ro_fast_styles") {
+    return case_ro_fast_styles();
   }
   std::println("unknown case: {}", str_case);
   return 2;

@@ -289,12 +289,10 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
   }
 }
 
-[[nodiscard]] auto is_style_record(Record e_id) -> bool {
+[[nodiscard]] auto is_font_record(Record e_id) -> bool {
   switch (e_id) {
     case Record::kFont:
     case Record::kFontAlt:
-    case Record::kFormat:
-    case Record::kXf:
       return true;
     default:
       return false;
@@ -327,7 +325,7 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
     return core::fail(core::ErrorCode::kParse, "record body truncated");
   }
 
-  const bool b_skip_styles{e_mode == OpenMode::eFastRead};
+  const bool b_skip_fonts{e_mode == OpenMode::eFastRead};
   RecCursor cur{.sp_stream = sp_stream, .st_pos = 0, .b_bad = false};
   while (true) {
     const auto o_rec{rec_next(cur)};
@@ -336,7 +334,7 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
     }
     const Record e_id{o_rec->e_id};
     const std::span<const std::byte> sp{o_rec->sp_body};
-    if (b_skip_styles && is_style_record(e_id)) {
+    if (b_skip_fonts && is_font_record(e_id)) {
       continue;
     }
     switch (e_id) {

@@ -226,7 +226,14 @@ namespace {
             opt_name ? std::move(*opt_name) : std::string{});
         vec_ids.push_back(*opt_id);
       }
-    } else if (str_name != "sheets") {
+    } else if (str_name == "workbookPr") {
+      if (const auto opt_dm{core::xml_attr(cur, "date1904")}) {
+        stream.b_1904 = *opt_dm == "1" || *opt_dm == "true";
+      }
+      if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+        return std::unexpected{res_skip.error()};
+      }
+    } else {
       if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
         return std::unexpected{res_skip.error()};
       }
@@ -343,13 +350,8 @@ namespace {
   return xlsx_container_to_zip(std::move(vec_data), str_password);
 }
 
-[[nodiscard]] auto fn_seq_init(SeqStream& stream) -> core::Result<void> {
-  auto res_zf{zip_open_owned(std::move(stream.vec_zip))};
-  if (!res_zf) {
-    return std::unexpected{res_zf.error()};
-  }
-  stream.opt_zf = std::move(*res_zf);
-  const ZipFile& zf{*stream.opt_zf};
+[[nodiscard]] auto fn_seq_init_parts(SeqStream& stream) -> core::Result<void> {
+  const ZipFile& zf{*stream.sp_zf};
 
   std::map<std::string, std::string> map_types;
   {
@@ -420,10 +422,30 @@ namespace {
       return std::unexpected{res_walk.error()};
     }
   }
+  const auto it_styles{std::ranges::find_if(
+      map_types, [](const auto& kv) {
+        return kv.second.ends_with("styles+xml");
+      })};
+  if (it_styles != map_types.end()) {
+    if (const auto res_styles{load_styles_numfmt(
+            zf, it_styles->first, stream.vec_formats, stream.vec_xfs)};
+        !res_styles) {
+      return std::unexpected{res_styles.error()};
+    }
+  }
   stream.vec_part.clear();
   stream.vec_part.shrink_to_fit();
   stream.opt_cur.reset();
   return {};
+}
+
+[[nodiscard]] auto fn_seq_init(SeqStream& stream) -> core::Result<void> {
+  auto res_zf{zip_open_owned(std::move(stream.vec_zip))};
+  if (!res_zf) {
+    return std::unexpected{res_zf.error()};
+  }
+  stream.sp_zf = std::make_shared<ZipFile>(std::move(*res_zf));
+  return fn_seq_init_parts(stream);
 }
 
 [[nodiscard]] auto fn_value_text(core::XmlCursor& cur)
@@ -483,6 +505,7 @@ auto fn_fill_value(std::string_view str_v, std::string_view str_type,
     stream.str_scratch.assign(str_v);
     cell.str_text = stream.str_scratch;
     cell.e_id = xls::Record::kFormula;
+    cell.b_text = true;
     return true;
   }
   if (str_type == "b") {
@@ -494,20 +517,22 @@ auto fn_fill_value(std::string_view str_v, std::string_view str_type,
   if (str_type == "e") {
     cell.e_id = xls::Record::kBoolErr;
     cell.b_err = true;
-    if (str_v == "#DIV/0!") {
+    if (str_v == "#NULL!") {
+      cell.u1_errcode = 0x00;
+    } else if (str_v == "#DIV/0!") {
       cell.u1_errcode = 0x07;
     } else if (str_v == "#VALUE!") {
       cell.u1_errcode = 0x0F;
     } else if (str_v == "#REF!") {
       cell.u1_errcode = 0x17;
     } else if (str_v == "#NAME?") {
-      cell.u1_errcode = 0x24;
+      cell.u1_errcode = 0x1D;
     } else if (str_v == "#NUM!") {
-      cell.u1_errcode = 0x2A;
+      cell.u1_errcode = 0x24;
     } else if (str_v == "#N/A") {
+      cell.u1_errcode = 0x2A;
+    } else if (str_v == "#GETTING_DATA") {
       cell.u1_errcode = 0x2B;
-    } else if (str_v == "#NULL!") {
-      cell.u1_errcode = 0x00;
     } else {
       cell.u1_errcode = 0xFF;
     }
@@ -559,6 +584,18 @@ auto seq_open_owned(std::vector<std::byte> vec_data,
   return stream;
 }
 
+auto seq_attach(std::shared_ptr<ZipFile> sp_zf) -> core::Result<SeqStream> {
+  if (sp_zf == nullptr) {
+    return fn_fail(core::ErrorCode::kNullArgument, "xlsx: null zip handle");
+  }
+  SeqStream stream;
+  stream.sp_zf = std::move(sp_zf);
+  if (const auto res_init{fn_seq_init_parts(stream)}; !res_init) {
+    return std::unexpected{res_init.error()};
+  }
+  return stream;
+}
+
 auto seq_sheet_next(SeqStream& stream)
     -> core::Result<std::optional<std::string_view>> {
   if (stream.st_sheet >= stream.vec_sheet_parts.size()) {
@@ -569,7 +606,7 @@ auto seq_sheet_next(SeqStream& stream)
   const std::size_t st_idx{stream.st_sheet};
   ++stream.st_sheet;
   auto res_cur{
-      fn_open_part(*stream.opt_zf, stream.vec_sheet_parts[st_idx],
+      fn_open_part(*stream.sp_zf, stream.vec_sheet_parts[st_idx],
                    stream.vec_part)};
   if (!res_cur || !*res_cur) {
     return std::unexpected{res_cur.error()};

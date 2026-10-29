@@ -16,6 +16,8 @@ enum class ErrorCode : std::uint8_t {
   kStreamNotFound,
   kInvalid,
   kWrite,
+  kSheetNotFound,
+  kBadFormat,
 };
 
 struct Error {
