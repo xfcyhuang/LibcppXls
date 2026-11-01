@@ -59,7 +59,7 @@
 
 按 `code_review_plan.md` 四阶段全量复审 `src/`，重点复核第三轮 #5 修复的正确性。14 维度扫描 + 边界穷举产出 1 CRITICAL + 2 MINOR。
 
-11. **[CRITICAL] BIFF8 压缩串误按码页解码（第三轮 #5 方向性错误）**：#5 把 BIFF8（fHighByte=0）压缩串也改成按 `wb.u2_codepage` 解码（cp1252 查表），并新增回归用例锁定。实证 xlrd 2.0.2 对 BIFF8 压缩串**恒 Latin-1**（`biffh.py` `unpack_unicode`/`unpack_unicode_update_pos` 8-bit 分支硬编码 `latin_1`，注释明言压缩串按 Latin-1 读），码页仅作用于 BIFF5 `unpack_string`（`book.py`）；[MS-XLS] 压缩串语义同为零扩展 UCS-2（不按 ANSI 码页）。#5 引据「xlrd 默认 cp1252」系误读（那是 BIFF5 且需 CODEPAGE 显式声明时的行为）。触发：BIFF8 文件（默认码页）压缩串含 0x80–0x9F 字节——探针文件实证同一文件 sheet 名本库 U+20AC vs **xlrd U+0080**、SST 串 0x92 本库 U+2019 vs **xlrd U+0092**，与 ADR-009 1:1 硬门槛直接冲突，且与 ADR-033 自述矛盾（#5 改码背离了 ADR-033 的正确表述）。修复：`read_xl_string` 去 `u2_codepage` 参数、8-bit 分支改 `latin1_push`（SST 仅存在于 BIFF8）；BOUNDSHEET/FONT/FORMAT/LABEL/STRING 五处 BIFF8 8-bit 分支改 `decode_latin1_span`；BIFF5 分支维持码页语义不动。回归用例 `sst_cp1252_compressed` 更名 `biff8_latin1_compressed` 并翻正期望（0x80 → U+0080、0x92 → U+0092）。修复后探针复验：sheet 名与 A1 单元格内容与 xlrd 逐码位一致。
+11. **[CRITICAL] BIFF8 压缩串误按码页解码（第三轮 #5 方向性错误）**：#5 把 BIFF8（fHighByte=0）压缩串也改成按 `wb.u2_codepage` 解码（cp1252 查表），并新增回归用例锁定。实证 xlrd 2.0.2 对 BIFF8 压缩串**恒 Latin-1**（`biffh.py` `unpack_unicode`/`unpack_unicode_update_pos` 8-bit 分支硬编码 `latin_1`，注释明言压缩串按 Latin-1 读），码页仅作用于 BIFF5 `unpack_string`（`book.py`）；[MS-XLS] 压缩串语义同为零扩展 UCS-2（不按 ANSI 码页）。#5 引据「xlrd 默认 cp1252」系误读（那是 BIFF5 且需 CODEPAGE 显式声明时的行为）。触发：BIFF8 文件（默认码页）压缩串含 0x80–0x9F 字节——探针文件实证同一文件 sheet 名本库 U+20AC vs **xlrd U+0080**、SST 串 0x92 本库 U+2019 vs **xlrd U+0092**，与 1:1 对拍硬门槛直接冲突，且与架构登记自述矛盾（#5 改码背离了该正确表述）。修复：`read_xl_string` 去 `u2_codepage` 参数、8-bit 分支改 `latin1_push`（SST 仅存在于 BIFF8）；BOUNDSHEET/FONT/FORMAT/LABEL/STRING 五处 BIFF8 8-bit 分支改 `decode_latin1_span`；BIFF5 分支维持码页语义不动。回归用例 `sst_cp1252_compressed` 更名 `biff8_latin1_compressed` 并翻正期望（0x80 → U+0080、0x92 → U+0092）。修复后探针复验：sheet 名与 A1 单元格内容与 xlrd 逐码位一致。
 12. **[MINOR] BIFF5 无 CODEPAGE 默认码页与基准不符**：`Workbook::u2_codepage` 原默认 1252，xlrd 对无 CODEPAGE 记录的 BIFF 文件默认 `iso-8859-1`（`book.py` `derive_encoding`），0x80–0x9F 窗口分歧。修复：默认值改 0（`ansi_push` 对非 1252 恒等，即 Latin-1），CODEPAGE 记录显式声明时行为不变。新增回归用例 `biff5_nocodepage_latin1`（0x92 → U+0092，且 `u2_codepage == 0`）。
 13. **[MINOR] 公式串结果缺 STRING 记录输出 "0"**：FORMULA 特殊结果 kind=0 置 `b_pending_string` 后，若 STRING 记录缺失（畸形文件），该格无 `opt_str` 且 `fp8_value` 已复位 0.0，`cell_text` 落数值分支输出 `"0"`；xlrd 对同构输入置空文本格输出 `""`。修复：kind=0 分支同步 `p->opt_str = std::string{}`（迟到 STRING 仍按 #7 语义覆写，`formula_string_interleave` 用例不受影响）。新增回归用例 `formula_string_missing`（断言空文本 + `b_quoted`）。
 
@@ -128,7 +128,7 @@
 关键核验点：
 
 - **单缓冲回填正确性**（`write_workbook_bytes`）：`vec_positions` 先记值后追加（值拷贝非引用，中途 vector 扩容无悬垂）；`serialize_sheet` 任意校验失败（倒挂合并/列越界/内联串超长）整缓冲丢弃，无半成品逃逸；globals 定长公式 448 + Σ(12+2·码元) 与 `serialize_globals` 逐项算术核验一致（BOF 8 + WINDOW1 22 + FONT 30 + XF 16×24=384 + EOF 4 = 448），运行时不变量守卫兜底。
-- **`eFastWrite` 契约**：跳过逐项校验、乱序报 `kInvalid`、已序去重末胜与 `eFull` 字节一致——均为 ADR-040 既定设计并由 `write_fast_parity`/`write_fast_unsorted`/`write_fast_no_validate` 用例锁定，按基线规则不再报；fast 模式下 col>255、串超 4107 等非法输入落盘属「调用方保证」契约面。
+- **`eFastWrite` 契约**：跳过逐项校验、乱序报 `kInvalid`、已序去重末胜与 `eFull` 字节一致——均为既定设计并由 `write_fast_parity`/`write_fast_unsorted`/`write_fast_no_validate` 用例锁定，按基线规则不再报；fast 模式下 col>255、串超 4107 等非法输入落盘属「调用方保证」契约面。
 - **尺寸预算**：`st_est` 不含 ROW 记录（每行 20 字节），最多低估 20×行数触发一次倍增扩容，正确性无影响、性能不显著，不报；merge 记录开销 6/条与 8/区间精确；label 实际 13+2n ≤ 预算 20+2×UTF-8 字节数。
 - **`build_cfb`**：`kst_total` 预算逐项精确（头 512 + dir + miniFAT + store + DIFAT + FAT）；扇区不动点循环单调有界必收敛；mini 路径 root start/size、mini 单元链 0→…→END 覆盖全部 store×8 单元、0 字节流（kst_mini_units=1）自洽；`dir_entry` 名区 (n+1)×2 ≤ 64 由入口 1–31 单元校验保证（#14 修复态）；头偏移 60/64（#8 修复态）复核。
 - **reader/core 复核**：`u*_at` 全调用点边界、MULRK/MULBLANK `kst_off+6 > sp.size()-2` 上界式恒真核验、延迟行归并与 `fn_find` 语义（#15/#16/#16 修复态）不变、SST CONTINUE 链推进、`fat_chain` 环路上限、`sector_span` u64 偏移无溢出、`cell_text` 48 字节 to_chars 缓冲充足。
@@ -139,7 +139,7 @@
 
 ## 第十轮（2026-10-25）
 
-按 `code_review_plan.md` 四阶段全量复审 `src/`（17 文件，2835 行），对照 `../cpp26.md` 规范，重点为未提交的字体读写增量（ADR-041：`WriteFont`/`WriteCell::u2_font`、`FontInfo` 扩字段、`cell_font`、FONT 全字段序列化、XF `max(16,N)`/`ifnt=min(i,N-1)`、globals 尺寸公式改式）。契约推断 + 14 维度扫描 + 边界穷举产出 **1 MINOR**。
+按 `code_review_plan.md` 四阶段全量复审 `src/`（17 文件，2835 行），对照 `../cpp26.md` 规范，重点为未提交的字体读写增量（`WriteFont`/`WriteCell::u2_font`、`FontInfo` 扩字段、`cell_font`、FONT 全字段序列化、XF `max(16,N)`/`ifnt=min(i,N-1)`、globals 尺寸公式改式）。契约推断 + 14 维度扫描 + 边界穷举产出 **1 MINOR**。
 
 18. **[MINOR] 字体表无数量上限，XF ifnt u16 回绕（`writer/biff.cpp` serialize_globals）**：`vec_fonts.size()` 无上限校验（表数有 255 上限、表名有 31 单元上限，字体仅校验名字 ≤255 单元与格索引越界）。`xf.u2(static_cast<u16>(std::min(st_x, kst_fonts - 1)))` 在 N > 65536 时 ifnt 回绕。探针实证：70000 字体经 `write_workbook_bytes`（eFull）成功写出 3930112 字节文件（无任何报错），读回 `vec_xfs.size()=70000`，`xf[65536].u2_font=0`（应 65536）、`xf[69999].u2_font=4463`——自产文件 XF 表映射错误字体，自读自洽掩盖（同 #8 csectMiniFat 掩理），xlrd 同样读回绕值。触发：`wb.vec_fonts` 含 >65536 条（程序化构造，真实 Excel 远低于此——BIFF XF 实际上限 4096 量级，字体上限更低）。依据：维度 G 窄化回绕 + 契约（写出文件应自洽，`ifnt` 字段语义为字体索引）。最小修复（对齐 `kst_sheet_count_max` 先例）：
 
@@ -152,9 +152,9 @@
 
    （入口 `write_workbook_bytes` 表数校验后；上限取 4096 或 65536 均封死回绕面，4096 顺带对齐 BIFF XF 实际容量。）
 
-其余维度结论：生命周期/悬垂（`cell_font` 返回非拥有指针、生存期随 `wb`；`vec_final` 指针不跨 `vec_cells` 变更）、UB（ASan+UBSan 编排 74/74 含 70000 字体探针路径无异常；`u*_at` 全调用点边界）、所有权（无裸 new/delete）、容器失效（序列化期间 `ws.vec_cells`/`wb.vec_fonts` 只读）、并发（单线程）、异常安全（无 try/catch，bad_alloc 直传符合项目策略）、整数（`24*xf_count` 溢出需 2^59 字体不可达；字体名 cch u1 截断仅 `eFastWrite`，ADR-041 既定契约不报）、移动（`std::move(*res_font)` 检查后移动，正确）、浮点（无新路径）、字符串编码（宋体/charset 134 往返经 xlrd `font_list` 对拍；`encode_utf16` 代理对路径既有）、错误处理（`serialize_globals` 失败链完整传播、`[[nodiscard]]` 全覆盖）、模板/编译期、C++26 专项（无 execution/contracts/simd 使用）、性能（`font_rec_size` 与 `globals_size` 双调各重编码一次字体名，每次保存 O(名字节总数)×3，255 表量级可忽略，不报）均未发现问题。
+其余维度结论：生命周期/悬垂（`cell_font` 返回非拥有指针、生存期随 `wb`；`vec_final` 指针不跨 `vec_cells` 变更）、UB（ASan+UBSan 编排 74/74 含 70000 字体探针路径无异常；`u*_at` 全调用点边界）、所有权（无裸 new/delete）、容器失效（序列化期间 `ws.vec_cells`/`wb.vec_fonts` 只读）、并发（单线程）、异常安全（无 try/catch，bad_alloc 直传符合项目策略）、整数（`24*xf_count` 溢出需 2^59 字体不可达；字体名 cch u1 截断仅 `eFastWrite`，既定契约不报）、移动（`std::move(*res_font)` 检查后移动，正确）、浮点（无新路径）、字符串编码（宋体/charset 134 往返经 xlrd `font_list` 对拍；`encode_utf16` 代理对路径既有）、错误处理（`serialize_globals` 失败链完整传播、`[[nodiscard]]` 全覆盖）、模板/编译期、C++26 专项（无 execution/contracts/simd 使用）、性能（`font_rec_size` 与 `globals_size` 双调各重编码一次字体名，每次保存 O(名字节总数)×3，255 表量级可忽略，不报）均未发现问题。
 
-增量逐项核验：空字体表默认路径与 ADR-038 字节一致（`default_font` 逐字段比对旧硬编码：200/0/0/0x0190/0/0/0/1/0/5/0x01/Arial，全部 70 既有用例回归兜底）；globals 公式 `34+24·max(16,N)+Σ(20+2·码元)+Σ(12+2·码元)` 与 `serialize_globals` 逐记录算术核验一致（BOF 8 + WINDOW1 22 + EOF 4 = 34，XF 体 20 + 头 4 = 24，FONT 体 16+2n + 头 4 = 20+2n，BOUNDSHEET 12+2n），运行时不变量守卫兜底；XF↔字体映射（N≤16 时 ifnt=min(i,N-1) 收敛末位、N>16 时一一对应）与单元格 ixfe=字体索引（`u2_font < N` 校验门控）经 `write_font_roundtrip`（N=3）/`write_font_many`（N=20）往返断言；`eFastWrite` 越界索引收敛末位（`write_font_fast_clamp`：u2_font=5/N=3 落 Calibri）属 ADR-041 契约；读侧 `FontInfo` 扩字段（`font_attrs` 用例：attr 0x003A/escapement 1/underline 2/family 3/charset 134）、`cell_font` 越级 nullptr、`eFastRead` 恒 nullptr 均有用例锁定；`sp.size() >= 14` 内层门在 `< 15` 外层门后恒真（死条件，零行为影响，纯风格不报）。
+增量逐项核验：空字体表默认路径与初版写出字节一致（`default_font` 逐字段比对旧硬编码：200/0/0/0x0190/0/0/0/1/0/5/0x01/Arial，全部 70 既有用例回归兜底）；globals 公式 `34+24·max(16,N)+Σ(20+2·码元)+Σ(12+2·码元)` 与 `serialize_globals` 逐记录算术核验一致（BOF 8 + WINDOW1 22 + EOF 4 = 34，XF 体 20 + 头 4 = 24，FONT 体 16+2n + 头 4 = 20+2n，BOUNDSHEET 12+2n），运行时不变量守卫兜底；XF↔字体映射（N≤16 时 ifnt=min(i,N-1) 收敛末位、N>16 时一一对应）与单元格 ixfe=字体索引（`u2_font < N` 校验门控）经 `write_font_roundtrip`（N=3）/`write_font_many`（N=20）往返断言；`eFastWrite` 越界索引收敛末位（`write_font_fast_clamp`：u2_font=5/N=3 落 Calibri）属既定契约；读侧 `FontInfo` 扩字段（`font_attrs` 用例：attr 0x003A/escapement 1/underline 2/family 3/charset 134）、`cell_font` 越级 nullptr、`eFastRead` 恒 nullptr 均有用例锁定；`sp.size() >= 14` 内层门在 `< 15` 外层门后恒真（死条件，零行为影响，纯风格不报）。
 
 规范符合性复核（风格项，不入缺陷表）：维持既有基线立场（`OutBytes` 成员函数、`eFull/eFastWrite` 枚举值、局部变量前缀）；`import std;`、代码文件无注释、无 try/catch、命名转换、无函数指针、无裸 new/delete 均合规。
 
@@ -164,7 +164,7 @@
 
 18 修复：
 
-- **#18 [MINOR] 字体表无上限致 ifnt 回绕**：`writer/biff.cpp` 新增 `kst_font_count_max = 4096`，`write_workbook_bytes` 在表数上限后同位校验 `wb.vec_fonts.size() > kst_font_count_max` 报 `kInvalid`（"too many fonts"，两模式同生效——回绕面与模式无关，故不落 `eFastWrite` 跳过域）；上限 4096 同时对齐 BIFF XF 实际容量（单元格 `u2_font` ≤ 4095 → ixfe ≤ 4095）。用例并入 `write_font_validation`（3+4094=4097 字体拒绝）。ADR-041 校验清单同步补「字体数 >4096」。
+- **#18 [MINOR] 字体表无上限致 ifnt 回绕**：`writer/biff.cpp` 新增 `kst_font_count_max = 4096`，`write_workbook_bytes` 在表数上限后同位校验 `wb.vec_fonts.size() > kst_font_count_max` 报 `kInvalid`（"too many fonts"，两模式同生效——回绕面与模式无关，故不落 `eFastWrite` 跳过域）；上限 4096 同时对齐 BIFF XF 实际容量（单元格 `u2_font` ≤ 4095 → ixfe ≤ 4095）。用例并入 `write_font_validation`（3+4094=4097 字体拒绝）。校验清单同步补「字体数 >4096」。
 
 验证：三编排（基线 build / ASan+UBSan build-asan / 硬化 build-hard）ctest 74/74 全绿，重编译零 warning；探针复验修复前触发输入——70000 字体 `eFull`/`eFastWrite` 均报 "too many fonts"，恰 4096 字体正常写出 222208 字节（ifnt 峰值 4095 无回绕）。审查已收敛，可结束。
 
@@ -331,7 +331,7 @@
 
 43 修复（见上）：
 
-- **#43 [CRITICAL] tAttrChoose 跳表项数**：`formula/rpn.cpp` attr 分支改 `kst_jump = (cOffset+1)·2`（rgce 内 token 总长 4+2·(cOffset+1)）。四源定谳：[MS-XLS] PtgAttrChoose「cOffset … 1 less than the number of elements in rgOffset」+ Rgce 文法 first/(n+1)th offset + LibreOffice `excform.cxx` `++nData; Ignore(nData·2)` + xlwt `ExcelFormulaParser` `struct.pack("<%dH" % (nc+1), *jump_pos)`（jump_pos 首项 `2·nc+2` 恰 token 尺寸−4；ADR-042 旁注原模型本即正确，ADR-043 误订正，本批恢复）。**夹具 `formula_attr_choose` 向量纠偏**：cOffset=2 补足 3 项 rgOffset（`.u2(13).u2(23).u2(33)`）——原向量按错误布局构造、对旧码自洽假阳性；纠偏后旧码错位解析必拒、新码通过，双向锁死。截断 -2 拒绝断言不变（funcvar iftab 掉失即 `need` 拒）。ADR-044 登记。
+- **#43 [CRITICAL] tAttrChoose 跳表项数**：`formula/rpn.cpp` attr 分支改 `kst_jump = (cOffset+1)·2`（rgce 内 token 总长 4+2·(cOffset+1)）。四源定谳：[MS-XLS] PtgAttrChoose「cOffset … 1 less than the number of elements in rgOffset」+ Rgce 文法 first/(n+1)th offset + LibreOffice `excform.cxx` `++nData; Ignore(nData·2)` + xlwt `ExcelFormulaParser` `struct.pack("<%dH" % (nc+1), *jump_pos)`（jump_pos 首项 `2·nc+2` 恰 token 尺寸−4；旧旁注原模型本即正确，第十四轮误订正，本批恢复）。**夹具 `formula_attr_choose` 向量纠偏**：cOffset=2 补足 3 项 rgOffset（`.u2(13).u2(23).u2(33)`）——原向量按错误布局构造、对旧码自洽假阳性；纠偏后旧码错位解析必拒、新码通过，双向锁死。截断 -2 拒绝断言不变（funcvar iftab 掉失即 `need` 拒）。已登记。
 
 验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（`formula_attr_choose` 纠偏向量在套内），重编译零 warning。#44–#50/#52 未修（非本轮范围），待后续批次。
 
@@ -371,12 +371,12 @@
 57. **[新 / MINOR] rgce 跨 CONTINUE 不拼接（`reader/biff.cpp` FORMULA/SHRFMLA/ARRAY 三处 cce 门限）**：`22+cce > 8224`（cce u16 规格可达，Excel 超限即写 CONTINUE）时门限按记录本地 span 拒绝，`opt_formula` 落空——#32/#53 同类遗留（第十六轮记录 #53 时已注明"FORMULA kind=0 字符串结果"带外仍未覆盖）。
 58. **[新 / MINOR] 表名禁则不全（`writer/biff.cpp` kstr_name_bad）**：`:\/?*[]` 缺 U+0000/U+0003 禁含与首尾 `'` 禁则（[MS-XLS] BoundSheet8 stName MUST），eFull 校验模式产出违规 BOUNDSHEET（xlrd 宽容，往返正常）。
 59. **[新 / MINOR] ROW reserved3 写 0 非 1（`writer/biff.cpp` ROW 体字节 13）**：[MS-XLS] 2.4.164 Row 布局亲核（字节 12 A–F 位域/13 reserved3「MUST be 1, and MUST be ignored」/14-15 ixfe_val 低 12 位 + G–J），writer `.u2(0)`@12-13 使字节 13 恒 0。零功能影响（读方 MUST 忽略），规格符合性问题。
-60. **[新 / MINOR] lbPlyPos u32 静默回绕（`writer/biff.cpp` 表位置回填）**：工作簿流 >4GiB（16.7M 格 × 8KB 串理论可达）时 `static_cast<uint32_t>` 回绕仍"成功"落盘——第四轮 #9 曾记"接受"，但那是头部长度截断类；位置回绕产出指向错偏移的坏文件，属封回绕面惯例（ADR-041 同型）应门。
+60. **[新 / MINOR] lbPlyPos u32 静默回绕（`writer/biff.cpp` 表位置回填）**：工作簿流 >4GiB（16.7M 格 × 8KB 串理论可达）时 `static_cast<uint32_t>` 回绕仍"成功"落盘——第四轮 #9 曾记"接受"，但那是头部长度截断类；位置回绕产出指向错偏移的坏文件，属封回绕面既有惯例，应门。
 61. **[悬置 UNCERTAIN] XOR 密码非 Latin-1 码元（`core/crypt.cpp` xor_key/xor_array）**：旧式 XOR 密钥/pad 派生按 UTF-16 码元（key 仅取低字节），疑应按 ANSI 字节——码元 >0xFF 时正确密码报 kWrongPassword。依 [MS-XLS] 2.5.168 密码表示法未定，现有 ASCII 交叉对拍样本无法证伪，待规格原文/非 ASCII 样本定谳。
 
 驳回项（不立案）：
 - ⓪ **#50 mini FAT FREESECT 销案**：现行版+2015 存档版 [MS-CFB] PDF 亲核——Mini FAT「Next Sector in Chain」值表仅含 ENDOFCHAIN，无普通 FAT 的 FREESECT 未用项要求；现码填 0 合规且尾部项不可达（链头全部在写入项内终结）。第十五轮 #50 系规格引文错误。
-- ① **成员函数风格（RpnReader/Parser/DepthScope/OutBytes）**：cpp26「自由函数」与 RAII 封装既有张力，ADR-013/038 及十二至十六轮默许形态，纯风格低于门槛。
+- ① **成员函数风格（RpnReader/Parser/DepthScope/OutBytes）**：cpp26「自由函数」与 RAII 封装既有张力，经十二至十六轮默许形态，纯风格低于门槛。
 - ② **BIFF8 tRefN 列增量 14 位 vs xlrd 8 位截断**：本库 14 位符号扩展更精确（xlrd `&0xff` 低位截断有损），基线夹具锁定，不追改。
 - ③ **BOF 4 字节体、BIFF5 头三疑点、SerAr、eFastWrite 截断面**：维持既定裁定。
 
@@ -395,7 +395,7 @@
 - **#61 悬置**：未修，待 [MS-XLS] 2.5.168 原文定谳。
 - 用例 6 新增（`karr_cases` 99→105）：`shrfmla_member_shift`（B1*2→B5*2 五行逐格，旧码恒模板必拒）/`biff5_ref_tokens`（tRef abs `$D$1+1`·rel `C2`、tRefN 增量 `B4`、tArea `$B$2:$C$3`，旧码按 BIFF8 宽度错位必拒）/`biff5_ptgstr_codepage`（cp1252 0x80→`"€"`）/`formula_continue_rgce`（cce 溢出 CONTINUE 恢复 `1+2`）/`sheet_name_bad_chars`/`row_reserved3_flag`（写出流模式扫描 0x0208 断字节 13=1，miyRw/ixfe 双字段防误配）。
 
-验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（单元 105 用例全过），重编译零 warning（逐文件强制重编核验）。上轮新增 0/0/0/1，本轮新增 1 CRITICAL + 1 MAJOR + 5 MINOR（另 #44/#52 重开补落、#61 悬置、#50 销案）。ADR-045 登记。
+验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest **96/96 全绿 ×3**（单元 105 用例全过），重编译零 warning（逐文件强制重编核验）。上轮新增 0/0/0/1，本轮新增 1 CRITICAL + 1 MAJOR + 5 MINOR（另 #44/#52 重开补落、#61 悬置、#50 销案）。已登记。
 
 ## 第十八轮（2026-10-25）
 
@@ -403,7 +403,7 @@
 
 第十七轮新面逐项复核结论：
 
-- **`fn_splice_rgce`（rpn.cpp #57）**：StrSource 裸字节相位（`b_chars=false`、空 CONTINUE 跳过、非 CONTINUE 记录即 `b_bad`）三点接入（FORMULA@22/SHRFMLA@10/ARRAY@14）游标推进核验——成功才回写 `cur.st_pos = st_next`，失败路径主循环以 kContinue 落 default 分支静默忽略残留 CONTINUE、不损后续记录（如迟到 STRING）对齐；`sp_tail` 取末段余量与 rgcb 再跨段降级面（罕见面）与 ADR-045 登记一致。rgce 副本/尾段副本入 `SharedDef` 拷贝存，无跨记录悬垂。
+- **`fn_splice_rgce`（rpn.cpp #57）**：StrSource 裸字节相位（`b_chars=false`、空 CONTINUE 跳过、非 CONTINUE 记录即 `b_bad`）三点接入（FORMULA@22/SHRFMLA@10/ARRAY@14）游标推进核验——成功才回写 `cur.st_pos = st_next`，失败路径主循环以 kContinue 落 default 分支静默忽略残留 CONTINUE、不损后续记录（如迟到 STRING）对齐；`sp_tail` 取末段余量与 rgcb 再跨段降级面（罕见面）与既往登记一致。rgce 副本/尾段副本入 `SharedDef` 拷贝存，无跨记录悬垂。
 - **共享公式成员平移（#55）**：`shift_row/shift_col` 仅对相对分量生效、绝对分量原值返回；N-型 token 以渲染格（成员格）为基自平移（`push_refn5/push_arean5` 用 `this->u2_row/u2_col`），与 BIFF8 坐标+Δ 模型、xlrd `rownamerel` 基+Δ 渲染同构；resolve 循环失败回退模板文本、`e_id==kFormula` 门防值覆写格误挂公式，全部在位。BIFF5 tRef 的「坐标语义」经 xlrd `adjust_cell_addr_biff_le7` 在公式格上下文 base=0 恒等变换再核（其平移仅作用于 NAME 语境），第十七轮模型无误。
 - **BIFF5 引用四分支（#44）**：tRef 3B/tArea 6B 实际坐标（行字 0x8000/0x4000 标志 + 0x3FFF 行掩码 + 列整字节）、N-型 bit13 符号扩展/int8 列增量（`kint4_raw >= 0x2000 ? -0x4000 : 0`、`static_cast<int8_t>`）逐分支复核；`u2_cl_field << 2` 提升为 int 无溢出面，`static_cast<int16_t>(...) >> 2` 14 位符号扩展正确。
 - **crypt XOR 界域终验**：`xor_array_method1` 对 `st_pad = 15 - n` 与 `st_out` 的回绕疑点按 n=1（奇）与 n=15（奇）及偶数路径全推演——n∈[1,15] 时 `arr_out` 下标恒在 [0,15]、`karr_xor_pad` 下标恒在 [0,14]，无越界；n=0/n>15 的越界路径调用侧不可达（`decrypt_workbook_stream` 对 eXor 先行 `empty || >15` 双门再 verify/apply，`apply_xor`/`xor_array_method1` 均为内部静态；公开 `verify_password` 的 eXor 分支只走 `xor_verify_word`，任意长度无界域面）。`xor_key_method1` 的 `karr_xor_initial.at(n-1)`/`karr_xor_matrix.at(0x68−7i)` 同受 n∈[1,15] 门保护（0x68−104=0 恰矩阵首项）。
@@ -412,7 +412,7 @@
 驳回项（不立案）：
 
 - ⓪ **`encode_rpn` 上限 8204 与 FORMULA 记录体上限 8224−22=8202 的内部不一致**：rgce 长 8203/8204 的公式编码通过后必被 `serialize_sheet` 的 `kst_body > kst_rec_body_max` 拒绝——两端均干净失败（`kInvalid`），无坏文件产出，纯上限常数不咬合，观察项。
-- ① **eFastWrite 契约面（LABEL u2 长度回绕/ROW col_last+1 回绕/表名·字体跳检）**：ADR-040 既定契约（非法输入不报错直接落盘、合法性由调用方保证），合法输入下输出与 eFull 字节一致由 `write_fast_parity` 锁定，不报。
+- ① **eFastWrite 契约面（LABEL u2 长度回绕/ROW col_last+1 回绕/表名·字体跳检）**：既定契约（非法输入不报错直接落盘、合法性由调用方保证），合法输入下输出与 eFull 字节一致由 `write_fast_parity` 锁定，不报。
 - ② **collect_runs 尾部截断**：加密流记录游走越尾即停，余尾不解密——随后 `parse_globals` 同一记录游走必 `b_bad` 报 `kParse`，失败一致无半成品面。
 - ③ **rpn.cpp:267/1051 两处 `std::to_string`**：规范建议 to_chars，第十五至十七轮已记随手替换建议，纯风格低于门槛，维持。
 
@@ -430,7 +430,7 @@
 - **#63 [MAJOR] numFmt formatCode 属性从未被读取**（`fn_walk_styles` numFmt 分支误用 `fn_read_text` 读子树文本，OOXML 格式串在 `formatCode` 属性中，恒得空串）：既有测试无 numFmts 覆盖（grep 实证）。新增 `fn_walk_numfmt` 与公共 `load_styles_numfmt` 从属性正确读取。
 - **#64 [MINOR] `ooxml_crypt.cpp fn_ecb_enc` 死代码**（性能修复批遗留，-Wunused-function 破坏零告警基线）：删除。
 
-**引擎行为增强（有意变更，ADR-046）：** xls `eFastRead` 由「跳 FONT+FORMAT+XF」收窄为「仅跳 FONT」（FORMAT/XF 保留——ifmt 链为日期判定服务，记录体小、提速大头本就是 FONT）；xlsx `eFastRead` 由「整跳 styles.xml」改为「仅解析 numFmts+cellXfs」（跳 fonts/fills）；seq 管线 init 预载最小 numfmt + 捕获 `workbookPr@date1904`（`SeqStream` 增 `vec_formats/vec_xfs/b_1904`），`SeqCell` 增 `b_text` 标志（区分公式空串结果与缺失值）。`case_fast_open_parity` 断言按新契约翻正（fast 下 fonts 空、formats/xfs 在位）。
+**引擎行为增强（有意变更）：** xls `eFastRead` 由「跳 FONT+FORMAT+XF」收窄为「仅跳 FONT」（FORMAT/XF 保留——ifmt 链为日期判定服务，记录体小、提速大头本就是 FONT）；xlsx `eFastRead` 由「整跳 styles.xml」改为「仅解析 numFmts+cellXfs」（跳 fonts/fills）；seq 管线 init 预载最小 numfmt + 捕获 `workbookPr@date1904`（`SeqStream` 增 `vec_formats/vec_xfs/b_1904`），`SeqCell` 增 `b_text` 标志（区分公式空串结果与缺失值）。`case_fast_open_parity` 断言按新契约翻正（fast 下 fonts 空、formats/xfs 在位）。
 
 **ro 层设计要点：**
 
@@ -438,13 +438,13 @@
 - 日期判定样式驱动：`Cell::u2_xf → XfInfo::u2_format`（xls=ifmt / xlsx=numFmtId 统一）→ 自定义表（`vec_formats` 按 id 匹配优先，内含 duration `[h]`/`[mm]`/`[ss]` 括号段判定）或内置 id 表（14-22/27-36/45-47/50-58）；`is_date_format` 剥引文/转义/方括号段后扫描 d/D/y/Y/m/M/h/H/s/S。
 - 序列数→日历：1900 系 serial≤60 假闰日区（60 = 不存在的 1900-02-29 → 降级回 double，对齐 python-calamine 越界降级语义），≥61 按 25569 纪元、≤59 按 25568 纪元；1904 系 0 = 1904-01-01；年份界 [1,9999] 外降级；分类规则 v<1→Time、整日→Date、混合→DateTime、时长格式→Duration（负值保号）；毫秒四舍五入进位跨日回写日期。
 - used-range 取「首个非 kBlank 单元格至末行末列」；`b_skip_empty_area=false` 锚回 A1 补 monostate；`opt_nrows` 绝对行号封顶（0 → 空网格）。
-- 网格规模门：`rows×cols > 2^24` 报 `kOutOfMemory`（远端单格面，xlsx 满幅 1M×16K 的理论 655GB 分配在 allocate 前拒绝；与引擎 `vec_rows` 连续化同类取舍见 ADR-046）。
+- 网格规模门：`rows×cols > 2^24` 报 `kOutOfMemory`（远端单格面，xlsx 满幅 1M×16K 的理论 655GB 分配在 allocate 前拒绝；与引擎 `vec_rows` 连续化同类取舍已登记于 README 内存边界节）。
 - `RowIter`（xlsx）：`seq_attach(shared_ptr<ZipFile>)` 零拷贝复用打开期的 zip（新公共入口，`fn_seq_init` 拆分为部件预载两段）；按表名直跳目标表（`st_sheet` 游标定位，不顺序解压前置大表）；行状态机产出「首行前空行（size-0 span）→各行（行宽=该行末格列+1，行内空洞补 monostate）」，`row_index()` 给绝对行号；seq 视图即时转存拥有串（SST string_view 生命周期约束在迭代器内消化）。
 - 公式文本（`opt_formula`，去前导 `=`）经 `ReadOpts::b_formulas` 选装，同形网格——保留本库超出 calamine 的能力，默认零开销语义。
 
 用例 14 项新增（`karr_cases` 142→156）：`ro_value_units`（纯函数锚点：45000=2023-03-15、59/60/61 假闰窗、1904、12:00:00、23:59:59.999 钳位、int/double/duration 拆分、格式启发式正反例、错误映射）/`ro_autodetect`（双格式同入口 + 垃圾字节 kBadFormat）/`ro_value_types`（六型 × 双格式，xls RK 位型 0x40040000）/`ro_dates_builtin`（内置 14 + General 对照 × 双格式）/`ro_dates_custom`（自定义日期/时长/数值 + 负时长 × 双格式）/`ro_dates_1904`（DATEMODE 与 date1904 × 双格式）/`ro_dates_time`（0.5/0/0.999999999 + 假闰日降级）/`ro_skip_empty`（默认裁剪/锚回 A1/nrows 封顶与 0/xls 侧）/`ro_by_name`（按名索引 + kSheetNotFound + 重复读缓存幂等）/`ro_merges`（双格式区间透出）/`ro_formulas`（公式网格选装）/`ro_err_named`（四错误枚举 × 读路径/迭代路径/xls——锁死 #62 修复）/`ro_iter_rows`（gap 行产出、行宽语义、双表定位、xls 拒绝 kInvalid）/`ro_fast_styles`（xlsx fast 最小样式新契约）。基准 `xls_bench_ro`（20000×8 含日期列 + 400×8 xls）：ro::read / raw engine / iter_rows 三路校验和互证。
 
-验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest 全绿 ×3，重编译零 warning。ADR-046 登记。
+验证：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）ctest 全绿 ×3，重编译零 warning。已登记。
 
 ## 第二十轮（2026-10-29）——WebKit 内存安全法专项（cpp-memory-safety-webkit / C++Now 2025 Geoffrey Garen）
 

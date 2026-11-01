@@ -586,18 +586,6 @@ auto seq_open_owned(std::vector<std::byte> vec_data,
   return stream;
 }
 
-auto seq_attach(std::shared_ptr<ZipFile> sp_zf) -> core::Result<SeqStream> {
-  if (sp_zf == nullptr) {
-    return fn_fail(core::ErrorCode::kNullArgument, "xlsx: null zip handle");
-  }
-  SeqStream stream;
-  stream.sp_zf = std::move(sp_zf);
-  if (const auto res_init{fn_seq_init_parts(stream)}; !res_init) {
-    return std::unexpected{res_init.error()};
-  }
-  return stream;
-}
-
 auto seq_sheet_next(SeqStream& stream)
     -> core::Result<std::optional<std::string_view>> {
   if (stream.st_sheet >= stream.vec_sheet_parts.size()) {

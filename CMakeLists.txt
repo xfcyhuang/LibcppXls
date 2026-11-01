@@ -193,8 +193,6 @@ add_library(cppxls STATIC
   src/core/xml.cpp
   src/core/xmllib.cpp
   src/formula/rpn.cpp
-  src/ro/value.cpp
-  src/ro/reader.cpp
   src/xls/ole.cpp
   src/xls/reader.cpp
   src/xlsx/zip.cpp
@@ -243,12 +241,6 @@ target_link_libraries(xls_bench_save PRIVATE cppxls)
 target_compile_options(xls_bench_save PRIVATE ${CPPXLS_COMPILE_FLAGS})
 target_link_options(xls_bench_save PRIVATE ${CPPXLS_LINK_FLAGS})
 
-add_executable(xls_bench_ro Test/bench_ro.cpp)
-add_dependencies(xls_bench_ro cppxls_std_pcm)
-target_link_libraries(xls_bench_ro PRIVATE cppxls)
-target_compile_options(xls_bench_ro PRIVATE ${CPPXLS_COMPILE_FLAGS})
-target_link_options(xls_bench_ro PRIVATE ${CPPXLS_LINK_FLAGS})
-
 enable_testing()
 
 foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
@@ -291,9 +283,6 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     xlsx_agile_no_pw xlsx_std_roundtrip xlsx_enc_bad_version
     xlsx_seq_basic xlsx_seq_types xlsx_seq_multisheet xlsx_seq_encrypted
     xlsx_seq_bad xlsx_dup_lastwins
-    ro_value_units ro_autodetect ro_value_types ro_dates_builtin
-    ro_dates_custom ro_dates_1904 ro_dates_time ro_skip_empty ro_by_name
-    ro_merges ro_formulas ro_err_named ro_iter_rows ro_fast_styles
     seq_value_long xlsx_agile_bad_fields xlsx_agile_long_secret
     xlsx_col_width_edge xlsx_worksheet_bad_idx write_fast_long_label)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})

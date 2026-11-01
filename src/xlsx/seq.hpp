@@ -60,9 +60,6 @@ struct SeqStream {
                                  std::string_view str_password)
     -> core::Result<SeqStream>;
 
-[[nodiscard]] auto seq_attach(std::shared_ptr<ZipFile> sp_zf)
-    -> core::Result<SeqStream>;
-
 [[nodiscard]] auto seq_sheet_next(SeqStream& stream)
     -> core::Result<std::optional<std::string_view>>;
 
