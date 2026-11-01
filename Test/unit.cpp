@@ -5320,6 +5320,55 @@ auto case_xlsx_write_invalid() -> int {
     std::println("dup coords accepted");
     return 1;
   }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wb_bad.vec_sheets[0].vec_cells[0].str_text = "a\x01" "b";
+  if (!write_rejects(wb_bad)) {
+    std::println("control char accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wb_bad.vec_sheets[0].vec_cells[0].str_text = "a\tb\nc\rd";
+  if (write_rejects(wb_bad)) {
+    std::println("tab newline rejected");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wb_bad.vec_sheets[0].vec_cells[0].str_text = "a\xF5\x80\x80\x80";
+  if (!write_rejects(wb_bad)) {
+    std::println("utf8 f5 lead accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wb_bad.vec_sheets[0].vec_cells[0].str_text = "a\x80" "b";
+  if (!write_rejects(wb_bad)) {
+    std::println("utf8 lone continuation accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wb_bad.vec_sheets[0].vec_cells[0].str_text = "a\xED\xA0\x80" "b";
+  if (!write_rejects(wb_bad)) {
+    std::println("utf8 surrogate accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eBool;
+  wb_bad.vec_sheets[0].vec_cells[0].fp8_value =
+      std::numeric_limits<double>::quiet_NaN();
+  if (!write_rejects(wb_bad)) {
+    std::println("bool nan accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].str_name = "a\x80" "b";
+  if (!write_rejects(wb_bad)) {
+    std::println("bad utf8 name accepted");
+    return 1;
+  }
   return 0;
 }
 
