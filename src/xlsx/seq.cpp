@@ -69,6 +69,10 @@ namespace {
       return str_out;
     }
     if (*res_kind == core::XmlKind::eText) {
+      // 首文本即按全值预留，超 SSO 串免追加期重分配（视图在推进前取）
+      if (str_out.empty()) {
+        str_out.reserve(core::xml_value(cur).size());
+      }
       str_out.append(core::xml_value(cur));
     } else if (*res_kind == core::XmlKind::eElem) {
       const auto res_in{fn_read_text(cur)};
@@ -293,8 +297,12 @@ namespace {
   return {};
 }
 
+// uniqueCount 预留上限：防恶意声明的巨量预留（OOM 面），1M 串以内全额受益
+constexpr std::uint32_t ku4SstReserveCap{1000000};
+
 [[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur, SeqStream& stream)
     -> core::Result<void> {
+  bool b_reserved{false};
   while (true) {
     const auto res_kind{core::xml_next(cur)};
     if (!res_kind) {
@@ -303,8 +311,26 @@ namespace {
     if (*res_kind == core::XmlKind::eEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem ||
-        core::xml_local_name(cur) != "si") {
+    if (*res_kind != core::XmlKind::eElem) {
+      continue;
+    }
+    const std::string_view str_name{core::xml_local_name(cur)};
+    if (str_name == "sst" && !b_reserved) {
+      b_reserved = true;
+      if (const auto opt_count{core::xml_attr_view(cur, "uniqueCount")}) {
+        std::uint32_t u4_count{0};
+        const auto res_num{
+            std::from_chars(opt_count->data(),
+                            opt_count->data() + opt_count->size(), u4_count)};
+        if (res_num.ec == std::errc{} &&
+            res_num.ptr == opt_count->data() + opt_count->size()) {
+          stream.vec_sst.reserve(
+              std::min(u4_count, ku4SstReserveCap));
+        }
+      }
+      continue;
+    }
+    if (str_name != "si") {
       continue;
     }
     std::string str_text;
@@ -448,48 +474,12 @@ namespace {
   return fn_seq_init_parts(stream);
 }
 
-[[nodiscard]] auto fn_value_text(core::XmlCursor& cur)
-    -> std::optional<std::string> {
-  if (core::xml_empty(cur)) {
-    return std::string{};
-  }
-  const int i_depth{core::xml_depth(cur)};
-  while (true) {
-    const auto res_kind{core::xml_next(cur)};
-    if (!res_kind) {
-      return std::nullopt;
-    }
-    if (*res_kind == core::XmlKind::eEndElem &&
-        core::xml_depth(cur) <= i_depth) {
-      return std::string{};
-    }
-    if (*res_kind == core::XmlKind::eText) {
-      // xml_value 的视图在下一次 xml_next 即失效（libxml2 推进离开文本
-      // 节点时释放 content 缓冲），必须在推进前完成拷贝
-      std::string str_val{core::xml_value(cur)};
-      while (true) {
-        const auto res_next{core::xml_next(cur)};
-        if (!res_next) {
-          return std::nullopt;
-        }
-        if (*res_next == core::XmlKind::eEndElem &&
-            core::xml_depth(cur) <= i_depth) {
-          return str_val;
-        }
-        if (*res_next == core::XmlKind::eText ||
-            *res_next == core::XmlKind::eElem) {
-          return std::nullopt;
-        }
-      }
-    }
-    if (*res_kind == core::XmlKind::eElem) {
-      return std::nullopt;
-    }
-  }
+[[nodiscard]] auto fn_value_bad() -> std::unexpected<core::Error> {
+  return fn_fail(core::ErrorCode::kParse, "xlsx: bad value element");
 }
 
-auto fn_fill_value(std::string_view str_v, std::string_view str_type,
-                   SeqStream& stream, SeqCell& cell) -> bool {
+auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
+                      SeqStream& stream, SeqCell& cell) -> bool {
   if (str_type == "s") {
     std::uint32_t u4_idx{0};
     const auto res_num{
@@ -553,6 +543,65 @@ auto fn_fill_value(std::string_view str_v, std::string_view str_type,
   cell.e_id = xls::Record::kNumber;
   cell.fp8_value = fp_val;
   return true;
+}
+
+// <v> 取值与四型分派合一：在文本节点视图上就地解析后才推进游标
+// （#65：文本视图在 xml_next 离开文本节点即失效），仅 t="str" 经
+// str_scratch 落拷贝；数值/索引/布尔/错误路径零字符串物化
+[[nodiscard]] auto fn_fill_value(core::XmlCursor& cur,
+                                 std::string_view str_type,
+                                 SeqStream& stream, SeqCell& cell)
+    -> core::Result<void> {
+  if (core::xml_empty(cur)) {
+    return fn_fill_dispatch(std::string_view{}, str_type, stream, cell)
+               ? core::Result<void>{}
+               : fn_fail(core::ErrorCode::kParse, "xlsx: bad cell value");
+  }
+  const int i_depth{core::xml_depth(cur)};
+  while (true) {
+    const auto res_kind{core::xml_next(cur)};
+    if (!res_kind) {
+      // 坏 <v> 一律维持旧文案（原 fn_value_text 把推进失败折为取值失败）
+      return fn_value_bad();
+    }
+    if (*res_kind == core::XmlKind::eEnd) {
+      return fn_value_bad();
+    }
+    if (*res_kind == core::XmlKind::eEndElem &&
+        core::xml_depth(cur) <= i_depth) {
+      return fn_fill_dispatch(std::string_view{}, str_type, stream, cell)
+                 ? core::Result<void>{}
+                 : fn_fail(core::ErrorCode::kParse,
+                           "xlsx: bad cell value");
+    }
+    if (*res_kind == core::XmlKind::eElem) {
+      return fn_value_bad();
+    }
+    if (*res_kind != core::XmlKind::eText) {
+      continue;
+    }
+    const bool b_ok{
+        fn_fill_dispatch(core::xml_value(cur), str_type, stream, cell)};
+    while (true) {
+      const auto res_next{core::xml_next(cur)};
+      if (!res_next) {
+        return fn_value_bad();
+      }
+      if (*res_next == core::XmlKind::eEnd) {
+        return fn_value_bad();
+      }
+      if (*res_next == core::XmlKind::eEndElem &&
+          core::xml_depth(cur) <= i_depth) {
+        return b_ok ? core::Result<void>{}
+                    : fn_fail(core::ErrorCode::kParse,
+                              "xlsx: bad cell value");
+      }
+      if (*res_next == core::XmlKind::eText ||
+          *res_next == core::XmlKind::eElem) {
+        return fn_value_bad();
+      }
+    }
+  }
 }
 
 }
@@ -766,12 +815,9 @@ auto seq_cell_next(SeqStream& stream)
         }
         const std::string_view str_child{core::xml_local_name(cur)};
         if (str_child == "v") {
-          const std::optional<std::string> opt_text{fn_value_text(cur)};
-          if (!opt_text) {
-            return fn_fail(core::ErrorCode::kParse, "xlsx: bad value element");
-          }
-          if (!fn_fill_value(*opt_text, str_type, stream, cell)) {
-            return fn_fail(core::ErrorCode::kParse, "xlsx: bad cell value");
+          if (const auto res_fill{fn_fill_value(cur, str_type, stream, cell)};
+              !res_fill) {
+            return std::unexpected{res_fill.error()};
           }
         } else if (str_child == "is") {
           const auto res_text{fn_read_text(cur)};
