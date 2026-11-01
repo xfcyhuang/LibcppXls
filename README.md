@@ -26,7 +26,7 @@ xls 与 xlsx 入口各自独立暴露，共享同一套数据模型（`cppxls::x
 - OOXML 部件解析：`[Content_Types].xml` Override 表、`xl/workbook.xml`（表名/顺序/可见性/activeTab/date1904）、`xl/_rels/workbook.xml.rels`（相对/绝对/`..`/百分号编码路径归一化）、`sharedStrings.xml`（含富文本 `<r>` runs 拼接、实体解码）、`styles.xml`（fonts/numFmts/cellXfs 映射到 `FontInfo`/`FormatInfo`/`XfInfo`；快速模式 `eFastRead` 仅解析 numFmts+cellXfs、跳过字体——记录计数与体积大头，格式链保留）
 - 工作表：A1 坐标解析（行至 1048576、列至 XFD）、`t` 六型（n/s/str/inlineStr/b/e）、OOXML 错误串到 BIFF 错误码映射（未知错误 0xFF）、`<f>` 公式文本（去前导 `=`）、共享公式主从回填（encode_rpn→decode_rpn_member 相对引用重锚定，BIFF 256 列外引用降级为主公式原文）、`<mergeCell>` 锚点 span、`<cols>`/`sheetFormatPr` 列宽（×256 存储惯例）
 - 产出结构与 BIFF 管线逐项同构：行升序连续、行内列升序、`b_empty` 0×0 空表、稀疏网格、`cell_text`/`cell_font` 直接可用
-- **顺序流式极速读取（`src/xlsx/seq.hpp`，`cppxls::xlsx::seq_open_file/buffer/owned` + `seq_sheet_next` + `seq_cell_next`）**：forward-only 游标，只许顺序消费、无随机访问。跳过网格构建（无有序 map/连续行向量）、样式、共享公式重锚定与 `</sheetData>` 之后全部内容；属性零拷贝（`xml_attr_view` 直取 libxml 内部缓冲）、数值 `<v>` 即时 `from_chars` 解析不落字符串、SST 文本以 `string_view` 直读（视图有效期至下一次 `seq_*` 调用）。20000×8 数值表实测 1.58×（67ms vs 106ms），全/快语义与完整管线一致（单测覆盖）。剩余耗时为 libxml 逐节点步进，再上量级需换自研扫描器（未做，保持零手写解析原则）
+- **顺序流式极速读取（`src/xlsx/seq.hpp`，`cppxls::xlsx::seq_open_file/buffer/owned` + `seq_sheet_next` + `seq_cell_next`）**：forward-only 游标，只许顺序消费、无随机访问。跳过网格构建（无有序 map/连续行向量）、样式、共享公式重锚定与 `</sheetData>` 之后全部内容；属性零拷贝（`xml_attr_view` 直取 libxml 内部缓冲）、数值 `<v>` 即时 `from_chars` 解析不落字符串、SST 文本以 `string_view` 直读（视图有效期至下一次 `seq_*` 调用）。分层基准见上节（数值稠密 1.38×、稀疏远端 49×、SST 1.22×、富文本 1.00×），全/快语义与完整管线一致（单测覆盖）。剩余耗时为 libxml 逐节点步进，再上量级需换自研扫描器（未做，保持零手写解析原则）
 - 内存与性能基线：xlsx 打开仅持压缩包单份副本（`Workbook::sp_xlsx_zip` 缓存已解析的中央目录，多表解析零重拷）；网格构建按"deque 收集 + 稳定排序 + 重复坐标末胜去重"单遍完成（无逐格树节点分配）；ECMA-376 KDF 全程复用单一哈希器、包解密复用单一 AES 密钥表并整段批量 ECB；已知边界：`vec_rows` 连续到最大行，xlsx 尺度下远端单格最坏可致 ~32MB 空 RowData（与 BIFF 语义对齐的既定权衡）；xlsx 路径下 `vec_stream` 为空
 - XML 解析经 `core/xmllib` 桥接 TU 与 `import std;` 隔离（botan 同模式）；libxml2 错误映射为 `kParse` 并携带行号
 - **xlsx 加密读取（ECMA-376，`core/ooxml_crypt`）**：OLE 容器（EncryptionInfo + EncryptedPackage 流）+ 密码解密为 zip 后进原 xlsx 管线。Agile（4.4，Excel 2010+：SHA-1/256/512 KDF + AES-128/192/256 CBC 分段解密，段 IV = H(keySalt + u32le(i))）与 Standard（3.x/4.2，Excel 2007：SHA-1 50000 迭代 + X.2 扩展 + AES-ECB）两代全支持；块密钥、迭代序（H(u32le(i)+h)）与 msoffcrypto-tool 逐字节一致，已知答案向量内置于单测；密码错误报 `kWrongPassword`、未给密码报 `kUnsupportedEncryption`、Extensible（4.3）报不支持
@@ -65,9 +65,31 @@ xls 与 xlsx 入口各自独立暴露，共享同一套数据模型（`cppxls::x
 - 写入带打开密码的 .xls：`write_workbook_*` 追加 `str_password` 重载，RC4 标准加密（v1.1）——随机盐/验证子、FILEPASS 紧随全局 BOF、其余流按 1024 字节分块重键加密，全/快两种 SaveMode 均可，Excel 97+ 与 LibreOffice 可直接打开
 - 摘要/流密码走 Botan（`src/third_party/botan` 最小化 amalgamation，经 `core/botan.hpp` 薄封装以隔离 `import std;` 翻译单元），密钥派生带规范已知答案向量测试；密码 1–255 个 UTF-16 码元（XOR 读取限 15），空密码写报 `kInvalid`
 
+**读管线分层基准（`Test/bench_xlsx.cpp` → `xls_bench_xlsx`，issue #1/#2）**
+
+- 三形态合成语料 × 三档位（S/M/L），xlsx 与 xls 出自同一逻辑网格（`Test/synth.hpp`：大 SST / 稀疏远端单格 / 富文本 runs / 数值稠密对照；xlsx 侧部件 deflate 压缩，xls 侧手工 BIFF SST 链 + `build_cfb` 打包；`bench_corpus` 单测保证双格式×双路径语义逐值一致；稀疏形态 M/L 档行上限随格式各取其限——xlsx 1048576 / xls 65536，仅 S 档行网格跨格式同构）
+- 分层计时（预热 1 轮取 N 轮最小值，各 pass 语料副本在计时区外备好）：容器解包（zip 中央目录+inflate+CRC / OLE FAT+流抽取）→ XML 扫描（libxml 逐节点步进 delta；属性读取与取值语义不计入、归入下一层）→ 网格+语义（完整管线总耗 − 上一 pass）；seq 流式与完整管线各自报时（seq 单程计，逐格层 = 整程 − open）
+- 基线数字（2026-11 本机，llvm-mingw Clang 23 -O2，仅供相对比较，`xls_bench_xlsx 3` 实测）：
+
+| xlsx 语料（L 档） | 容器 | XML 扫描（步进下界） | 网格+语义 | full 总耗 | seq 总耗 | full/seq |
+|---|---|---|---|---|---|---|
+| dense 320k 格 | 8.4 ms (4%) | 89.2 ms (46%) | 94.9 ms (49%) | 192.5 ms | 139.2 ms | 1.38× |
+| sst 524k 格/262k 串 | 35.2 ms (5%) | 369.8 ms (50%) | 333.0 ms (45%) | 738.1 ms | 603.4 ms | 1.22× |
+| sparse 256 远端格 | ~0 | 0.2 ms | 14.2 ms (98%) | 14.5 ms | 0.3 ms | 49× |
+| rich 32k 格/262k runs | 9.5 ms (5%) | 151.1 ms (77%) | 35.2 ms (18%) | 195.8 ms | 196.5 ms | 1.00× |
+
+| xls 语料（L 档） | 容器（OLE） | BIFF 记录扫描 | 网格+语义 | full 总耗 | fast open |
+|---|---|---|---|---|---|
+| dense 320k 格 | 3.1 ms (9%) | 0.3 ms (1%) | 30.8 ms (90%) | 34.2 ms | 2.9 ms |
+| sst 524k 格/262k 串 | 11.4 ms (9%) | 1.1 ms (1%) | 110.4 ms (90%) | 122.8 ms | 73.9 ms |
+| sparse 256 远端格 | ~0 | ~0 | 0.9 ms | 0.9 ms | ~0 |
+| rich 32k 格 | 3.0 ms (14%) | 0.1 ms (0%) | 18.4 ms (86%) | 21.5 ms | 17.6 ms |
+
+- 基线结论（后续优化票的判定依据）：xlsx 侧 libxml 逐节点步进占 46–77%（纯步进下界，属性读取/取值语义另计在网格+语义层），为第一热点；容器解包 3–5%（#4 inflate 裁决的优化上限受限）；稀疏远端单格 seq 已 49× 领先（网格物化是完整管线专属成本）；SST 形态 open（共享串预载）占两路径总耗 ~22–27%，是 sst/rich 语料下的共同大头；xls 侧 BIFF 记录头扫描近零成本（≤1%），耗时集中于记录体解码+网格构建（~90%），容器 ~9%（dense L 34.2 ms，同规模 xlsx 192.5 ms）
+
 **质量基线**
 
-- 154 个合成单元测试（BIFF/CFB + ZIP/OOXML + ECMA-376 加密 KAT/回环 + xlsx 写出回环/四型/结构/校验门/跨格式）+ 三编排 ctest 148/148 全绿（含加密向量/回环/错误路径用例）
+- 155 个合成单元测试（BIFF/CFB + ZIP/OOXML + ECMA-376 加密 KAT/回环 + xlsx 写出回环/四型/结构/校验门/跨格式 + 基准语料双格式×双路径对拍）+ 三编排 ctest 全绿（含加密向量/回环/错误路径用例）
 - openpyxl 3.1.5 交叉对拍：xlsx 单元格/布尔/错误/合并区逐项一致，全/快两模式输出一致；xlsx 写出产物经 openpyxl 读取逐值一致（含 Unicode/转义/布尔/错误串/隐藏表）；msoffcrypto-tool 加密对拍：其 Agile 加密器产出的加密 xlsx 经本库解密输出与明文逐行一致，错/缺密码路径行为正确
 - 加密交叉对拍：msoffcrypto-tool 独立解密本库写出的加密文件，Workbook 流与明文写出逐字节一致（lbPlyPos 位移除外）；msoffcrypto 仓库两枚真实 Excel 加密样本（XOR、RC4 CryptoAPI）解析输出与解密后明文逐行一致
 - 与 xlrd 2.0.2 交叉对拍：读取结果与写出文件回读逐项 1:1 一致（含字体表/单元格字体映射/公式缓存值）

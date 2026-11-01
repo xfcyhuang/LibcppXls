@@ -2,98 +2,437 @@ import std;
 
 #include "synth.hpp"
 #include "xls/reader.hpp"
+#include "xls/ole.hpp"
 #include "xlsx/reader.hpp"
 #include "core/ooxml_crypt.hpp"
+#include "core/xml.hpp"
 #include "xlsx/seq.hpp"
 
 namespace {
 
-using cppxls::test::make_xlsx;
-using cppxls::test::XlsxSpec;
+using cppxls::test::CorpusParams;
+using cppxls::test::CorpusScale;
+using cppxls::test::CorpusShape;
+using cppxls::test::corpus_cells;
+using cppxls::test::corpus_params;
+using cppxls::test::make_corpus_xls;
+using cppxls::test::make_corpus_xlsx;
 
-constexpr std::array<std::string_view, 8> karr_cols{
-    "A", "B", "C", "D", "E", "F", "G", "H"};
+constexpr std::array<CorpusShape, 4> karr_shapes{
+    CorpusShape::eDense, CorpusShape::eSst, CorpusShape::eSparse,
+    CorpusShape::eRich};
+constexpr std::array<CorpusScale, 3> karr_scales{
+    CorpusScale::eS, CorpusScale::eM, CorpusScale::eL};
+constexpr std::array<std::string_view, 4> karr_shape_names{"dense", "sst",
+                                                           "sparse", "rich"};
+constexpr std::array<std::string_view, 3> karr_scale_names{"S", "M", "L"};
 
-auto big_xlsx(std::size_t kst_rows, std::size_t kst_cols) {
-  std::string str_data{"<sheetData>"};
-  for (std::size_t st_r{1}; st_r <= kst_rows; ++st_r) {
-    str_data += "<row r=\"" + std::to_string(st_r) + "\">";
-    for (std::size_t st_c{0}; st_c < kst_cols; ++st_c) {
-      str_data += "<c r=\"" + std::string{karr_cols[st_c]} +
-                  std::to_string(st_r) + "\"><v>" +
-                  std::to_string(st_r * 10 + st_c) + "</v></c>";
+auto shape_name(CorpusShape e_shape) -> std::string_view {
+  return karr_shape_names[static_cast<std::size_t>(e_shape)];
+}
+
+auto scale_name(CorpusScale e_scale) -> std::string_view {
+  return karr_scale_names[static_cast<std::size_t>(e_scale)];
+}
+
+auto now_ms() -> double {
+  return std::chrono::duration<double, std::milli>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+// 各轮语料副本在计时区外备好（copy pool），轮内 move 进管线；
+// fn_tick(nullptr) 为预热轮，不入计
+template <typename Fn>
+auto best_of(std::size_t st_rounds, Fn fn_tick) -> double {
+  fn_tick(nullptr);
+  double fp_best{std::numeric_limits<double>::max()};
+  for (std::size_t st_r{0}; st_r < st_rounds; ++st_r) {
+    double fp_sink{0};
+    const double fp_t0{now_ms()};
+    fn_tick(&fp_sink);
+    const double fp_t1{now_ms()};
+    if (fp_sink >= 0 && fp_t1 - fp_t0 < fp_best) {
+      fp_best = fp_t1 - fp_t0;
     }
-    str_data += "</row>";
   }
-  str_data += "</sheetData>";
-  XlsxSpec spec;
-  spec.str_sheet1 = std::move(str_data);
-  return make_xlsx(spec);
+  return fp_best;
 }
 
-auto now_ms() -> std::chrono::milliseconds {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now().time_since_epoch());
-}
+struct CopyPool {
+  std::vector<std::byte> vec_file;
+  std::vector<std::vector<std::byte>> vec_copies;
+  std::size_t st_next{0};
 
-auto drain_seq(const std::vector<std::byte>& vec_file) -> std::size_t {
-  auto res{cppxls::xlsx::seq_open_buffer(vec_file, {})};
-  if (!res) {
-    std::println("seq open failed: {}", res.error().str_message);
-    return 0;
+  CopyPool(std::vector<std::byte> vec_in, std::size_t st_rounds)
+      : vec_file{std::move(vec_in)} {
+    refill(st_rounds);
   }
+
+  auto refill(std::size_t st_rounds) -> void {
+    vec_copies.assign(st_rounds + 1, vec_file);
+    st_next = 0;
+  }
+
+  auto take() -> std::vector<std::byte> {
+    if (st_next >= vec_copies.size()) {
+      std::println("copy pool exhausted");
+      std::exit(1);
+    }
+    return std::move(vec_copies[st_next++]);
+  }
+};
+
+struct XlsxTimes {
+  double fp_ms_container{0};
+  double fp_ms_xml_pass{0};
+  double fp_ms_open{0};
+  double fp_ms_sheets{0};
+  double fp_ms_seq_open{0};
+  double fp_ms_seq_pass{0};
   std::size_t st_cells{0};
-  while (true) {
-    const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res)};
-    if (!res_sheet || !res_sheet->has_value()) {
-      break;
+  std::size_t st_zip_bytes{0};
+  std::size_t st_xml_bytes{0};
+};
+
+auto zip_entries_bytes(const cppxls::xlsx::ZipFile& zf) -> std::size_t {
+  std::size_t st_bytes{0};
+  for (const cppxls::xlsx::ZipEntry& entry : zf.vec_entries) {
+    const auto res_part{cppxls::xlsx::zip_read(zf, entry)};
+    if (!res_part) {
+      std::println("zip read failed: {}", res_part.error().str_message);
+      std::exit(1);
     }
+    st_bytes += res_part->size();
+  }
+  return st_bytes;
+}
+
+auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
+                       std::size_t st_rounds) -> XlsxTimes {
+  XlsxTimes out;
+  out.st_cells = corpus_cells(e_shape, params).size();
+  CopyPool pool{make_corpus_xlsx(e_shape, params), st_rounds};
+  out.st_zip_bytes = pool.vec_file.size();
+
+  out.fp_ms_container = best_of(st_rounds, [&](double* fp_sink) {
+    auto res_zf{cppxls::xlsx::zip_open_owned(pool.take())};
+    if (!res_zf) {
+      std::println("zip open failed: {}", res_zf.error().str_message);
+      std::exit(1);
+    }
+    const std::size_t st_bytes{zip_entries_bytes(*res_zf)};
+    out.st_xml_bytes = st_bytes;
+    if (fp_sink != nullptr && st_bytes == 0) {
+      *fp_sink = 1;
+    }
+  });
+
+  pool.refill(st_rounds);
+  out.fp_ms_xml_pass = best_of(st_rounds, [&](double* fp_sink) {
+    auto res_zf{cppxls::xlsx::zip_open_owned(pool.take())};
+    if (!res_zf) {
+      std::exit(1);
+    }
+    std::size_t st_nodes{0};
+    for (const cppxls::xlsx::ZipEntry& entry : res_zf->vec_entries) {
+      const auto res_part{cppxls::xlsx::zip_read(*res_zf, entry)};
+      if (!res_part) {
+        std::exit(1);
+      }
+      auto res_cur{cppxls::core::xml_open(*res_part)};
+      if (!res_cur) {
+        std::exit(1);
+      }
+      while (true) {
+        const auto res_kind{cppxls::core::xml_next(*res_cur)};
+        if (!res_kind) {
+          std::exit(1);
+        }
+        if (*res_kind == cppxls::core::XmlKind::eEnd) {
+          break;
+        }
+        ++st_nodes;
+      }
+    }
+    if (fp_sink != nullptr && st_nodes == 0) {
+      *fp_sink = 1;
+    }
+  });
+
+  pool.refill(st_rounds);
+  out.fp_ms_open = best_of(st_rounds, [&](double* fp_sink) {
+    auto res_wb{cppxls::xlsx::open_xlsx_owned(
+        pool.take(), cppxls::xls::OpenMode::eFull, {})};
+    if (!res_wb) {
+      std::println("open failed: {}", res_wb.error().str_message);
+      std::exit(1);
+    }
+    if (fp_sink != nullptr && res_wb->vec_sheets.empty()) {
+      *fp_sink = 1;
+    }
+  });
+
+  const cppxls::xls::Workbook wb{[&] {
+    auto res_wb{cppxls::xlsx::open_xlsx_owned(std::vector<std::byte>{pool.vec_file},
+                                              cppxls::xls::OpenMode::eFull,
+                                              {})};
+    if (!res_wb) {
+      std::exit(1);
+    }
+    return std::move(*res_wb);
+  }()};
+  out.fp_ms_sheets = best_of(st_rounds, [&](double* fp_sink) {
+    std::size_t st_rows{0};
+    for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
+      const auto res_ws{cppxls::xls::parse_worksheet(wb, st_i)};
+      if (!res_ws) {
+        std::println("parse failed: {}", res_ws.error().str_message);
+        std::exit(1);
+      }
+      st_rows += res_ws->vec_rows.size();
+    }
+    if (fp_sink != nullptr && st_rows == 0) {
+      *fp_sink = 1;
+    }
+  });
+
+  pool.refill(st_rounds);
+  out.fp_ms_seq_open = best_of(st_rounds, [&](double* fp_sink) {
+    auto res_seq{cppxls::xlsx::seq_open_owned(pool.take(), {})};
+    if (!res_seq) {
+      std::println("seq open failed: {}", res_seq.error().str_message);
+      std::exit(1);
+    }
+    if (fp_sink != nullptr && res_seq->vec_sheet_parts.empty()) {
+      *fp_sink = 1;
+    }
+  });
+
+  // seq 整程一轮计（open+逐格），逐格层 = 整程 − open，避免 open 双计
+  pool.refill(st_rounds);
+  out.fp_ms_seq_pass = best_of(st_rounds, [&](double* fp_sink) {
+    auto res_seq{cppxls::xlsx::seq_open_owned(pool.take(), {})};
+    if (!res_seq) {
+      std::exit(1);
+    }
+    std::size_t st_cells{0};
+    std::size_t st_chars{0};
     while (true) {
-      const auto res_cell{cppxls::xlsx::seq_cell_next(*res)};
-      if (!res_cell || !res_cell->has_value()) {
+      const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res_seq)};
+      if (!res_sheet || !res_sheet->has_value()) {
         break;
       }
-      ++st_cells;
+      while (true) {
+        const auto res_cell{cppxls::xlsx::seq_cell_next(*res_seq)};
+        if (!res_cell || !res_cell->has_value()) {
+          break;
+        }
+        st_chars += (*res_cell)->str_text.size() +
+                    (*res_cell)->str_formula.size();
+        ++st_cells;
+      }
     }
-  }
-  return st_cells;
+    if (st_cells != out.st_cells) {
+      std::println("seq cells {} != {}", st_cells, out.st_cells);
+      std::exit(1);
+    }
+    if (fp_sink != nullptr && st_chars == static_cast<std::size_t>(-1)) {
+      *fp_sink = 1;
+    }
+  });
+  return out;
 }
 
+struct XlsTimes {
+  double fp_ms_container{0};
+  double fp_ms_scan_pass{0};
+  double fp_ms_open_full{0};
+  double fp_ms_sheets_full{0};
+  double fp_ms_open_fast{0};
+  std::size_t st_cells{0};
+  std::size_t st_ole_bytes{0};
+};
+
+auto biff_record_walk(const std::vector<std::byte>& vec_stream)
+    -> std::size_t {
+  std::size_t st_pos{0};
+  std::size_t st_records{0};
+  while (st_pos + 4 <= vec_stream.size()) {
+    const std::uint16_t ku2_len{
+        static_cast<std::uint16_t>(
+            static_cast<std::uint16_t>(vec_stream[st_pos + 2]) |
+            (static_cast<std::uint16_t>(vec_stream[st_pos + 3]) << 8))};
+    st_pos += 4 + ku2_len;
+    ++st_records;
+  }
+  return st_records;
 }
 
-auto main() -> int {
-  constexpr std::size_t kst_rows{20000};
-  constexpr std::size_t kst_cols{8};
-  const std::vector<std::byte> vec_file{big_xlsx(kst_rows, kst_cols)};
-  std::println("sheet: {}x{} cells ({} KB stored zip)", kst_rows, kst_cols,
-               vec_file.size() / 1024);
+auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
+                      std::size_t st_rounds) -> XlsTimes {
+  XlsTimes out;
+  out.st_cells = corpus_cells(e_shape, params).size();
+  const auto res_file{make_corpus_xls(e_shape, params)};
+  if (!res_file) {
+    std::println("corpus xls make failed: {}", res_file.error().str_message);
+    std::exit(1);
+  }
+  const std::vector<std::byte> vec_file{*res_file};
+  out.st_ole_bytes = vec_file.size();
 
-  std::size_t st_full_cells{0};
-  const auto t0{now_ms()};
-  for (int i{0}; i < 5; ++i) {
-    auto res{cppxls::xlsx::open_xlsx_owned(
-        std::vector<std::byte>{vec_file}, cppxls::xls::OpenMode::eFull, {})};
-    if (!res) {
-      std::println("open failed: {}", res.error().str_message);
-      return 1;
+  out.fp_ms_container = best_of(st_rounds, [&](double* fp_sink) {
+    const auto res_ole{cppxls::xls::open_ole_buffer(vec_file)};
+    if (!res_ole) {
+      std::exit(1);
     }
-    const auto res_ws{cppxls::xls::parse_worksheet(*res, 0)};
-    st_full_cells = cppxls::xls::worksheet_row_count(*res_ws);
-  }
-  const auto t1{now_ms()};
-  std::size_t st_seq_cells{0};
-  for (int i{0}; i < 5; ++i) {
-    st_seq_cells = drain_seq(vec_file);
-  }
-  const auto t2{now_ms()};
+    const auto res_stream{cppxls::xls::ole_read_workbook_stream(*res_ole)};
+    if (!res_stream) {
+      std::exit(1);
+    }
+    if (fp_sink != nullptr && res_stream->empty()) {
+      *fp_sink = 1;
+    }
+  });
 
-  const auto ms_full{(t1 - t0).count() / 5};
-  const auto ms_seq{(t2 - t1).count() / 5};
-  std::println("full:  {} ms/pass ({} rows)", ms_full, st_full_cells);
-  std::println("seq:   {} ms/pass ({} cells)", ms_seq, st_seq_cells);
-  if (ms_seq > 0) {
-    std::println("speedup: {:.2f}x",
-                 static_cast<double>(ms_full) / static_cast<double>(ms_seq));
+  // 记录扫描层：容器 + Workbook 流逐记录头步进（delta = 纯记录步进）
+  out.fp_ms_scan_pass = best_of(st_rounds, [&](double* fp_sink) {
+    const auto res_ole{cppxls::xls::open_ole_buffer(vec_file)};
+    if (!res_ole) {
+      std::exit(1);
+    }
+    const auto res_stream{cppxls::xls::ole_read_workbook_stream(*res_ole)};
+    if (!res_stream) {
+      std::exit(1);
+    }
+    const std::size_t st_records{biff_record_walk(*res_stream)};
+    if (fp_sink != nullptr && st_records == 0) {
+      *fp_sink = 1;
+    }
+  });
+
+  const auto fn_open_tick = [&](cppxls::xls::OpenMode e_mode, double* fp_sink) {
+    const auto res_wb{cppxls::xls::open_workbook_buffer(vec_file, e_mode)};
+    if (!res_wb) {
+      std::println("xls open failed: {}", res_wb.error().str_message);
+      std::exit(1);
+    }
+    if (fp_sink != nullptr && res_wb->vec_sheets.empty()) {
+      *fp_sink = 1;
+    }
+  };
+  out.fp_ms_open_full = best_of(st_rounds, [&](double* fp_sink) {
+    fn_open_tick(cppxls::xls::OpenMode::eFull, fp_sink);
+  });
+  out.fp_ms_open_fast = best_of(st_rounds, [&](double* fp_sink) {
+    fn_open_tick(cppxls::xls::OpenMode::eFastRead, fp_sink);
+  });
+
+  const cppxls::xls::Workbook wb{[&] {
+    const auto res_wb{
+        cppxls::xls::open_workbook_buffer(vec_file, cppxls::xls::OpenMode::eFull)};
+    if (!res_wb) {
+      std::exit(1);
+    }
+    return std::move(*res_wb);
+  }()};
+  out.fp_ms_sheets_full = best_of(st_rounds, [&](double* fp_sink) {
+    std::size_t st_rows{0};
+    for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
+      const auto res_ws{cppxls::xls::parse_worksheet(wb, st_i)};
+      if (!res_ws) {
+        std::println("xls parse failed: {}", res_ws.error().str_message);
+        std::exit(1);
+      }
+      st_rows += res_ws->vec_rows.size();
+    }
+    if (fp_sink != nullptr && st_rows == 0) {
+      *fp_sink = 1;
+    }
+  });
+  return out;
+}
+
+auto print_xlsx(const XlsxTimes& times) -> void {
+  const double fp_total{times.fp_ms_open + times.fp_ms_sheets};
+  const double fp_xml{times.fp_ms_xml_pass - times.fp_ms_container};
+  const double fp_grid{fp_total - times.fp_ms_xml_pass};
+  const auto fn_pct = [&](double fp_v) {
+    return fp_total > 0 ? 100.0 * fp_v / fp_total : 0.0;
+  };
+  std::println("  zip {} KB / parts {} KB / {} cells",
+               times.st_zip_bytes / 1024, times.st_xml_bytes / 1024,
+               times.st_cells);
+  std::println("  container (zip cd+inflate+crc) {:8.1f} ms ({:4.1f}%)",
+               times.fp_ms_container, fn_pct(times.fp_ms_container));
+  std::println("  xml scan  (libxml node drain)  {:8.1f} ms ({:4.1f}%)",
+               fp_xml, fn_pct(fp_xml));
+  std::println("  grid+sem  (full - xml pass)     {:8.1f} ms ({:4.1f}%)",
+               fp_grid, fn_pct(fp_grid));
+  std::println("  full total  open {:8.1f} + sheets {:8.1f} = {:8.1f} ms",
+               times.fp_ms_open, times.fp_ms_sheets, fp_total);
+  const double fp_seq_cells{times.fp_ms_seq_pass - times.fp_ms_seq_open};
+  std::println("  seq total    open {:8.1f} + cells {:8.1f} = {:8.1f} ms",
+               times.fp_ms_seq_open, fp_seq_cells, times.fp_ms_seq_pass);
+  if (times.fp_ms_seq_pass > 0) {
+    std::println("  full/seq speedup {:.2f}x", fp_total / times.fp_ms_seq_pass);
+  }
+}
+
+auto print_xls(const XlsTimes& times) -> void {
+  const double fp_total{times.fp_ms_open_full + times.fp_ms_sheets_full};
+  const double fp_scan{times.fp_ms_scan_pass - times.fp_ms_container};
+  const double fp_grid{fp_total - times.fp_ms_scan_pass};
+  const auto fn_pct = [&](double fp_v) {
+    return fp_total > 0 ? 100.0 * fp_v / fp_total : 0.0;
+  };
+  std::println("  ole {} KB / {} cells", times.st_ole_bytes / 1024,
+               times.st_cells);
+  std::println("  container (ole fat+stream)    {:8.1f} ms ({:4.1f}%)",
+               times.fp_ms_container, fn_pct(times.fp_ms_container));
+  std::println("  biff scan (record hdr walk)   {:8.1f} ms ({:4.1f}%)",
+               fp_scan, fn_pct(fp_scan));
+  std::println("  grid+sem  (full - scan pass)  {:8.1f} ms ({:4.1f}%)",
+               fp_grid, fn_pct(fp_grid));
+  std::println("  full total  open {:8.1f} + sheets {:8.1f} = {:8.1f} ms",
+               times.fp_ms_open_full, times.fp_ms_sheets_full, fp_total);
+  std::println("  fast open  {:8.1f} ms", times.fp_ms_open_fast);
+}
+
+auto parse_rounds(const char* kchr_arg) -> int {
+  int i_v{0};
+  const char* kchr_end{kchr_arg};
+  while (*kchr_end != '\0') {
+    ++kchr_end;
+  }
+  const auto res_num{std::from_chars(kchr_arg, kchr_end, i_v)};
+  if (res_num.ec != std::errc{} || res_num.ptr != kchr_end || i_v < 1) {
+    return 3;
+  }
+  return i_v;
+}
+
+}  // namespace
+
+auto main(int argc, char** argv) -> int {
+  const std::size_t kst_rounds{argc > 1
+                                   ? static_cast<std::size_t>(parse_rounds(
+                                         argv[1]))
+                                   : std::size_t{3}};
+  std::println("rounds {} (min of N after 1 warmup)", kst_rounds);
+  for (const CorpusShape e_shape : karr_shapes) {
+    for (const CorpusScale e_scale : karr_scales) {
+      const CorpusParams params_x{corpus_params(e_shape, e_scale, true)};
+      std::println("[xlsx {} {}]", shape_name(e_shape), scale_name(e_scale));
+      print_xlsx(bench_xlsx_corpus(e_shape, params_x, kst_rounds));
+    }
+  }
+  for (const CorpusShape e_shape : karr_shapes) {
+    for (const CorpusScale e_scale : karr_scales) {
+      const CorpusParams params_x{corpus_params(e_shape, e_scale, false)};
+      std::println("[xls {} {}]", shape_name(e_shape), scale_name(e_scale));
+      print_xls(bench_xls_corpus(e_shape, params_x, kst_rounds));
+    }
   }
 
   const std::vector<std::byte> vec_salt(16, std::byte{0x41});
@@ -103,7 +442,6 @@ auto main() -> int {
                                         vec_salt, "bench-pw");
   }
   const auto tk1{now_ms()};
-  std::println("agile kdf spin=100000: {} ms/run",
-               (tk1 - tk0).count() / 3);
+  std::println("agile kdf spin=100000: {:.1f} ms/run", (tk1 - tk0) / 3);
   return 0;
 }

@@ -2,6 +2,11 @@
 
 import std;
 
+#include <zlib.h>
+
+#include "core/error.hpp"
+#include "xls/cfb.hpp"
+
 namespace cppxls::test {
 
 struct ByteBuilder {
@@ -51,6 +56,15 @@ struct ByteBuilder {
 };
 
 auto join(std::initializer_list<std::vector<std::byte>> vec_parts)
+    -> std::vector<std::byte> {
+  std::vector<std::byte> vec_out;
+  for (const std::vector<std::byte>& vec_p : vec_parts) {
+    vec_out.insert(vec_out.end(), vec_p.begin(), vec_p.end());
+  }
+  return vec_out;
+}
+
+auto join(std::vector<std::vector<std::byte>> vec_parts)
     -> std::vector<std::byte> {
   std::vector<std::byte> vec_out;
   for (const std::vector<std::byte>& vec_p : vec_parts) {
@@ -237,6 +251,7 @@ struct ZipSpec {
   std::string str_name;
   std::string str_data;
   std::uint32_t u4_crc_override{0};
+  bool b_deflate{false};
 };
 
 auto zip_crc32(std::string_view str_data) -> std::uint32_t {
@@ -250,47 +265,85 @@ auto zip_crc32(std::string_view str_data) -> std::uint32_t {
   return u4_crc ^ 0xFFFFFFFFu;
 }
 
+// 裸 deflate（-15 窗口），与读侧 zip_read 的 inflateInit2(-15) 对偶；
+// 压缩不利（较原文更长）返回空串，调用方回落 stored
+auto deflate_raw(std::string_view str_data) -> std::vector<std::byte> {
+  z_stream stm{};
+  if (deflateInit2(&stm, 6, Z_DEFLATED, -MAX_WBITS, 8,
+                   Z_DEFAULT_STRATEGY) != Z_OK) {
+    return {};
+  }
+  std::vector<std::byte> vec_out{std::vector<std::byte>(str_data.size() + 1)};
+  stm.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(str_data.data()));
+  stm.avail_in = static_cast<uInt>(str_data.size());
+  stm.next_out = reinterpret_cast<Bytef*>(vec_out.data());
+  stm.avail_out = static_cast<uInt>(vec_out.size());
+  const int i_res{deflate(&stm, Z_FINISH)};
+  const std::size_t kst_got{vec_out.size() - stm.avail_out};
+  const bool b_ok{i_res == Z_STREAM_END && stm.avail_in == 0};
+  deflateEnd(&stm);
+  if (!b_ok || kst_got >= str_data.size()) {
+    return {};
+  }
+  vec_out.resize(kst_got);
+  return vec_out;
+}
+
 auto make_zip(const std::vector<ZipSpec>& vec_entries)
     -> std::vector<std::byte> {
   ByteBuilder out;
   std::vector<std::uint32_t> vec_offsets;
   std::vector<std::uint32_t> vec_crcs;
+  std::vector<std::uint32_t> vec_sizes_comp;
+  std::vector<std::vector<std::byte>> vec_payloads;
   for (const ZipSpec& spec : vec_entries) {
     const std::uint32_t ku4_crc{spec.u4_crc_override != 0
                                     ? spec.u4_crc_override
                                     : zip_crc32(spec.str_data)};
     vec_offsets.push_back(static_cast<std::uint32_t>(out.vec.size()));
     vec_crcs.push_back(ku4_crc);
+    vec_payloads.push_back(spec.b_deflate ? deflate_raw(spec.str_data)
+                                          : std::vector<std::byte>{});
+    const bool b_use_deflate{spec.b_deflate && !vec_payloads.back().empty()};
+    vec_sizes_comp.push_back(
+        b_use_deflate
+            ? static_cast<std::uint32_t>(vec_payloads.back().size())
+            : static_cast<std::uint32_t>(spec.str_data.size()));
     out.u4(0x04034B50)
         .u2(20)
         .u2(0)
-        .u2(0)
+        .u2(b_use_deflate ? 8 : 0)
         .u2(0)
         .u2(0)
         .u4(ku4_crc)
-        .u4(static_cast<std::uint32_t>(spec.str_data.size()))
+        .u4(vec_sizes_comp.back())
         .u4(static_cast<std::uint32_t>(spec.str_data.size()))
         .u2(static_cast<std::uint16_t>(spec.str_name.size()))
         .u2(0);
     for (const char ch : spec.str_name) {
       out.u1(static_cast<std::uint8_t>(ch));
     }
-    for (const char ch : spec.str_data) {
-      out.u1(static_cast<std::uint8_t>(ch));
+    if (b_use_deflate) {
+      out.raw(vec_payloads.back());
+    } else {
+      for (const char ch : spec.str_data) {
+        out.u1(static_cast<std::uint8_t>(ch));
+      }
     }
   }
   const std::uint32_t ku4_cd_start{static_cast<std::uint32_t>(out.vec.size())};
   for (std::size_t st_i{0}; st_i < vec_entries.size(); ++st_i) {
     const ZipSpec& spec{vec_entries[st_i]};
+    const bool b_use_deflate{spec.b_deflate && !vec_payloads[st_i].empty()};
     out.u4(0x02014B50)
         .u2(20)
         .u2(20)
         .u2(0)
-        .u2(0)
+        .u2(b_use_deflate ? 8 : 0)
         .u2(0)
         .u2(0)
         .u4(vec_crcs[st_i])
-        .u4(static_cast<std::uint32_t>(spec.str_data.size()))
+        .u4(vec_sizes_comp[st_i])
         .u4(static_cast<std::uint32_t>(spec.str_data.size()))
         .u2(static_cast<std::uint16_t>(spec.str_name.size()))
         .u2(0)
@@ -327,6 +380,7 @@ struct XlsxSpec {
   std::string str_target1{"worksheets/sheet1.xml"};
   std::optional<std::uint32_t> opt_active{};
   bool b_1904{false};
+  bool b_deflate{false};
 };
 
 auto make_xlsx(const XlsxSpec& spec) -> std::vector<std::byte> {
@@ -414,7 +468,7 @@ auto make_xlsx(const XlsxSpec& spec) -> std::vector<std::byte> {
   }
   str_rels += "</Relationships>";
   std::vector<ZipSpec> vec_zip;
-  vec_zip.push_back({"[Content_Types].xml", str_types, 0});
+  vec_zip.push_back({"[Content_Types].xml", str_types, 0, spec.b_deflate});
   vec_zip.push_back({"_rels/.rels",
                      str_xml_decl +
                          "<Relationships xmlns=\"http://schemas."
@@ -423,30 +477,31 @@ auto make_xlsx(const XlsxSpec& spec) -> std::vector<std::byte> {
                          "openxmlformats.org/officeDocument/2006/"
                          "relationships/officeDocument\" Target=\"xl/"
                          "workbook.xml\"/></Relationships>",
-                     0});
-  vec_zip.push_back({"xl/workbook.xml", str_workbook, 0});
-  vec_zip.push_back({"xl/_rels/workbook.xml.rels", str_rels, 0});
+                     0, spec.b_deflate});
+  vec_zip.push_back({"xl/workbook.xml", str_workbook, 0, spec.b_deflate});
+  vec_zip.push_back({"xl/_rels/workbook.xml.rels", str_rels, 0,
+                     spec.b_deflate});
   vec_zip.push_back({"xl/worksheets/sheet1.xml",
                      str_xml_decl + "<worksheet " + str_ns_main + ">" +
                          spec.str_sheet1 + "</worksheet>",
-                     0});
+                     0, spec.b_deflate});
   if (!spec.str_sheet2.empty()) {
     vec_zip.push_back({"xl/worksheets/sheet2.xml",
                        str_xml_decl + "<worksheet " + str_ns_main + ">" +
                            spec.str_sheet2 + "</worksheet>",
-                       0});
+                       0, spec.b_deflate});
   }
   if (!spec.str_sst.empty()) {
     vec_zip.push_back({"xl/sharedStrings.xml",
                        str_xml_decl + "<sst " + str_ns_main + ">" +
                            spec.str_sst + "</sst>",
-                       0});
+                       0, spec.b_deflate});
   }
   if (!spec.str_styles.empty()) {
     vec_zip.push_back({"xl/styles.xml",
                        str_xml_decl + "<styleSheet " + str_ns_main + ">" +
                            spec.str_styles + "</styleSheet>",
-                       0});
+                       0, spec.b_deflate});
   }
   return make_zip(vec_zip);
 }
@@ -567,5 +622,308 @@ auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
     fn_pad(sp_data2.subspan(st_i * kStSector), kStSector);
   }
   return out.take();
+}
+
+// 基准语料（issue #2）：dense=数值稠密对照 / sst=大共享串 /
+// sparse=稀疏远端单格 / rich=富文本 runs；xls 与 xlsx 出自同一逻辑网格
+// （sparse M/L 档行上限随格式各取其限），首末单格逐值可跨格式对拍
+
+enum class CorpusShape : std::uint8_t {
+  eDense,
+  eSst,
+  eSparse,
+  eRich,
+};
+
+enum class CorpusScale : std::uint8_t {
+  eS,
+  eM,
+  eL,
+};
+
+struct CorpusParams {
+  std::size_t st_unique{0};    // sst/rich：唯一串数
+  std::size_t st_runs{8};      // rich：每串 run 数
+  std::size_t st_rows{0};      // dense/sst/rich：行数（列恒 st_cols）
+  std::size_t st_cells{0};     // sparse：单格数
+  std::uint32_t u4_row_max{0}; // sparse：末行（1 起）
+  std::size_t st_cols{8};
+};
+
+auto corpus_params(CorpusShape e_shape, CorpusScale e_scale, bool b_xlsx)
+    -> CorpusParams {
+  CorpusParams params;
+  switch (e_shape) {
+    case CorpusShape::eDense:
+      params.st_rows = e_scale == CorpusScale::eS  ? 2500
+                       : e_scale == CorpusScale::eM ? 10000
+                                                    : 40000;
+      break;
+    case CorpusShape::eSst:
+      params.st_unique = e_scale == CorpusScale::eS  ? 4096
+                         : e_scale == CorpusScale::eM ? 32768
+                                                      : 262144;
+      params.st_rows = params.st_unique / 4;
+      break;
+    case CorpusShape::eSparse:
+      params.st_cells = e_scale == CorpusScale::eS  ? 16
+                        : e_scale == CorpusScale::eM ? 64
+                                                     : 256;
+      params.u4_row_max =
+          e_scale == CorpusScale::eS  ? 16384
+          : e_scale == CorpusScale::eM ? (b_xlsx ? 262144u : 65536u)
+                                       : (b_xlsx ? 1048576u : 65536u);
+      break;
+    case CorpusShape::eRich:
+      params.st_unique = e_scale == CorpusScale::eS  ? 512
+                         : e_scale == CorpusScale::eM ? 4096
+                                                      : 32768;
+      params.st_rows = params.st_unique / 8;
+      break;
+  }
+  return params;
+}
+
+// sst 串："S-" + 6 位序号 + 16 字母；rich 串：st_runs 段
+// "R"+2 位段号+6 位串号（9 字符）拼接
+auto corpus_padded_num(std::size_t st_v, int i_width) -> std::string {
+  std::array<char, 24> arr_buf{};
+  const auto res_fmt{std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),
+                                   st_v)};
+  std::string str_v{arr_buf.data(), res_fmt.ptr};
+  if (str_v.size() < static_cast<std::size_t>(i_width)) {
+    str_v.insert(0, static_cast<std::size_t>(i_width) - str_v.size(), '0');
+  }
+  return str_v;
+}
+
+auto corpus_text_sst(std::size_t st_index) -> std::string {
+  return "S-" + corpus_padded_num(st_index, 6) + "-abcdefghijklmnop";
+}
+
+auto corpus_text_run(std::size_t st_index, std::size_t st_run) -> std::string {
+  return "R" + corpus_padded_num(st_run, 2) + corpus_padded_num(st_index, 6);
+}
+
+auto corpus_strings(const CorpusParams& params, bool b_rich)
+    -> std::vector<std::string> {
+  std::vector<std::string> vec_out;
+  vec_out.reserve(params.st_unique);
+  for (std::size_t st_i{0}; st_i < params.st_unique; ++st_i) {
+    std::string str_s;
+    if (b_rich) {
+      for (std::size_t st_r{0}; st_r < params.st_runs; ++st_r) {
+        str_s += corpus_text_run(st_i, st_r);
+      }
+    } else {
+      str_s = corpus_text_sst(st_i);
+    }
+    vec_out.push_back(std::move(str_s));
+  }
+  return vec_out;
+}
+
+struct CorpusCell {
+  std::uint32_t u4_row{0}; // 0 起
+  std::uint32_t u4_col{0}; // 0 起
+  std::size_t st_sst{0};
+  double fp8_value{0.0};
+  bool b_text{false};
+};
+
+auto corpus_cells(CorpusShape e_shape, const CorpusParams& params)
+    -> std::vector<CorpusCell> {
+  std::vector<CorpusCell> vec_out;
+  if (e_shape == CorpusShape::eSparse) {
+    vec_out.reserve(params.st_cells);
+    for (std::size_t st_i{0}; st_i < params.st_cells; ++st_i) {
+      CorpusCell cell;
+      cell.u4_row =
+          params.st_cells == 1
+              ? params.u4_row_max - 1
+              : static_cast<std::uint32_t>(
+                    st_i * (static_cast<std::uint64_t>(params.u4_row_max) - 1) /
+                    (params.st_cells - 1));
+      cell.u4_col = static_cast<std::uint32_t>(st_i % params.st_cols);
+      cell.fp8_value = static_cast<double>(st_i) + 0.5;
+      vec_out.push_back(cell);
+    }
+    return vec_out;
+  }
+  vec_out.reserve(params.st_rows * params.st_cols);
+  for (std::size_t st_r{0}; st_r < params.st_rows; ++st_r) {
+    for (std::size_t st_c{0}; st_c < params.st_cols; ++st_c) {
+      CorpusCell cell;
+      cell.u4_row = static_cast<std::uint32_t>(st_r);
+      cell.u4_col = static_cast<std::uint32_t>(st_c);
+      if (e_shape == CorpusShape::eSst || e_shape == CorpusShape::eRich) {
+        cell.st_sst = (st_r * params.st_cols + st_c) % params.st_unique;
+        cell.b_text = true;
+      } else {
+        cell.fp8_value =
+            static_cast<double>(st_r * params.st_cols + st_c) + 0.5;
+      }
+      vec_out.push_back(cell);
+    }
+  }
+  return vec_out;
+}
+
+auto corpus_num_text(double fp8_v) -> std::string {
+  std::array<char, 32> arr_buf{};
+  const auto res_fmt{std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),
+                                   fp8_v)};
+  return std::string{arr_buf.data(), res_fmt.ptr};
+}
+
+auto corpus_u32_text(std::uint32_t u4_v) -> std::string {
+  std::array<char, 16> arr_buf{};
+  const auto res_fmt{std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),
+                                   u4_v)};
+  return std::string{arr_buf.data(), res_fmt.ptr};
+}
+
+auto corpus_col_name(std::uint32_t u4_col) -> std::string {
+  return std::string{static_cast<char>('A' + u4_col)};
+}
+
+auto make_corpus_xlsx(CorpusShape e_shape, const CorpusParams& params)
+    -> std::vector<std::byte> {
+  const std::vector<CorpusCell> vec_cells{corpus_cells(e_shape, params)};
+  std::string str_data{"<sheetData>"};
+  std::uint32_t u4_row_prev{static_cast<std::uint32_t>(-1)};
+  for (const CorpusCell& cell : vec_cells) {
+    if (cell.u4_row != u4_row_prev) {
+      if (u4_row_prev != static_cast<std::uint32_t>(-1)) {
+        str_data += "</row>";
+      }
+      str_data += "<row r=\"" + corpus_u32_text(cell.u4_row + 1) + "\">";
+      u4_row_prev = cell.u4_row;
+    }
+    str_data += "<c r=\"" + corpus_col_name(cell.u4_col) +
+                corpus_u32_text(cell.u4_row + 1) + "\"" +
+                (cell.b_text ? " t=\"s\"" : "") + "><v>" +
+                (cell.b_text ? corpus_u32_text(static_cast<std::uint32_t>(
+                                   cell.st_sst))
+                             : corpus_num_text(cell.fp8_value)) +
+                "</v></c>";
+  }
+  if (u4_row_prev != static_cast<std::uint32_t>(-1)) {
+    str_data += "</row>";
+  }
+  str_data += "</sheetData>";
+
+  XlsxSpec spec;
+  spec.b_deflate = true;
+  spec.str_sheet1 = std::move(str_data);
+  if (e_shape == CorpusShape::eSst || e_shape == CorpusShape::eRich) {
+    const bool b_rich{e_shape == CorpusShape::eRich};
+    const std::vector<std::string> vec_sst{corpus_strings(params, b_rich)};
+    std::string str_sst;
+    for (std::size_t st_i{0}; st_i < vec_sst.size(); ++st_i) {
+      if (!b_rich) {
+        str_sst += "<si><t>" + vec_sst[st_i] + "</t></si>";
+        continue;
+      }
+      str_sst += "<si>";
+      const std::size_t kst_run_len{vec_sst[st_i].size() / params.st_runs};
+      for (std::size_t st_r{0}; st_r < params.st_runs; ++st_r) {
+        str_sst += "<r><rPr b=\"1\"/><t>" +
+                   vec_sst[st_i].substr(st_r * kst_run_len, kst_run_len) +
+                   "</t></r>";
+      }
+      str_sst += "</si>";
+    }
+    spec.str_sst = std::move(str_sst);
+  }
+  return make_xlsx(spec);
+}
+
+// BIFF8：SST 记录链（0x00FC 首记录 + 0x003C 续，整串切分不跨记录）+
+// LABELSST/NUMBER 单格；经 build_cfb 打包（大流 FAT/DIFAT 由库侧处理）
+auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
+    -> core::Result<std::vector<std::byte>> {
+  constexpr std::size_t kStRecBodyMax{8224};
+  const bool b_text_shape{e_shape == CorpusShape::eSst ||
+                          e_shape == CorpusShape::eRich};
+  const bool b_rich{e_shape == CorpusShape::eRich};
+
+  std::vector<std::vector<std::byte>> vec_sst_recs;
+  if (b_text_shape) {
+    const std::vector<std::string> vec_sst{corpus_strings(params, b_rich)};
+    ByteBuilder body;
+    body.u4(static_cast<std::uint32_t>(
+               params.st_rows * params.st_cols))
+        .u4(static_cast<std::uint32_t>(vec_sst.size()));
+    const std::size_t kst_first_cap{kStRecBodyMax - 8};
+    for (std::size_t st_i{0}; st_i < vec_sst.size(); ++st_i) {
+      ByteBuilder entry;
+      const std::string& str_s{vec_sst[st_i]};
+      entry.u2(static_cast<std::uint16_t>(str_s.size()));
+      entry.u1(b_rich ? 0x09 : 0x01);
+      if (b_rich) {
+        entry.u2(static_cast<std::uint16_t>(params.st_runs));
+      }
+      for (const char ch : str_s) {
+        entry.u2(static_cast<std::uint16_t>(ch));
+      }
+      if (b_rich) {
+        const std::size_t kst_run_len{str_s.size() / params.st_runs};
+        for (std::size_t st_r{0}; st_r < params.st_runs; ++st_r) {
+          entry.u2(static_cast<std::uint16_t>(st_r * kst_run_len)).u2(1);
+        }
+      }
+      const std::size_t kst_cap{vec_sst_recs.empty() ? kst_first_cap
+                                                     : kStRecBodyMax};
+      if (body.vec.size() + entry.vec.size() > kst_cap) {
+        vec_sst_recs.push_back(
+            rec(vec_sst_recs.empty() ? 0x00FC : 0x003C, body.take()));
+        body = ByteBuilder{};
+      }
+      body.raw(entry.vec);
+    }
+    if (!body.vec.empty()) {
+      vec_sst_recs.push_back(
+          rec(vec_sst_recs.empty() ? 0x00FC : 0x003C, body.take()));
+    }
+  }
+  std::size_t st_sst_bytes{0};
+  for (const std::vector<std::byte>& vec_r : vec_sst_recs) {
+    st_sst_bytes += vec_r.size();
+  }
+
+  std::vector<std::vector<std::byte>> vec_cell_recs;
+  for (const CorpusCell& cell : corpus_cells(e_shape, params)) {
+    ByteBuilder one;
+    if (cell.b_text) {
+      one.u2(static_cast<std::uint16_t>(cell.u4_row))
+          .u2(static_cast<std::uint16_t>(cell.u4_col))
+          .u2(0)
+          .u4(static_cast<std::uint32_t>(cell.st_sst));
+      vec_cell_recs.push_back(rec(0x00FD, one.take()));
+    } else {
+      one.u2(static_cast<std::uint16_t>(cell.u4_row))
+          .u2(static_cast<std::uint16_t>(cell.u4_col))
+          .u2(0)
+          .f8(cell.fp8_value);
+      vec_cell_recs.push_back(rec(0x0203, one.take()));
+    }
+  }
+
+  const std::uint32_t ku4_sheet_pos{
+      static_cast<std::uint32_t>(bof_globals().size() + 13 + st_sst_bytes + 4)};
+  std::vector<std::vector<std::byte>> vec_parts;
+  vec_parts.push_back(bof_globals());
+  vec_parts.push_back(boundsheet(ku4_sheet_pos));
+  for (std::vector<std::byte>& vec_r : vec_sst_recs) {
+    vec_parts.push_back(std::move(vec_r));
+  }
+  vec_parts.push_back(eof_rec());
+  vec_parts.push_back(bof_sheet());
+  for (std::vector<std::byte>& vec_r : vec_cell_recs) {
+    vec_parts.push_back(std::move(vec_r));
+  }
+  vec_parts.push_back(eof_rec());
+  return cppxls::xls::build_cfb("Workbook", join(std::move(vec_parts)));
 }
 }
