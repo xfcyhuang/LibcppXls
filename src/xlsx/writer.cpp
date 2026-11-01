@@ -1,0 +1,523 @@
+#include "xlsx/writer.hpp"
+
+#include "core/bytes.hpp"
+#include "core/fs.hpp"
+
+#include <zlib.h>
+
+namespace cppxls::xlsx {
+
+namespace {
+
+constexpr std::string_view kStrXmlHead{
+    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"};
+constexpr std::string_view kStrNsMain{
+    "http://schemas.openxmlformats.org/spreadsheetml/2006/main"};
+constexpr std::string_view kStrNsRel{
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships"};
+constexpr std::string_view kStrNsPkg{
+    "http://schemas.openxmlformats.org/package/2006/relationships"};
+constexpr std::string_view kStrRelWorksheet{
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+    "worksheet"};
+constexpr std::string_view kStrRelStyles{
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+    "styles"};
+constexpr std::string_view kStrRelOffice{
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+    "officeDocument"};
+constexpr std::uint32_t ku4_row_max{1048576};
+constexpr std::uint32_t ku4_col_max{16384};
+constexpr std::size_t kSt_name_max{31};
+constexpr std::size_t kSt_text_max{32767};
+constexpr std::size_t kSt_sheets_max{65000};
+constexpr std::uint16_t ku2_dos_time{0};
+constexpr std::uint16_t ku2_dos_date{0x2821};
+
+[[nodiscard]] auto fn_utf8_chars(std::string_view str) -> std::size_t {
+  std::size_t st_chars{0};
+  for (const char ch : str) {
+    if ((static_cast<std::byte>(ch) & std::byte{0xC0}) != std::byte{0x80}) {
+      ++st_chars;
+    }
+  }
+  return st_chars;
+}
+
+[[nodiscard]] auto fn_err_text(std::uint8_t u1_code) -> const char* {
+  switch (u1_code) {
+  case 0x00:
+    return "#NULL!";
+  case 0x07:
+    return "#DIV/0!";
+  case 0x0F:
+    return "#VALUE!";
+  case 0x17:
+    return "#REF!";
+  case 0x1D:
+    return "#NAME?";
+  case 0x24:
+    return "#NUM!";
+  case 0x2A:
+    return "#N/A";
+  case 0x2B:
+    return "#GETTING_DATA";
+  default:
+    return nullptr;
+  }
+}
+
+[[nodiscard]] auto fn_name_bad(std::string_view str_name) -> bool {
+  if (str_name.empty() || fn_utf8_chars(str_name) > kSt_name_max ||
+      str_name.front() == '\'' || str_name.back() == '\'') {
+    return true;
+  }
+  for (const char ch : str_name) {
+    if (ch == ':' || ch == '\\' || ch == '/' || ch == '?' || ch == '*' ||
+        ch == '[' || ch == ']' || static_cast<unsigned char>(ch) < 0x20) {
+      return true;
+    }
+  }
+  return false;
+}
+
+auto fn_escape_push(std::string& str_out, std::string_view str_in) -> void {
+  for (const char ch : str_in) {
+    switch (ch) {
+    case '&':
+      str_out += "&amp;";
+      break;
+    case '<':
+      str_out += "&lt;";
+      break;
+    case '>':
+      str_out += "&gt;";
+      break;
+    case '"':
+      str_out += "&quot;";
+      break;
+    case '\'':
+      str_out += "&apos;";
+      break;
+    default:
+      str_out += ch;
+      break;
+    }
+  }
+}
+
+auto fn_u32_push(std::string& str_out, std::uint32_t u4_v) -> void {
+  char arr_buf[16]{};
+  const auto res{std::to_chars(arr_buf, arr_buf + sizeof(arr_buf), u4_v)};
+  str_out.append(arr_buf, static_cast<std::size_t>(res.ptr - arr_buf));
+}
+
+auto fn_num_push(std::string& str_out, double fp8_v) -> void {
+  char arr_buf[40]{};
+  const auto res{std::to_chars(arr_buf, arr_buf + sizeof(arr_buf), fp8_v)};
+  str_out.append(arr_buf, static_cast<std::size_t>(res.ptr - arr_buf));
+}
+
+auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
+  char arr_digits[8]{};
+  std::size_t st_len{0};
+  std::uint32_t u4_rest{u4_col + 1};
+  while (u4_rest > 0) {
+    u4_rest -= 1;
+    arr_digits[st_len] = static_cast<char>('A' + u4_rest % 26);
+    ++st_len;
+    u4_rest /= 26;
+  }
+  while (st_len > 0) {
+    --st_len;
+    str_out += arr_digits[st_len];
+  }
+}
+
+[[nodiscard]] auto fn_validate(const WriteWorkbook& wb) -> core::Result<void> {
+  if (wb.vec_sheets.empty()) {
+    return core::fail(core::ErrorCode::kInvalid, "empty workbook");
+  }
+  if (wb.vec_sheets.size() > kSt_sheets_max) {
+    return core::fail(core::ErrorCode::kInvalid, "too many sheets");
+  }
+  std::vector<std::string> vec_lower;
+  vec_lower.reserve(wb.vec_sheets.size());
+  for (const WriteSheet& sheet : wb.vec_sheets) {
+    if (fn_name_bad(sheet.str_name)) {
+      return core::fail(core::ErrorCode::kInvalid, "bad sheet name");
+    }
+    if (sheet.u1_visibility > 2) {
+      return core::fail(core::ErrorCode::kInvalid, "bad sheet visibility");
+    }
+    std::string str_lower{sheet.str_name};
+    for (char& ch : str_lower) {
+      ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    for (const std::string& str_prev : vec_lower) {
+      if (str_prev == str_lower) {
+        return core::fail(core::ErrorCode::kInvalid, "duplicate sheet name");
+      }
+    }
+    vec_lower.push_back(std::move(str_lower));
+    for (const WriteCell& cell : sheet.vec_cells) {
+      if (cell.u4_row >= ku4_row_max) {
+        return core::fail(core::ErrorCode::kInvalid, "row out of range");
+      }
+      if (cell.u4_col >= ku4_col_max) {
+        return core::fail(core::ErrorCode::kInvalid, "col out of range");
+      }
+      switch (cell.e_kind) {
+      case WriteKind::eNumber:
+        if (!std::isfinite(cell.fp8_value)) {
+          return core::fail(core::ErrorCode::kInvalid, "non-finite number");
+        }
+        break;
+      case WriteKind::eText:
+        if (fn_utf8_chars(cell.str_text) > kSt_text_max) {
+          return core::fail(core::ErrorCode::kInvalid, "text too long");
+        }
+        break;
+      case WriteKind::eError:
+        if (fn_err_text(cell.u1_errcode) == nullptr) {
+          return core::fail(core::ErrorCode::kInvalid, "bad error code");
+        }
+        break;
+      case WriteKind::eBool:
+        break;
+      }
+    }
+  }
+  return {};
+}
+
+[[nodiscard]] auto fn_part_content_types(std::size_t st_sheets)
+    -> std::string {
+  std::string str_out{kStrXmlHead};
+  str_out +=
+      "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/"
+      "content-types\">"
+      "<Default Extension=\"rels\" ContentType=\"application/"
+      "vnd.openxmlformats-package.relationships+xml\"/>"
+      "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+      "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/"
+      "vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>";
+  for (std::size_t st_i{0}; st_i < st_sheets; ++st_i) {
+    str_out +=
+        "<Override PartName=\"/xl/worksheets/sheet";
+    fn_u32_push(str_out, static_cast<std::uint32_t>(st_i + 1));
+    str_out +=
+        ".xml\" ContentType=\"application/vnd.openxmlformats-officedocument."
+        "spreadsheetml.worksheet+xml\"/>";
+  }
+  str_out +=
+      "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/"
+      "vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/></Types>";
+  return str_out;
+}
+
+[[nodiscard]] auto fn_part_root_rels() -> std::string {
+  std::string str_out{kStrXmlHead};
+  str_out += "<Relationships xmlns=\"";
+  str_out += kStrNsPkg;
+  str_out += "\"><Relationship Id=\"rId1\" Type=\"";
+  str_out += kStrRelOffice;
+  str_out += "\" Target=\"xl/workbook.xml\"/></Relationships>";
+  return str_out;
+}
+
+[[nodiscard]] auto fn_part_workbook(const WriteWorkbook& wb) -> std::string {
+  std::string str_out{kStrXmlHead};
+  str_out += "<workbook xmlns=\"";
+  str_out += kStrNsMain;
+  str_out += "\" xmlns:r=\"";
+  str_out += kStrNsRel;
+  str_out += "\">";
+  if (wb.b_1904) {
+    str_out += "<workbookPr date1904=\"1\"/>";
+  }
+  str_out += "<bookViews><workbookView activeTab=\"0\"/></bookViews><sheets>";
+  for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
+    const WriteSheet& sheet{wb.vec_sheets[st_i]};
+    str_out += "<sheet name=\"";
+    fn_escape_push(str_out, sheet.str_name);
+    str_out += "\" sheetId=\"";
+    fn_u32_push(str_out, static_cast<std::uint32_t>(st_i + 1));
+    str_out += "\" r:id=\"rId";
+    fn_u32_push(str_out, static_cast<std::uint32_t>(st_i + 1));
+    str_out += "\"";
+    if (sheet.u1_visibility == 1) {
+      str_out += " state=\"hidden\"";
+    } else if (sheet.u1_visibility == 2) {
+      str_out += " state=\"veryHidden\"";
+    }
+    str_out += "/>";
+  }
+  str_out += "</sheets></workbook>";
+  return str_out;
+}
+
+[[nodiscard]] auto fn_part_wb_rels(std::size_t st_sheets) -> std::string {
+  std::string str_out{kStrXmlHead};
+  str_out += "<Relationships xmlns=\"";
+  str_out += kStrNsPkg;
+  str_out += "\">";
+  for (std::size_t st_i{0}; st_i < st_sheets; ++st_i) {
+    str_out += "<Relationship Id=\"rId";
+    fn_u32_push(str_out, static_cast<std::uint32_t>(st_i + 1));
+    str_out += "\" Type=\"";
+    str_out += kStrRelWorksheet;
+    str_out += "\" Target=\"worksheets/sheet";
+    fn_u32_push(str_out, static_cast<std::uint32_t>(st_i + 1));
+    str_out += ".xml\"/>";
+  }
+  str_out += "<Relationship Id=\"rId";
+  fn_u32_push(str_out, static_cast<std::uint32_t>(st_sheets + 1));
+  str_out += "\" Type=\"";
+  str_out += kStrRelStyles;
+  str_out += "\" Target=\"styles.xml\"/></Relationships>";
+  return str_out;
+}
+
+[[nodiscard]] auto fn_part_styles() -> std::string {
+  std::string str_out{kStrXmlHead};
+  str_out += "<styleSheet xmlns=\"";
+  str_out += kStrNsMain;
+  str_out +=
+      "\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Calibri\"/>"
+      "</font></fonts>"
+      "<fills count=\"1\"><fill><patternFill patternType=\"none\"/></fill>"
+      "</fills>"
+      "<borders count=\"1\"><border/></borders>"
+      "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" "
+      "borderId=\"0\"/></cellStyleXfs>"
+      "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" "
+      "borderId=\"0\" xfId=\"0\"/></cellXfs>"
+      "</styleSheet>";
+  return str_out;
+}
+
+[[nodiscard]] auto fn_part_sheet(const WriteSheet& sheet)
+    -> core::Result<std::string> {
+  std::vector<const WriteCell*> vec_sorted;
+  vec_sorted.reserve(sheet.vec_cells.size());
+  for (const WriteCell& cell : sheet.vec_cells) {
+    vec_sorted.push_back(&cell);
+  }
+  std::stable_sort(vec_sorted.begin(), vec_sorted.end(),
+                   [](const WriteCell* p_a, const WriteCell* p_b) {
+                     return p_a->u4_row != p_b->u4_row
+                                ? p_a->u4_row < p_b->u4_row
+                                : p_a->u4_col < p_b->u4_col;
+                   });
+  for (std::size_t st_i{1}; st_i < vec_sorted.size(); ++st_i) {
+    if (vec_sorted[st_i]->u4_row == vec_sorted[st_i - 1]->u4_row &&
+        vec_sorted[st_i]->u4_col == vec_sorted[st_i - 1]->u4_col) {
+      return core::fail(core::ErrorCode::kInvalid, "duplicate cell coords");
+    }
+  }
+  std::string str_out{kStrXmlHead};
+  str_out += "<worksheet xmlns=\"";
+  str_out += kStrNsMain;
+  str_out += "\"><sheetData>";
+  bool b_row_open{false};
+  std::uint32_t u4_row_cur{0};
+  for (const WriteCell* p_cell : vec_sorted) {
+    if (!b_row_open || p_cell->u4_row != u4_row_cur) {
+      if (b_row_open) {
+        str_out += "</row>";
+      }
+      u4_row_cur = p_cell->u4_row;
+      str_out += "<row r=\"";
+      fn_u32_push(str_out, u4_row_cur + 1);
+      str_out += "\">";
+      b_row_open = true;
+    }
+    str_out += "<c r=\"";
+    fn_col_push(str_out, p_cell->u4_col);
+    fn_u32_push(str_out, u4_row_cur + 1);
+    switch (p_cell->e_kind) {
+    case WriteKind::eNumber:
+      str_out += "\"><v>";
+      fn_num_push(str_out, p_cell->fp8_value);
+      str_out += "</v></c>";
+      break;
+    case WriteKind::eBool:
+      str_out += "\" t=\"b\"><v>";
+      str_out += p_cell->fp8_value != 0.0 ? '1' : '0';
+      str_out += "</v></c>";
+      break;
+    case WriteKind::eError:
+      str_out += "\" t=\"e\"><v>";
+      str_out += fn_err_text(p_cell->u1_errcode);
+      str_out += "</v></c>";
+      break;
+    case WriteKind::eText:
+      str_out += "\" t=\"inlineStr\"><is><t xml:space=\"preserve\">";
+      fn_escape_push(str_out, p_cell->str_text);
+      str_out += "</t></is></c>";
+      break;
+    }
+  }
+  if (b_row_open) {
+    str_out += "</row>";
+  }
+  str_out += "</sheetData></worksheet>";
+  return str_out;
+}
+
+struct ZipPart {
+  std::string str_name;
+  std::string str_data;
+};
+
+struct ZipMeta {
+  std::size_t st_off{0};
+  std::uint16_t u2_method{0};
+  std::uint32_t u4_crc{0};
+  std::uint32_t u4_comp{0};
+  std::uint32_t u4_uncomp{0};
+};
+
+[[nodiscard]] auto fn_crc(std::string_view str_data) -> std::uint32_t {
+  return static_cast<std::uint32_t>(
+      crc32(0, reinterpret_cast<const Bytef*>(str_data.data()),
+            static_cast<uInt>(str_data.size())));
+}
+
+[[nodiscard]] auto fn_deflate(std::string_view str_src,
+                              std::vector<std::byte>& vec_out) -> bool {
+  if (str_src.empty()) {
+    return false;
+  }
+  const uLongf u8_bound{compressBound(static_cast<uLong>(str_src.size()))};
+  std::vector<std::byte> vec_buf(u8_bound);
+  z_stream stream{};
+  if (deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8,
+                   Z_DEFAULT_STRATEGY) != Z_OK) {
+    return false;
+  }
+  stream.next_in = reinterpret_cast<Bytef*>(
+      const_cast<char*>(str_src.data()));
+  stream.avail_in = static_cast<uInt>(str_src.size());
+  stream.next_out = reinterpret_cast<Bytef*>(vec_buf.data());
+  stream.avail_out = static_cast<uInt>(u8_bound);
+  const int i_ret{deflate(&stream, Z_FINISH)};
+  const uLong u8_out{stream.total_out};
+  deflateEnd(&stream);
+  if (i_ret != Z_STREAM_END || u8_out >= str_src.size()) {
+    return false;
+  }
+  vec_out.assign(vec_buf.data(), vec_buf.data() + u8_out);
+  return true;
+}
+
+[[nodiscard]] auto fn_zip_pack(std::vector<ZipPart> vec_parts)
+    -> core::Result<std::vector<std::byte>> {
+  std::vector<ZipMeta> vec_meta;
+  vec_meta.reserve(vec_parts.size());
+  core::OutBytes out;
+  for (const ZipPart& part : vec_parts) {
+    std::vector<std::byte> vec_deflated;
+    const bool b_deflated{fn_deflate(part.str_data, vec_deflated)};
+    std::span<const std::byte> sp_payload{
+        reinterpret_cast<const std::byte*>(part.str_data.data()),
+        part.str_data.size()};
+    if (b_deflated) {
+      sp_payload = vec_deflated;
+    }
+    vec_meta.push_back(ZipMeta{out.vec.size(),
+                               static_cast<std::uint16_t>(b_deflated ? 8 : 0),
+                               fn_crc(part.str_data),
+                               static_cast<std::uint32_t>(sp_payload.size()),
+                               static_cast<std::uint32_t>(part.str_data.size())});
+    out.u4(0x04034B50)
+        .u2(20)
+        .u2(0)
+        .u2(vec_meta.back().u2_method)
+        .u2(ku2_dos_time)
+        .u2(ku2_dos_date)
+        .u4(vec_meta.back().u4_crc)
+        .u4(vec_meta.back().u4_comp)
+        .u4(vec_meta.back().u4_uncomp)
+        .u2(static_cast<std::uint16_t>(part.str_name.size()))
+        .u2(0);
+    out.raw(part.str_name);
+    out.bytes(sp_payload);
+  }
+  const std::size_t st_central_off{out.vec.size()};
+  for (std::size_t st_i{0}; st_i < vec_parts.size(); ++st_i) {
+    const ZipPart& part{vec_parts[st_i]};
+    const ZipMeta& meta{vec_meta[st_i]};
+    out.u4(0x02014B50)
+        .u2(20)
+        .u2(20)
+        .u2(0)
+        .u2(meta.u2_method)
+        .u2(ku2_dos_time)
+        .u2(ku2_dos_date)
+        .u4(meta.u4_crc)
+        .u4(meta.u4_comp)
+        .u4(meta.u4_uncomp)
+        .u2(static_cast<std::uint16_t>(part.str_name.size()))
+        .u2(0)
+        .u2(0)
+        .u2(0)
+        .u2(0)
+        .u4(0)
+        .u4(static_cast<std::uint32_t>(meta.st_off));
+    out.raw(part.str_name);
+  }
+  const std::size_t st_central_size{out.vec.size() - st_central_off};
+  out.u4(0x06054B50)
+      .u2(0)
+      .u2(0)
+      .u2(static_cast<std::uint16_t>(vec_parts.size()))
+      .u2(static_cast<std::uint16_t>(vec_parts.size()))
+      .u4(static_cast<std::uint32_t>(st_central_size))
+      .u4(static_cast<std::uint32_t>(st_central_off))
+      .u2(0);
+  return std::move(out.vec);
+}
+
+}
+
+auto write_workbook_bytes(const WriteWorkbook& wb)
+    -> core::Result<std::vector<std::byte>> {
+  if (const auto res_v{fn_validate(wb)}; !res_v) {
+    return std::unexpected{res_v.error()};
+  }
+  std::vector<ZipPart> vec_parts;
+  vec_parts.reserve(wb.vec_sheets.size() + 5);
+  vec_parts.push_back(
+      ZipPart{"[Content_Types].xml",
+              fn_part_content_types(wb.vec_sheets.size())});
+  vec_parts.push_back(ZipPart{"_rels/.rels", fn_part_root_rels()});
+  vec_parts.push_back(ZipPart{"xl/workbook.xml", fn_part_workbook(wb)});
+  vec_parts.push_back(ZipPart{"xl/_rels/workbook.xml.rels",
+                              fn_part_wb_rels(wb.vec_sheets.size())});
+  vec_parts.push_back(ZipPart{"xl/styles.xml", fn_part_styles()});
+  for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
+    auto res_sheet{fn_part_sheet(wb.vec_sheets[st_i])};
+    if (!res_sheet) {
+      return std::unexpected{res_sheet.error()};
+    }
+    std::string str_name{"xl/worksheets/sheet"};
+    fn_u32_push(str_name, static_cast<std::uint32_t>(st_i + 1));
+    str_name += ".xml";
+    vec_parts.push_back(
+        ZipPart{std::move(str_name), std::move(*res_sheet)});
+  }
+  return fn_zip_pack(std::move(vec_parts));
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb) -> core::Result<void> {
+  const auto res{write_workbook_bytes(wb)};
+  if (!res) {
+    return std::unexpected{res.error()};
+  }
+  return core::write_file_bytes(pth_file, *res);
+}
+
+}

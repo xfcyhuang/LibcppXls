@@ -198,6 +198,7 @@ add_library(cppxls STATIC
   src/xlsx/zip.cpp
   src/xlsx/reader.cpp
   src/xlsx/seq.cpp
+  src/xlsx/writer.cpp
   src/xls/cfb.cpp
   src/xls/writer.cpp)
 add_dependencies(cppxls cppxls_std_pcm cppxls_botan)
@@ -228,6 +229,12 @@ add_dependencies(xls_write_demo cppxls_std_pcm)
 target_link_libraries(xls_write_demo PRIVATE cppxls)
 target_compile_options(xls_write_demo PRIVATE ${CPPXLS_COMPILE_FLAGS})
 target_link_options(xls_write_demo PRIVATE ${CPPXLS_LINK_FLAGS})
+
+add_executable(xls_xlsx_write_demo Test/xlsx_write_demo.cpp)
+add_dependencies(xls_xlsx_write_demo cppxls_std_pcm)
+target_link_libraries(xls_xlsx_write_demo PRIVATE cppxls)
+target_compile_options(xls_xlsx_write_demo PRIVATE ${CPPXLS_COMPILE_FLAGS})
+target_link_options(xls_xlsx_write_demo PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_bench_xlsx Test/bench_xlsx.cpp)
 add_dependencies(xls_bench_xlsx cppxls_std_pcm)
@@ -284,7 +291,7 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     xlsx_seq_basic xlsx_seq_types xlsx_seq_multisheet xlsx_seq_encrypted
     xlsx_seq_bad xlsx_dup_lastwins
     seq_value_long xlsx_agile_bad_fields xlsx_agile_long_secret
-    xlsx_col_width_edge xlsx_worksheet_bad_idx write_fast_long_label)
+    xlsx_col_width_edge xlsx_worksheet_bad_idx write_fast_long_label xlsx_write_roundtrip xlsx_write_types xlsx_write_structure xlsx_write_invalid xlsx_write_crossfmt xlsx_write_file)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 
@@ -304,14 +311,17 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME cross_check_xlsx_encrypted
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_xlsx_encrypted.py
             $<TARGET_FILE:xls_csv_dump>)
+  add_test(NAME cross_check_xlsx_write
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_xlsx_write.py
+            $<TARGET_FILE:xls_xlsx_write_demo>)
   add_test(NAME cross_check_write
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_write_xlrd.py
             $<TARGET_FILE:xls_write_demo> $<TARGET_FILE:xls_csv_dump>)
   add_test(NAME cross_check_encrypted
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_encrypted.py
             $<TARGET_FILE:xls_write_demo> $<TARGET_FILE:xls_csv_dump>)
-  set_tests_properties(cross_check_xlrd cross_check_synth cross_check_xlsx cross_check_xlsx_encrypted cross_check_write
-                       cross_check_encrypted
+  set_tests_properties(cross_check_xlrd cross_check_synth cross_check_xlsx cross_check_xlsx_encrypted cross_check_xlsx_write
+                       cross_check_write cross_check_encrypted
     PROPERTIES
     ENVIRONMENT PYTHONIOENCODING=utf-8
     SKIP_RETURN_CODE 77)

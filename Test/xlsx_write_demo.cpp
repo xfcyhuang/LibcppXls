@@ -1,0 +1,51 @@
+import std;
+
+#include "xlsx/writer.hpp"
+
+auto main(int argc, char** argv) -> int {
+  if (argc != 2) {
+    std::println("usage: xlsx_write_demo <out.xlsx>");
+    return 2;
+  }
+  cppxls::xlsx::WriteWorkbook wb;
+  cppxls::xlsx::WriteSheet sheet_data;
+  sheet_data.str_name = "Data";
+  sheet_data.vec_cells = {
+      cppxls::xlsx::WriteCell{
+          .u4_row = 0, .u4_col = 0, .e_kind = cppxls::xlsx::WriteKind::eText,
+          .str_text = std::string{"hello"}},
+      cppxls::xlsx::WriteCell{
+          .u4_row = 0, .u4_col = 1, .e_kind = cppxls::xlsx::WriteKind::eText,
+          .str_text = std::string{"\xE4\xB8\xAD\xE6\x96\x87\xF0\x9F\x98\x80"}},
+      cppxls::xlsx::WriteCell{
+          .u4_row = 0, .u4_col = 2, .e_kind = cppxls::xlsx::WriteKind::eText,
+          .str_text = std::string{"quote\"inside<>&"}},
+      cppxls::xlsx::WriteCell{.u4_row = 1, .u4_col = 0, .fp8_value = 3.5},
+      cppxls::xlsx::WriteCell{.u4_row = 1, .u4_col = 1, .fp8_value = -7.0},
+      cppxls::xlsx::WriteCell{.u4_row = 1, .u4_col = 2, .fp8_value = 1e-9},
+      cppxls::xlsx::WriteCell{.u4_row = 1, .u4_col = 3,
+                              .fp8_value = 123456789.25},
+      cppxls::xlsx::WriteCell{.u4_row = 2, .u4_col = 0,
+                              .e_kind = cppxls::xlsx::WriteKind::eBool,
+                              .fp8_value = 1.0},
+      cppxls::xlsx::WriteCell{.u4_row = 2, .u4_col = 1,
+                              .e_kind = cppxls::xlsx::WriteKind::eBool},
+      cppxls::xlsx::WriteCell{.u4_row = 6, .u4_col = 4,
+                              .e_kind = cppxls::xlsx::WriteKind::eError,
+                              .u1_errcode = 0x17}};
+  cppxls::xlsx::WriteSheet sheet_hidden;
+  sheet_hidden.str_name = "\xE9\x9A\x90\xE8\x97\x8F\xE8\xA1\xA8";
+  sheet_hidden.u1_visibility = 1;
+  sheet_hidden.vec_cells = {
+      cppxls::xlsx::WriteCell{
+          .u4_row = 0, .u4_col = 0, .e_kind = cppxls::xlsx::WriteKind::eText,
+          .str_text = std::string{"x"}},
+      cppxls::xlsx::WriteCell{.u4_row = 1, .u4_col = 0, .fp8_value = 42.0}};
+  wb.vec_sheets = {std::move(sheet_data), std::move(sheet_hidden)};
+  const auto res{cppxls::xlsx::write_workbook_file(argv[1], wb)};
+  if (!res) {
+    std::println("write failed: {}", res.error().str_message);
+    return 1;
+  }
+  return 0;
+}

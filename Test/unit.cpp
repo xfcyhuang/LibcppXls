@@ -13,6 +13,7 @@ import std;
 #include "core/ooxml_crypt.hpp"
 #include "xlsx/reader.hpp"
 #include "xlsx/seq.hpp"
+#include "xlsx/writer.hpp"
 #include "xlsx/zip.hpp"
 
 namespace {
@@ -2915,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 148> karr_cases{
+constexpr std::array<std::string_view, 154> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3000,6 +3001,14 @@ constexpr std::array<std::string_view, 148> karr_cases{
     "xlsx_col_width_edge",
     "xlsx_worksheet_bad_idx",
     "write_fast_long_label"
+,
+    "xlsx_write_roundtrip"
+,
+    "xlsx_write_types",
+    "xlsx_write_structure",
+    "xlsx_write_invalid",
+    "xlsx_write_crossfmt",
+    "xlsx_write_file"
 };
 
 auto case_crypt_vectors() -> int {
@@ -5006,6 +5015,417 @@ auto case_write_fast_long_label() -> int {
   return 0;
 }
 
+auto case_xlsx_write_roundtrip() -> int {
+  cppxls::xlsx::WriteWorkbook wb;
+  cppxls::xlsx::WriteSheet sheet;
+  sheet.str_name = "Data";
+  sheet.vec_cells = {cppxls::xlsx::WriteCell{.u4_row = 0, .u4_col = 0,
+                                             .fp8_value = 1.5},
+                     cppxls::xlsx::WriteCell{.u4_row = 0, .u4_col = 1,
+                                             .fp8_value = -3.0}};
+  wb.vec_sheets = {sheet};
+  const auto res{cppxls::xlsx::write_workbook_bytes(wb)};
+  if (!res) {
+    std::println("write failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{open_xlsx_wb(*res)};
+  if (!wb2.b_xlsx || wb2.vec_sheets.size() != 1 ||
+      wb2.vec_sheets[0].str_name != "Data") {
+    std::println("globals wrong");
+    return 1;
+  }
+  const auto ws{cppxls::xls::parse_worksheet(wb2, 0)};
+  if (!ws) {
+    std::println("parse failed: {}", ws.error().str_message);
+    return 1;
+  }
+  if (cppxls::xls::worksheet_row_count(*ws) != 1 ||
+      cppxls::xls::worksheet_col_count(*ws) != 2) {
+    std::println("dims wrong");
+    return 1;
+  }
+  const cppxls::xls::Cell* p_a1{sheet_cell(*ws, 0, 0)};
+  const cppxls::xls::Cell* p_b1{sheet_cell(*ws, 0, 1)};
+  if (p_a1 == nullptr || p_b1 == nullptr ||
+      p_a1->fp8_value != 1.5 || p_b1->fp8_value != -3.0 ||
+      p_a1->e_id != cppxls::xls::Record::kNumber ||
+      p_b1->e_id != cppxls::xls::Record::kNumber) {
+    std::println("cells wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_xlsx_write_types() -> int {
+  cppxls::xlsx::WriteWorkbook wb;
+  cppxls::xlsx::WriteSheet sheet;
+  sheet.str_name = "T";
+  sheet.vec_cells = {
+      cppxls::xlsx::WriteCell{.u4_row = 0, .u4_col = 0, .fp8_value = 1e30},
+      cppxls::xlsx::WriteCell{.u4_row = 0,
+                              .u4_col = 1,
+                              .e_kind = cppxls::xlsx::WriteKind::eText,
+                              .str_text = "a<b>&\"'c"},
+      cppxls::xlsx::WriteCell{.u4_row = 0,
+                              .u4_col = 2,
+                              .e_kind = cppxls::xlsx::WriteKind::eText,
+                              .str_text = "中文🚀"},
+      cppxls::xlsx::WriteCell{.u4_row = 1,
+                              .u4_col = 0,
+                              .e_kind = cppxls::xlsx::WriteKind::eBool,
+                              .fp8_value = 1.0},
+      cppxls::xlsx::WriteCell{.u4_row = 1,
+                              .u4_col = 1,
+                              .e_kind = cppxls::xlsx::WriteKind::eBool},
+      cppxls::xlsx::WriteCell{.u4_row = 1,
+                              .u4_col = 2,
+                              .e_kind = cppxls::xlsx::WriteKind::eError,
+                              .u1_errcode = 0x07},
+      cppxls::xlsx::WriteCell{.u4_row = 1,
+                              .u4_col = 3,
+                              .e_kind = cppxls::xlsx::WriteKind::eError,
+                              .u1_errcode = 0x2B},
+      cppxls::xlsx::WriteCell{.u4_row = 2,
+                              .u4_col = 0,
+                              .e_kind = cppxls::xlsx::WriteKind::eText,
+                              .str_text = " pad "}};
+  wb.vec_sheets = {sheet};
+  const auto res{cppxls::xlsx::write_workbook_bytes(wb)};
+  if (!res) {
+    std::println("write failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{open_xlsx_wb(*res)};
+  const auto ws{cppxls::xls::parse_worksheet(wb2, 0)};
+  if (!ws) {
+    std::println("parse failed: {}", ws.error().str_message);
+    return 1;
+  }
+  const cppxls::xls::Cell* p_num{sheet_cell(*ws, 0, 0)};
+  const cppxls::xls::Cell* p_esc{sheet_cell(*ws, 0, 1)};
+  const cppxls::xls::Cell* p_uni{sheet_cell(*ws, 0, 2)};
+  const cppxls::xls::Cell* p_true{sheet_cell(*ws, 1, 0)};
+  const cppxls::xls::Cell* p_false{sheet_cell(*ws, 1, 1)};
+  const cppxls::xls::Cell* p_div{sheet_cell(*ws, 1, 2)};
+  const cppxls::xls::Cell* p_get{sheet_cell(*ws, 1, 3)};
+  const cppxls::xls::Cell* p_pad{sheet_cell(*ws, 2, 0)};
+  if (p_num == nullptr || p_num->fp8_value != 1e30 ||
+      p_num->e_id != cppxls::xls::Record::kNumber) {
+    std::println("number wrong");
+    return 1;
+  }
+  if (p_esc == nullptr || p_esc->opt_str != "a<b>&\"'c") {
+    std::println("escape wrong");
+    return 1;
+  }
+  if (p_uni == nullptr || p_uni->opt_str != "中文🚀") {
+    std::println("unicode wrong");
+    return 1;
+  }
+  if (p_true == nullptr || !p_true->b_bool || p_true->fp8_value != 1.0) {
+    std::println("bool true wrong");
+    return 1;
+  }
+  if (p_false == nullptr || !p_false->b_bool || p_false->fp8_value != 0.0) {
+    std::println("bool false wrong");
+    return 1;
+  }
+  if (p_div == nullptr || !p_div->b_err || p_div->u1_errcode != 0x07) {
+    std::println("error div wrong");
+    return 1;
+  }
+  if (p_get == nullptr || !p_get->b_err || p_get->u1_errcode != 0x2B) {
+    std::println("error getting wrong");
+    return 1;
+  }
+  if (p_pad == nullptr || p_pad->opt_str != " pad ") {
+    std::println("padding wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_xlsx_write_structure() -> int {
+  cppxls::xlsx::WriteWorkbook wb;
+  wb.b_1904 = true;
+  cppxls::xlsx::WriteSheet sheet_a;
+  sheet_a.str_name = "总表";
+  sheet_a.vec_cells = {cppxls::xlsx::WriteCell{.u4_row = 0,
+                                               .u4_col = 0,
+                                               .fp8_value = 45000.0},
+                       cppxls::xlsx::WriteCell{.u4_row = 5,
+                                               .u4_col = 16383,
+                                               .fp8_value = 2.5}};
+  cppxls::xlsx::WriteSheet sheet_b;
+  sheet_b.str_name = "隐藏表";
+  sheet_b.u1_visibility = 1;
+  sheet_b.vec_cells = {cppxls::xlsx::WriteCell{.u4_row = 1, .u4_col = 1,
+                                               .fp8_value = 7.0}};
+  cppxls::xlsx::WriteSheet sheet_c;
+  sheet_c.str_name = "深度隐藏";
+  sheet_c.u1_visibility = 2;
+  wb.vec_sheets = {sheet_a, sheet_b, sheet_c};
+  const auto res{cppxls::xlsx::write_workbook_bytes(wb)};
+  if (!res) {
+    std::println("write failed: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{open_xlsx_wb(*res)};
+  if (!wb2.b_1904 || wb2.vec_sheets.size() != 3 ||
+      wb2.vec_sheets[0].str_name != "总表" ||
+      wb2.vec_sheets[0].u1_visibility != 0 ||
+      wb2.vec_sheets[1].str_name != "隐藏表" ||
+      wb2.vec_sheets[1].u1_visibility != 1 ||
+      wb2.vec_sheets[2].str_name != "深度隐藏" ||
+      wb2.vec_sheets[2].u1_visibility != 2) {
+    std::println("globals wrong");
+    return 1;
+  }
+  const auto ws{cppxls::xls::parse_worksheet(wb2, 0)};
+  if (!ws) {
+    std::println("parse failed: {}", ws.error().str_message);
+    return 1;
+  }
+  if (cppxls::xls::worksheet_row_count(*ws) != 6 ||
+      cppxls::xls::worksheet_col_count(*ws) != 16384) {
+    std::println("dims wrong: {}x{}",
+                 cppxls::xls::worksheet_row_count(*ws),
+                 cppxls::xls::worksheet_col_count(*ws));
+    return 1;
+  }
+  const cppxls::xls::Cell* p_a1{sheet_cell(*ws, 0, 0)};
+  const cppxls::xls::Cell* p_xfd6{sheet_cell(*ws, 5, 16383)};
+  if (p_a1 == nullptr || p_a1->fp8_value != 45000.0 ||
+      p_xfd6 == nullptr || p_xfd6->fp8_value != 2.5) {
+    std::println("cells wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto write_rejects(const cppxls::xlsx::WriteWorkbook& wb) -> bool {
+  const auto res{cppxls::xlsx::write_workbook_bytes(wb)};
+  return !res && res.error().u1_code == cppxls::core::ErrorCode::kInvalid;
+}
+
+auto case_xlsx_write_invalid() -> int {
+  cppxls::xlsx::WriteWorkbook wb_empty;
+  if (!write_rejects(wb_empty)) {
+    std::println("empty workbook accepted");
+    return 1;
+  }
+  cppxls::xlsx::WriteSheet sheet;
+  sheet.str_name = "S";
+  sheet.vec_cells = {cppxls::xlsx::WriteCell{}};
+  cppxls::xlsx::WriteWorkbook wb_ok;
+  wb_ok.vec_sheets = {sheet};
+  if (cppxls::xlsx::write_workbook_bytes(wb_ok).value().empty()) {
+    std::println("baseline write broken");
+    return 1;
+  }
+  cppxls::xlsx::WriteWorkbook wb_bad{wb_ok};
+  wb_bad.vec_sheets[0].str_name.clear();
+  if (!write_rejects(wb_bad)) {
+    std::println("empty name accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].str_name = std::string(32, 'x');
+  if (!write_rejects(wb_bad)) {
+    std::println("long name accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].str_name = "a:b";
+  if (!write_rejects(wb_bad)) {
+    std::println("bad char name accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].str_name = "'S'";
+  if (!write_rejects(wb_bad)) {
+    std::println("quoted name accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets.push_back(sheet);
+  wb_bad.vec_sheets[1].str_name = "s";
+  if (!write_rejects(wb_bad)) {
+    std::println("dup name accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].u1_visibility = 3;
+  if (!write_rejects(wb_bad)) {
+    std::println("bad visibility accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].u4_row = 1048576;
+  if (!write_rejects(wb_bad)) {
+    std::println("row overflow accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].u4_col = 16384;
+  if (!write_rejects(wb_bad)) {
+    std::println("col overflow accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].fp8_value =
+      std::numeric_limits<double>::quiet_NaN();
+  if (!write_rejects(wb_bad)) {
+    std::println("nan accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eError;
+  wb_bad.vec_sheets[0].vec_cells[0].u1_errcode = 0x99;
+  if (!write_rejects(wb_bad)) {
+    std::println("bad error code accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wb_bad.vec_sheets[0].vec_cells[0].str_text = std::string(32768, 'x');
+  if (!write_rejects(wb_bad)) {
+    std::println("long text accepted");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wb_bad.vec_sheets[0].vec_cells[0].str_text = std::string(32767, 'x');
+  if (write_rejects(wb_bad)) {
+    std::println("32767 text rejected");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  std::string str_cjk{};
+  str_cjk.reserve(60000);
+  for (int i{0}; i < 20000; ++i) {
+    str_cjk += "中";
+  }
+  wb_bad.vec_sheets[0].vec_cells[0].str_text = std::move(str_cjk);
+  if (write_rejects(wb_bad)) {
+    std::println("cjk under char limit rejected");
+    return 1;
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells.push_back(
+      cppxls::xlsx::WriteCell{.u4_row = 0, .u4_col = 0, .fp8_value = 9.0});
+  if (!write_rejects(wb_bad)) {
+    std::println("dup coords accepted");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_xlsx_write_crossfmt() -> int {
+  cppxls::xls::WriteWorkbook wb_src;
+  cppxls::xls::WriteSheet sheet_src;
+  sheet_src.str_name = "X";
+  sheet_src.vec_cells = {
+      cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0, .fp8_value = 3.25},
+      cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 1,
+                             .opt_str = std::string("跨格式")},
+      cppxls::xls::WriteCell{.u4_row = 1, .u4_col = 0, .fp8_value = -0.5}};
+  wb_src.vec_sheets = {sheet_src};
+  const auto res_xls{cppxls::xls::write_workbook_bytes(wb_src)};
+  if (!res_xls) {
+    std::println("xls write failed: {}", res_xls.error().str_message);
+    return 1;
+  }
+  const auto res_open{cppxls::xls::open_workbook_buffer(*res_xls)};
+  if (!res_open) {
+    std::println("xls open failed: {}", res_open.error().str_message);
+    return 1;
+  }
+  const auto ws_src{cppxls::xls::parse_worksheet(*res_open, 0)};
+  if (!ws_src) {
+    std::println("xls parse failed");
+    return 1;
+  }
+  cppxls::xlsx::WriteWorkbook wb_dst;
+  cppxls::xlsx::WriteSheet sheet_dst;
+  sheet_dst.str_name = (*res_open).vec_sheets[0].str_name;
+  for (const cppxls::xls::RowData& row : ws_src->vec_rows) {
+    for (const cppxls::xls::Cell& cell : row.vec_cells) {
+      if (cell.opt_str.has_value()) {
+        sheet_dst.vec_cells.push_back(cppxls::xlsx::WriteCell{
+            .u4_row = cell.u4_row, .u4_col = cell.u4_col,
+            .e_kind = cppxls::xlsx::WriteKind::eText,
+            .str_text = *cell.opt_str});
+      } else {
+        sheet_dst.vec_cells.push_back(cppxls::xlsx::WriteCell{
+            .u4_row = cell.u4_row, .u4_col = cell.u4_col,
+            .fp8_value = cell.fp8_value});
+      }
+    }
+  }
+  wb_dst.vec_sheets = {sheet_dst};
+  const auto res_xlsx{cppxls::xlsx::write_workbook_bytes(wb_dst)};
+  if (!res_xlsx) {
+    std::println("xlsx write failed: {}", res_xlsx.error().str_message);
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{open_xlsx_wb(*res_xlsx)};
+  const auto ws{cppxls::xls::parse_worksheet(wb2, 0)};
+  if (!ws) {
+    std::println("xlsx parse failed: {}", ws.error().str_message);
+    return 1;
+  }
+  if (wb2.vec_sheets[0].str_name != "X" ||
+      cppxls::xls::worksheet_row_count(*ws) != 2 ||
+      cppxls::xls::worksheet_col_count(*ws) != 2) {
+    std::println("crossfmt dims wrong");
+    return 1;
+  }
+  const cppxls::xls::Cell* p_a1{sheet_cell(*ws, 0, 0)};
+  const cppxls::xls::Cell* p_b1{sheet_cell(*ws, 0, 1)};
+  const cppxls::xls::Cell* p_a2{sheet_cell(*ws, 1, 0)};
+  if (p_a1 == nullptr || p_a1->fp8_value != 3.25 ||
+      p_b1 == nullptr || p_b1->opt_str != "跨格式" ||
+      p_a2 == nullptr || p_a2->fp8_value != -0.5) {
+    std::println("crossfmt cells wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_xlsx_write_file() -> int {
+  const std::filesystem::path pth{"xlsx_write_case.tmp"};
+  std::error_code ec_remove{};
+  std::filesystem::remove(pth, ec_remove);
+  cppxls::xlsx::WriteWorkbook wb;
+  cppxls::xlsx::WriteSheet sheet;
+  sheet.str_name = "F";
+  sheet.vec_cells = {cppxls::xlsx::WriteCell{.u4_row = 0, .u4_col = 0,
+                                             .fp8_value = 11.0}};
+  wb.vec_sheets = {sheet};
+  const auto res{cppxls::xlsx::write_workbook_file(pth, wb)};
+  if (!res) {
+    std::println("file write failed: {}", res.error().str_message);
+    return 1;
+  }
+  const auto res_open{
+      cppxls::xlsx::open_xlsx_file(pth, cppxls::xls::OpenMode::eFull, "")};
+  bool b_ok{false};
+  if (res_open) {
+    const auto ws{cppxls::xls::parse_worksheet(*res_open, 0)};
+    const cppxls::xls::Cell* p_a1{ws ? sheet_cell(*ws, 0, 0) : nullptr};
+    b_ok = ws && p_a1 != nullptr && p_a1->fp8_value == 11.0;
+  }
+  std::filesystem::remove(pth, ec_remove);
+  if (!b_ok) {
+    std::println("file roundtrip wrong");
+    return 1;
+  }
+  return 0;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "xlsx_dup_lastwins") {
     return case_xlsx_dup_lastwins();
@@ -5452,6 +5872,24 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "write_fast_long_label") {
     return case_write_fast_long_label();
+  }
+  if (str_case == "xlsx_write_roundtrip") {
+    return case_xlsx_write_roundtrip();
+  }
+  if (str_case == "xlsx_write_types") {
+    return case_xlsx_write_types();
+  }
+  if (str_case == "xlsx_write_structure") {
+    return case_xlsx_write_structure();
+  }
+  if (str_case == "xlsx_write_invalid") {
+    return case_xlsx_write_invalid();
+  }
+  if (str_case == "xlsx_write_crossfmt") {
+    return case_xlsx_write_crossfmt();
+  }
+  if (str_case == "xlsx_write_file") {
+    return case_xlsx_write_file();
   }
   std::println("unknown case: {}", str_case);
   return 2;
