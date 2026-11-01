@@ -21,3 +21,8 @@ build/
 build-asan/
 build-hard/
 .zcode/
+
+# 研究工件二进制（.scratch 源码入库，产物忽略）
+.scratch/*.o
+.scratch/*.exe
+.scratch/*.dll.a
