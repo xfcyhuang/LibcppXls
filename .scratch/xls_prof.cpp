@@ -24,9 +24,11 @@ struct Tick {
   unsigned long long& u8_bucket;
   unsigned long long u8_t0;
   explicit Tick(unsigned long long& u8_in) : u8_bucket{u8_in}, u8_t0{rdtsc()} {}
+  Tick(const Tick&) = delete;
+  auto operator=(const Tick&) -> Tick& = delete;
   ~Tick() { u8_bucket += rdtsc() - u8_t0; }
 };
-}  // namespace xlsprof
+}
 
 
 namespace cppxls::xls {
@@ -233,7 +235,8 @@ auto read_xl_string_impl(StrSource& src, std::uint16_t u2_cch,
     while (st_done < kst_units) {
       std::size_t st_run{st_done};
       while (st_run < kst_units &&
-             src.sp_cur[src.st_pos + st_run * 2 + 1] == std::byte{0}) {
+             src.sp_cur[src.st_pos + st_run * 2 + 1] == std::byte{0} &&
+             src.sp_cur[src.st_pos + st_run * 2] < std::byte{0x80}) {
         ++st_run;
       }
       if (st_run > st_done) {

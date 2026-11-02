@@ -4135,19 +4135,29 @@ auto case_xlsx_unsorted_grid() -> int {
 
 auto case_xls_sst_mixed_ascii() -> int {
   ByteBuilder sst;
-  sst.u4(2).u4(2);
+  sst.u4(4).u4(4);
   sst.u2(5).u1(0x01).u2('A').u2('B').u2(0x4E2D).u2(0x6587).u2('Z');
   sst.u2(3).u1(0x01).u2(0xD83D).u2(0xDE00).u2('x');
+  sst.u2(7).u1(0x01).u2(0xE9).u2('a').u2('b').u2(0x80).u2(0xFF).u2('c')
+      .u2(0x4E2D);
+  sst.u2(4).u1(0x01).u2('x').u2('y').u2(0xD83D).u2(0xDE00);
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()), eof_rec(),
        pad_rec(kStPad)})};
   const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
-  if (wb.vec_sst.size() != 2 || wb.vec_sst[0] != "AB中文Z" ||
-      wb.vec_sst[1] != "\xF0\x9F\x98\x80" + std::string{"x"}) {
-    std::println("mixed sst wrong: size {} [0]=[{}] [1]=[{}]", wb.vec_sst.size(),
-                 wb.vec_sst.size() > 0 ? wb.vec_sst[0] : std::string{"?"},
-                 wb.vec_sst.size() > 1 ? wb.vec_sst[1] : std::string{"?"});
+  const std::array<std::string, 4> karr_want{
+      std::string{"AB中文Z"}, "\xF0\x9F\x98\x80" + std::string{"x"},
+      "\xC3\xA9" "ab\xC2\x80\xC3\xBF" "c\xE4\xB8\xAD", "xy\xF0\x9F\x98\x80"};
+  if (wb.vec_sst.size() != karr_want.size()) {
+    std::println("mixed sst wrong: size {}", wb.vec_sst.size());
     return 1;
+  }
+  for (std::size_t st_i{0}; st_i < karr_want.size(); ++st_i) {
+    if (wb.vec_sst[st_i] != karr_want[st_i]) {
+      std::println("mixed sst wrong: [{}] got [{}] want [{}]", st_i,
+                   wb.vec_sst[st_i], karr_want[st_i]);
+      return 1;
+    }
   }
   return 0;
 }

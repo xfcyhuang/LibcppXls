@@ -13,7 +13,7 @@ struct Buckets {
   unsigned long long u8_globals{0};
 };
 extern Buckets g_prof;
-}  // namespace xlsprof
+}
 
 namespace {
 
@@ -28,7 +28,7 @@ auto ms(unsigned long long u8_ticks) -> double {
          static_cast<double>(xlsprof::g_prof.u8_freq_mhz) / 1000.0;
 }
 
-}  // namespace
+}
 
 auto main() -> int {
   {

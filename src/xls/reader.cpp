@@ -206,7 +206,8 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
     while (st_done < kst_units) {
       std::size_t st_run{st_done};
       while (st_run < kst_units &&
-             src.sp_cur[src.st_pos + st_run * 2 + 1] == std::byte{0}) {
+             src.sp_cur[src.st_pos + st_run * 2 + 1] == std::byte{0} &&
+             src.sp_cur[src.st_pos + st_run * 2] < std::byte{0x80}) {
         ++st_run;
       }
       if (st_run > st_done) {
