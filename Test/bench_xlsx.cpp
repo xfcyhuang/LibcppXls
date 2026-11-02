@@ -365,7 +365,7 @@ auto print_xlsx(const XlsxTimes& times) -> void {
                times.st_cells);
   std::println("  container (zip cd+inflate+crc) {:8.1f} ms ({:4.1f}%)",
                times.fp_ms_container, fn_pct(times.fp_ms_container));
-  std::println("  xml scan  (libxml node drain)  {:8.1f} ms ({:4.1f}%)",
+  std::println("  xml scan  (tag-level drain)     {:8.1f} ms ({:4.1f}%)",
                fp_xml, fn_pct(fp_xml));
   std::println("  grid+sem  (full - xml pass)     {:8.1f} ms ({:4.1f}%)",
                fp_grid, fn_pct(fp_grid));

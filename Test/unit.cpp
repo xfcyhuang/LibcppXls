@@ -2916,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 155> karr_cases{
+constexpr std::array<std::string_view, 156> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3009,7 +3009,8 @@ constexpr std::array<std::string_view, 155> karr_cases{
     "xlsx_write_invalid",
     "xlsx_write_crossfmt",
     "xlsx_write_file",
-    "bench_corpus"
+    "bench_corpus",
+    "xml_scan_gates"
 };
 
 auto case_crypt_vectors() -> int {
@@ -3980,6 +3981,105 @@ auto case_xlsx_sst_rich() -> int {
     std::println("rich sst wrong: [{}]",
                  wb.vec_sst.empty() ? "" : wb.vec_sst[0]);
     return 1;
+  }
+  return 0;
+}
+
+auto case_xml_scan_gates() -> int {
+  const auto fn_drain = [](std::string_view str_xml) {
+    std::vector<std::byte> vec_part;
+    for (const char ch : str_xml) {
+      vec_part.push_back(static_cast<std::byte>(ch));
+    }
+    auto res_cur{cppxls::core::xml_open(vec_part)};
+    if (!res_cur) {
+      return std::optional<cppxls::core::XmlKind>{};
+    }
+    while (true) {
+      const auto res_kind{cppxls::core::xml_next(*res_cur)};
+      if (!res_kind) {
+        return std::optional<cppxls::core::XmlKind>{};
+      }
+      if (*res_kind == cppxls::core::XmlKind::eEnd) {
+        return std::optional{*res_kind};
+      }
+    }
+  };
+  const std::array<std::pair<const char*, bool>, 11> karr_gates{
+      std::pair{"doctype", false},
+      std::pair{"dup-attr", false},
+      std::pair{"cdata-close", false},
+      std::pair{"post-root-junk", false},
+      std::pair{"pre-root-nonws", false},
+      std::pair{"ctrl-char", false},
+      std::pair{"undef-entity", false},
+      std::pair{"comments-pi", true},
+      std::pair{"numeric-refs", true},
+      std::pair{"empty-root", true},
+      std::pair{"ns-accept", true},
+  };
+  const auto fn_xml = [](std::size_t st_i) {
+    switch (st_i) {
+      case 0:
+        return std::string{"<!DOCTYPE r><r/>"};
+      case 1:
+        return std::string{"<r a=\"1\" a=\"2\"/>"};
+      case 2:
+        return std::string{"<r>a]]>b</r>"};
+      case 3:
+        return std::string{"<r/><x/>"};
+      case 4:
+        return std::string{"junk<r/>"};
+      case 5:
+        return std::string{"<r>\x01</r>"};
+      case 6:
+        return std::string{"<r>&nbsp;</r>"};
+      case 7:
+        return std::string{"<?xml version=\"1.0\"?><!--c--><?pi x?><r><a/></r>"};
+      case 8:
+        return std::string{"<r>&#65;&#x4E2D;</r>"};
+      case 9:
+        return std::string{"<r/>"};
+      default:
+        return std::string{"<x:r xmlns:x=\"u\" x:a=\"1\" a=\"2\"/>"};
+    }
+  };
+  for (std::size_t st_i{0}; st_i < karr_gates.size(); ++st_i) {
+    const auto [kchr_name, b_accept]{karr_gates[st_i]};
+    const std::optional<cppxls::core::XmlKind> o_end{fn_drain(fn_xml(st_i))};
+    if (b_accept != o_end.has_value()) {
+      std::println("gate {} accept={} got-end={}", kchr_name, b_accept,
+                   o_end.has_value());
+      return 1;
+    }
+  }
+  // EOL 规范化与属性空白折算：文本 CRLF/CR -> LF，属性原始空白 -> 空格
+  {
+    const std::string str_xml{"<r t=\"x\ty\">a\r\nb\rc</r>"};
+    std::vector<std::byte> vec_part;
+    for (const char ch : str_xml) {
+      vec_part.push_back(static_cast<std::byte>(ch));
+    }
+    auto res_cur{cppxls::core::xml_open(vec_part)};
+    if (!res_cur) {
+      return 1;
+    }
+    const auto res_kind{cppxls::core::xml_next(*res_cur)};
+    if (!res_kind || *res_kind != cppxls::core::XmlKind::eElem) {
+      return 1;
+    }
+    const auto opt_t{cppxls::core::xml_attr_view(*res_cur, "t")};
+    if (!opt_t || *opt_t != "x y") {
+      std::println("attr ws fold wrong: [{}]", opt_t ? *opt_t : "?");
+      return 1;
+    }
+    const auto res_text{cppxls::core::xml_next(*res_cur)};
+    if (!res_text || *res_text != cppxls::core::XmlKind::eText ||
+        cppxls::core::xml_value(*res_cur) != "a\nb\nc") {
+      std::println("text eol norm wrong: [{}]",
+                   std::string{cppxls::core::xml_value(*res_cur)});
+      return 1;
+    }
   }
   return 0;
 }
@@ -6119,6 +6219,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "bench_corpus") {
     return case_bench_corpus();
+  }
+  if (str_case == "xml_scan_gates") {
+    return case_xml_scan_gates();
   }
   std::println("unknown case: {}", str_case);
   return 2;
