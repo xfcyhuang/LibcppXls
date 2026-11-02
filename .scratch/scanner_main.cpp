@@ -41,7 +41,6 @@ auto make_reader(const std::vector<std::byte>& vec_part) -> LibXmlReader {
   return up_r;
 }
 
-// independent libxml walk -> canonical event stream (depth + all attrs)
 auto libxml_events(const std::vector<std::byte>& vec_part, std::string& str_out)
     -> bool {
   str_out.clear();
@@ -107,11 +106,9 @@ auto libxml_events(const std::vector<std::byte>& vec_part, std::string& str_out)
                     : std::string_view{};
       str_out += "]\n";
     }
-    // comments(8)/PI(7)/decl/doctype: skipped, mirrors core::xml fn_kind
   }
 }
 
-// scanner -> same canonical form
 auto scanner_events(const std::vector<std::byte>& vec_part,
                     std::string& str_out) -> bool {
   str_out.clear();
@@ -166,9 +163,7 @@ auto scanner_events(const std::vector<std::byte>& vec_part,
 }
 
 
-// 生产实现（core/xml.hpp）事件流：与 libxml 规范流对拍（属性取 r/t/s 三键）
 
-// 全属性规范流折算为 r/t/s 三键（与 core API 可观测面一致）
 auto fn_reduce(const std::string& str_full) -> std::string {
   std::string str_out;
   std::size_t st_pos{0};
@@ -316,7 +311,6 @@ auto main() -> int {
     }
   }
 
-  // reject-set parity on malformed inputs (gates + truncation fuzz)
   const std::array<std::pair<const char*, std::string>, 11> karr_bad{
       std::pair{"dup-attr", "<r a=\"1\" a=\"2\"/>"},
       std::pair{"doctype", "<!DOCTYPE r [<!ENTITY e \"x\">]><r><t>&e;</t></r>"},
@@ -340,8 +334,6 @@ auto main() -> int {
     const bool b_lib{libxml_events(vec_part, str_lib)};
     const bool b_scan{scanner_events(vec_part, str_scan)};
     if (std::string_view{kchr_name} == "doctype") {
-      // 有意子集分歧：DOCTYPE（含内部子集）扫描器拒、libxml 收；OOXML
-      // 部件规范不携带，ADR 记录
       if (b_lib != true || b_scan != false) {
         std::println("DOCTYPE DIVERGENCE ASSUMPTION BROKEN lib={} scan={}",
                      b_lib, b_scan);
@@ -354,7 +346,6 @@ auto main() -> int {
     }
   }
 
-  // truncation fuzz: verdict (accept/reject) must agree at every cut
   std::size_t st_cuts{0};
   std::size_t st_cut_bad{0};
   for (const auto& [kchr_name, str_xml] : karr_fixtures) {
@@ -391,7 +382,6 @@ auto main() -> int {
   }
   std::println("fuzz cuts: {} checked, {} divergent", st_cuts, st_cut_bad);
 
-  // corpus parts parity
   std::size_t st_parts{0};
   for (const CorpusShape e_shape :
        {CorpusShape::eDense, CorpusShape::eSst, CorpusShape::eRich,
@@ -421,7 +411,6 @@ auto main() -> int {
   }
   std::println("fixtures+bad+parts bad={} (parts {})", i_bad, st_parts);
 
-  // bench (unchanged from verdict run)
   const CorpusParams params_d{corpus_params(CorpusShape::eDense,
                                             CorpusScale::eL, true)};
   auto res_zf_d{cppxls::xlsx::zip_open_owned(

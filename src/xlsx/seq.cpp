@@ -69,7 +69,6 @@ namespace {
       return str_out;
     }
     if (*res_kind == core::XmlKind::eText) {
-      // 首文本即按全值预留，超 SSO 串免追加期重分配（视图在推进前取）
       if (str_out.empty()) {
         str_out.reserve(core::xml_value(cur).size());
       }
@@ -297,7 +296,6 @@ namespace {
   return {};
 }
 
-// uniqueCount 预留上限：防恶意声明的巨量预留（OOM 面），1M 串以内全额受益
 constexpr std::uint32_t ku4SstReserveCap{1000000};
 
 [[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur, SeqStream& stream)
@@ -545,9 +543,6 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
   return true;
 }
 
-// <v> 取值与四型分派合一：在文本节点视图上就地解析后才推进游标
-// （#65：文本视图在 xml_next 离开文本节点即失效），仅 t="str" 经
-// str_scratch 落拷贝；数值/索引/布尔/错误路径零字符串物化
 [[nodiscard]] auto fn_fill_value(core::XmlCursor& cur,
                                  std::string_view str_type,
                                  SeqStream& stream, SeqCell& cell)
@@ -561,7 +556,6 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
   while (true) {
     const auto res_kind{core::xml_next(cur)};
     if (!res_kind) {
-      // 坏 <v> 一律维持旧文案（原 fn_value_text 把推进失败折为取值失败）
       return fn_value_bad();
     }
     if (*res_kind == core::XmlKind::eEnd) {

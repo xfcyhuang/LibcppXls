@@ -41,8 +41,6 @@ auto now_ms() -> double {
       .count();
 }
 
-// 各轮语料副本在计时区外备好（copy pool），轮内 move 进管线；
-// fn_tick(nullptr) 为预热轮，不入计
 template <typename Fn>
 auto best_of(std::size_t st_rounds, Fn fn_tick) -> double {
   fn_tick(nullptr);
@@ -209,7 +207,6 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
-  // seq 整程一轮计（open+逐格），逐格层 = 整程 − open，避免 open 双计
   pool.refill(st_rounds);
   out.fp_ms_seq_pass = best_of(st_rounds, [&](double* fp_sink) {
     auto res_seq{cppxls::xlsx::seq_open_owned(pool.take(), {})};
@@ -295,7 +292,6 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
-  // 记录扫描层：容器 + Workbook 流逐记录头步进（delta = 纯记录步进）
   out.fp_ms_scan_pass = best_of(st_rounds, [&](double* fp_sink) {
     const auto res_ole{cppxls::xls::open_ole_buffer(vec_file)};
     if (!res_ole) {

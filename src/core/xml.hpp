@@ -14,9 +14,6 @@ enum class XmlKind : std::uint8_t {
   eEnd,
 };
 
-// 游标状态即扫描器状态：sp/str_name/str_value 的视图均指向 vec_data 或
-// 内部缓冲，仅在下一次 xml_next 前有效（#65 视图生命周期契约）；
-// 拷贝会使 vec_data 重分配致视图悬垂，故只许移动
 struct XmlCursor {
   XmlCursor() = default;
   XmlCursor(const XmlCursor&) = delete;

@@ -1,11 +1,3 @@
-// #3 prototype hardened for replacement: tag-level streaming scanner for
-// the OOXML subset, pull events matching core::xml_next semantics.
-// Comments/PI/decl skipped (eNone-like); CDATA maps to text; root-outside
-// text produces no event; self-closing element is one event (no EndElem);
-// local name = substring after ':'; five predefined entities + numeric
-// char refs decoded; DOCTYPE rejected (subset); duplicate qualified attr
-// rejected; ]]> / control chars / post-root junk rejected; EOL normalized
-// (CRLF|CR -> LF) per XML 1.0 2.11.
 #pragma once
 
 import std;
@@ -63,7 +55,6 @@ struct Scanner {
     return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
   }
 
-  // XML 1.0 name chars（ASCII 全表 + 多字节首/续字节放行）
   auto fn_name_start_ok(unsigned char u1_c) const -> bool {
     if (u1_c >= 'a' && u1_c <= 'z') {
       return true;
@@ -103,7 +94,6 @@ struct Scanner {
     return true;
   }
 
-  // 文本合法性：XML 1.0 有效字符 + 无 "]]>"
   auto fn_text_valid(std::string_view str_t) const -> bool {
     for (std::size_t st_i{0}; st_i < str_t.size(); ++st_i) {
       const unsigned char ku1_c{static_cast<unsigned char>(str_t[st_i])};
@@ -123,7 +113,6 @@ struct Scanner {
     return str_in.find('\r') != std::string_view::npos;
   }
 
-  // EOL 规范化（XML 1.0 2.11）：CRLF/CR -> LF
   static auto fn_append_norm(std::string& str_dec, std::string_view str_in)
       -> void {
     for (std::size_t st_i{0}; st_i < str_in.size(); ++st_i) {
@@ -155,7 +144,6 @@ struct Scanner {
     return false;
   }
 
-  // decodes entity after '&'; false on unknown/invalid
   auto fn_entity(std::string& str_dec) -> bool {
     if (sp.compare(st_pos, 3, "lt;") == 0) {
       str_dec.push_back('<');
@@ -237,9 +225,6 @@ struct Scanner {
     return true;
   }
 
-  // quoted attr value; st_pos at open quote; entities decoded; raw
-  // whitespace chars map to space (XML 1.0 3.3.3 first stage — applies to
-  // all attribute values), char-ref-produced chars kept verbatim
   auto fn_scan_quoted(std::string& str_dec) -> bool {
     const char kchr_quote{sp[st_pos]};
     ++st_pos;
@@ -300,7 +285,6 @@ struct Scanner {
       return out;
     }
     if (sp[st_pos] != '<') {
-      // text run up to next '<'
       const std::size_t kst_start{st_pos};
       std::size_t st_scan{st_pos};
       bool b_entity{false};
@@ -333,7 +317,6 @@ struct Scanner {
         out.str_value = str_raw_text;
         return out;
       }
-      // decode path (entities and/or CR)
       str_text.clear();
       std::size_t st_p{kst_start};
       while (st_p < st_scan) {
@@ -370,7 +353,6 @@ struct Scanner {
       out.str_value = str_text;
       return out;
     }
-    // markup
     if (sp.compare(st_pos, 4, "<!--") == 0) {
       st_pos += 4;
       while (st_pos + 2 < sp.size() &&
@@ -456,7 +438,6 @@ struct Scanner {
     out.i_depth = i_depth;
     ++i_depth;
     b_saw_root = true;
-    // attributes until '>' or '/>'
     vec_attrs.clear();
     fn_skip_ws();
     while (st_pos < sp.size() && sp[st_pos] != '>' && sp[st_pos] != '/') {
@@ -513,8 +494,6 @@ struct Scanner {
     return out;
   }
 
-  // attr by local name (mirrors libxml local-name lookup); only valid on
-  // the current element event
   auto attr(std::string_view str_name) const
       -> std::optional<std::string_view> {
     for (const auto& pair_a : vec_attrs) {

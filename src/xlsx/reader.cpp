@@ -196,6 +196,9 @@ struct A1Ref {
       return str_out;
     }
     if (*res_kind == core::XmlKind::eText) {
+      if (str_out.empty()) {
+        str_out.reserve(core::xml_value(cur).size());
+      }
       str_out.append(core::xml_value(cur));
     } else if (*res_kind == core::XmlKind::eElem) {
       const auto res_in{fn_read_text(cur)};
@@ -297,7 +300,7 @@ struct SharedPend {
 };
 
 struct SheetCells {
-  std::deque<Cell> deq_cells;
+  std::vector<Cell> vec_cells;
   std::vector<SharedPend> vec_shared;
   std::map<std::uint32_t, SharedMaster> map_shared;
   std::uint32_t u4_maxrow{0};
@@ -312,7 +315,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   if (u4_col > cells.u4_maxcol) {
     cells.u4_maxcol = u4_col;
   }
-  Cell& cell{cells.deq_cells.emplace_back()};
+  Cell& cell{cells.vec_cells.emplace_back()};
   cell.u4_row = u4_row;
   cell.u4_col = u4_col;
   return cell;
@@ -659,26 +662,50 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
     }
   }
 
-  std::vector<const Cell*> vec_ptr;
-  vec_ptr.reserve(cells.deq_cells.size());
-  for (const Cell& cell : cells.deq_cells) {
-    vec_ptr.push_back(&cell);
+  bool b_sorted{true};
+  for (std::size_t st_i{1}; st_i < cells.vec_cells.size(); ++st_i) {
+    const Cell& cell_prev{cells.vec_cells[st_i - 1]};
+    const Cell& cell_cur{cells.vec_cells[st_i]};
+    if (cell_cur.u4_row < cell_prev.u4_row ||
+        (cell_cur.u4_row == cell_prev.u4_row &&
+         cell_cur.u4_col < cell_prev.u4_col)) {
+      b_sorted = false;
+      break;
+    }
   }
-  std::stable_sort(vec_ptr.begin(), vec_ptr.end(),
-                   [](const Cell* p_a, const Cell* p_b) {
-                     return p_a->u4_row != p_b->u4_row
-                                ? p_a->u4_row < p_b->u4_row
-                                : p_a->u4_col < p_b->u4_col;
-                   });
   std::vector<Cell> vec_sorted;
-  vec_sorted.reserve(vec_ptr.size());
-  for (const Cell* p_cell : vec_ptr) {
-    if (!vec_sorted.empty() &&
-        vec_sorted.back().u4_row == p_cell->u4_row &&
-        vec_sorted.back().u4_col == p_cell->u4_col) {
-      vec_sorted.back() = *p_cell;
-    } else {
-      vec_sorted.push_back(*p_cell);
+  if (b_sorted) {
+    vec_sorted.reserve(cells.vec_cells.size());
+    for (Cell& cell : cells.vec_cells) {
+      if (!vec_sorted.empty() &&
+          vec_sorted.back().u4_row == cell.u4_row &&
+          vec_sorted.back().u4_col == cell.u4_col) {
+        vec_sorted.back() = std::move(cell);
+      } else {
+        vec_sorted.push_back(std::move(cell));
+      }
+    }
+  } else {
+    std::vector<const Cell*> vec_ptr;
+    vec_ptr.reserve(cells.vec_cells.size());
+    for (const Cell& cell : cells.vec_cells) {
+      vec_ptr.push_back(&cell);
+    }
+    std::stable_sort(vec_ptr.begin(), vec_ptr.end(),
+                     [](const Cell* p_a, const Cell* p_b) {
+                       return p_a->u4_row != p_b->u4_row
+                                  ? p_a->u4_row < p_b->u4_row
+                                  : p_a->u4_col < p_b->u4_col;
+                     });
+    vec_sorted.reserve(vec_ptr.size());
+    for (const Cell* p_cell : vec_ptr) {
+      if (!vec_sorted.empty() &&
+          vec_sorted.back().u4_row == p_cell->u4_row &&
+          vec_sorted.back().u4_col == p_cell->u4_col) {
+        vec_sorted.back() = *p_cell;
+      } else {
+        vec_sorted.push_back(*p_cell);
+      }
     }
   }
 
@@ -731,8 +758,8 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
     ws.b_empty = false;
     ws.u4_maxcol = cells.u4_maxcol;
     ws.vec_rows.resize(static_cast<std::size_t>(cells.u4_maxrow) + 1);
-    for (const Cell& cell : vec_sorted) {
-      ws.vec_rows[cell.u4_row].vec_cells.push_back(cell);
+    for (Cell& cell : vec_sorted) {
+      ws.vec_rows[cell.u4_row].vec_cells.push_back(std::move(cell));
     }
   }
   for (std::size_t st_r{0}; st_r < ws.vec_rows.size(); ++st_r) {
@@ -775,9 +802,11 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   return {};
 }
 
+constexpr std::uint32_t ku4SstReserveCap{1000000};
+
 [[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur, Workbook& wb)
     -> core::Result<void> {
-  std::vector<std::string> vec_sst;
+  bool b_reserved{false};
   while (true) {
     const auto res_kind{core::xml_next(cur)};
     if (!res_kind) {
@@ -786,8 +815,25 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
     if (*res_kind == core::XmlKind::eEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem ||
-        core::xml_local_name(cur) != "si") {
+    if (*res_kind != core::XmlKind::eElem) {
+      continue;
+    }
+    const std::string_view str_name{core::xml_local_name(cur)};
+    if (str_name == "sst" && !b_reserved) {
+      b_reserved = true;
+      if (const auto opt_count{core::xml_attr_view(cur, "uniqueCount")}) {
+        std::uint32_t u4_count{0};
+        const auto res_num{
+            std::from_chars(opt_count->data(),
+                            opt_count->data() + opt_count->size(), u4_count)};
+        if (res_num.ec == std::errc{} &&
+            res_num.ptr == opt_count->data() + opt_count->size()) {
+          wb.vec_sst.reserve(std::min(u4_count, ku4SstReserveCap));
+        }
+      }
+      continue;
+    }
+    if (str_name != "si") {
       continue;
     }
     std::string str_text;
@@ -815,9 +861,8 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
         }
       }
     }
-    vec_sst.push_back(std::move(str_text));
+    wb.vec_sst.push_back(std::move(str_text));
   }
-  wb.vec_sst = std::move(vec_sst);
   return {};
 }
 
@@ -1421,9 +1466,6 @@ auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode,
     auto res_sst{fn_xml_open_part(zf, *opt_sst)};
     if (!res_sst) {
       return std::unexpected{res_sst.error()};
-    }
-    if (const auto res_root{fn_root(*res_sst)}; !res_root) {
-      return std::unexpected{res_root.error()};
     }
     const auto res_walk{fn_walk_sst(*res_sst, wb)};
     if (!res_walk) {

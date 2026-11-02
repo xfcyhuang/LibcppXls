@@ -265,8 +265,6 @@ auto zip_crc32(std::string_view str_data) -> std::uint32_t {
   return u4_crc ^ 0xFFFFFFFFu;
 }
 
-// 裸 deflate（-15 窗口），与读侧 zip_read 的 inflateInit2(-15) 对偶；
-// 压缩不利（较原文更长）返回空串，调用方回落 stored
 auto deflate_raw(std::string_view str_data) -> std::vector<std::byte> {
   z_stream stm{};
   if (deflateInit2(&stm, 6, Z_DEFLATED, -MAX_WBITS, 8,
@@ -624,9 +622,6 @@ auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
   return out.take();
 }
 
-// 基准语料（issue #2）：dense=数值稠密对照 / sst=大共享串 /
-// sparse=稀疏远端单格 / rich=富文本 runs；xls 与 xlsx 出自同一逻辑网格
-// （sparse M/L 档行上限随格式各取其限），首末单格逐值可跨格式对拍
 
 enum class CorpusShape : std::uint8_t {
   eDense,
@@ -684,8 +679,6 @@ auto corpus_params(CorpusShape e_shape, CorpusScale e_scale, bool b_xlsx)
   return params;
 }
 
-// sst 串："S-" + 6 位序号 + 16 字母；rich 串：st_runs 段
-// "R"+2 位段号+6 位串号（9 字符）拼接
 auto corpus_padded_num(std::size_t st_v, int i_width) -> std::string {
   std::array<char, 24> arr_buf{};
   const auto res_fmt{std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),

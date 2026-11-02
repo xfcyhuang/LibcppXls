@@ -6,7 +6,6 @@ namespace {
 
 constexpr std::size_t kStNameMax{1024};
 
-// 嵌套深度上限：封死 int 计数的理论溢出 UB 面（敌意深嵌套输入）
 constexpr int kiDepthMax{1000000};
 
 auto fn_is_ws(char ch) -> bool {
@@ -20,8 +19,6 @@ auto fn_local_of(std::string_view str_raw) -> std::string_view {
              : str_raw.substr(kst_colon + 1);
 }
 
-// XML 1.0 名字字符：ASCII 全表校验 + 多字节首/续字节放行（具体码位
-// 交由上游 UTF-8 物理可开性门，见 xlsx 写出校验）
 auto fn_name_start_ok(unsigned char u1_c) -> bool {
   if (u1_c >= 'a' && u1_c <= 'z') {
     return true;
@@ -63,7 +60,6 @@ auto fn_name_valid(std::string_view str_raw) -> bool {
   return true;
 }
 
-// 文本合法性：XML 1.0 有效字符 + 无 "]]>"（调用方保证无 '<'）
 auto fn_text_valid(std::string_view str_t) -> bool {
   for (std::size_t st_i{0}; st_i < str_t.size(); ++st_i) {
     const unsigned char ku1_c{static_cast<unsigned char>(str_t[st_i])};
@@ -82,7 +78,6 @@ auto fn_has_cr(std::string_view str_in) -> bool {
   return str_in.find('\r') != std::string_view::npos;
 }
 
-// EOL 规范化（XML 1.0 §2.11）：CRLF/CR -> LF（文本与 CDATA）
 auto fn_append_norm(std::string& str_dec, std::string_view str_in) -> void {
   for (std::size_t st_i{0}; st_i < str_in.size(); ++st_i) {
     if (str_in[st_i] == '\r') {
@@ -102,8 +97,6 @@ auto fn_skip_ws(XmlCursor& cur) -> void {
   }
 }
 
-// 实体解码（cur.st_pos 指向 '&' 后一字符）：五预定义 + 十/十六进制数字
-// 引用；代理解区/越界/未定义名一律 false
 auto fn_entity(XmlCursor& cur, std::string& str_dec) -> bool {
   const std::string_view sp{cur.sp};
   std::size_t& st_pos{cur.st_pos};
@@ -186,8 +179,6 @@ auto fn_entity(XmlCursor& cur, std::string& str_dec) -> bool {
   return true;
 }
 
-// 带引号属性值：实体解码 + 原始空白字符折算为空格（XML 1.0 §3.3.3
-// 无条件阶段，字符引用产物保留原字面）
 auto fn_scan_quoted(XmlCursor& cur, std::string& str_dec) -> bool {
   const std::string_view sp{cur.sp};
   const char kchr_quote{sp[cur.st_pos]};
@@ -241,7 +232,6 @@ auto fn_fail_scan(XmlCursor& cur, std::size_t st_where)
                       static_cast<std::size_t>(res_num.ptr - arr_buf.data())});
 }
 
-// 文本 run（至下一 '<'）：无实体无 CR 时零拷贝视图，否则解码 + EOL 规范化
 auto fn_scan_text(XmlCursor& cur) -> Result<XmlKind> {
   const std::string_view sp{cur.sp};
   const std::size_t kst_start{cur.st_pos};

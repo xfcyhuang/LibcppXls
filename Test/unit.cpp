@@ -2916,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 156> karr_cases{
+constexpr std::array<std::string_view, 157> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3010,7 +3010,8 @@ constexpr std::array<std::string_view, 156> karr_cases{
     "xlsx_write_crossfmt",
     "xlsx_write_file",
     "bench_corpus",
-    "xml_scan_gates"
+    "xml_scan_gates",
+    "xlsx_unsorted_grid"
 };
 
 auto case_crypt_vectors() -> int {
@@ -4053,7 +4054,6 @@ auto case_xml_scan_gates() -> int {
       return 1;
     }
   }
-  // EOL 规范化与属性空白折算：文本 CRLF/CR -> LF，属性原始空白 -> 空格
   {
     const std::string str_xml{"<r t=\"x\ty\">a\r\nb\rc</r>"};
     std::vector<std::byte> vec_part;
@@ -4084,6 +4084,54 @@ auto case_xml_scan_gates() -> int {
   return 0;
 }
 
+auto case_xlsx_unsorted_grid() -> int {
+  XlsxSpec spec;
+  spec.str_sheet1 =
+      "<sheetData>"
+      "<row r=\"2\"><c r=\"C2\" t=\"inlineStr\"><is><t>late</t></is></c>"
+      "<c r=\"A2\"><v>2.5</v></c></row>"
+      "<row r=\"1\"><c r=\"B1\"><v>1.5</v></c></row>"
+      "<row r=\"2\"><c r=\"A2\"><v>9</v></c></row>"
+      "<row r=\"1\"><c r=\"A1\"><v>1</v></c>"
+      "<c r=\"B1\"><v>7.5</v></c></row>"
+      "</sheetData>";
+  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
+  if (res->vec_rows.size() != 2 || res->vec_rows[0].vec_cells.size() != 2 ||
+      res->vec_rows[1].vec_cells.size() != 2) {
+    std::println("rows {} row0 {} row1 {}", res->vec_rows.size(),
+                 res->vec_rows[0].vec_cells.size(),
+                 res->vec_rows[1].vec_cells.size());
+    return 1;
+  }
+  const cppxls::xls::Cell* p_a1{sheet_cell(*res, 0, 0)};
+  const cppxls::xls::Cell* p_b1{sheet_cell(*res, 0, 1)};
+  const cppxls::xls::Cell* p_a2{sheet_cell(*res, 1, 0)};
+  const cppxls::xls::Cell* p_c2{sheet_cell(*res, 1, 2)};
+  if (p_a1 == nullptr || p_a1->fp8_value != 1.0) {
+    std::println("A1 wrong");
+    return 1;
+  }
+  if (p_b1 == nullptr || p_b1->fp8_value != 7.5) {
+    std::println("B1 last-wins wrong: {}", p_b1 ? p_b1->fp8_value : -1);
+    return 1;
+  }
+  if (p_a2 == nullptr || p_a2->fp8_value != 9.0) {
+    std::println("A2 last-wins wrong: {}", p_a2 ? p_a2->fp8_value : -1);
+    return 1;
+  }
+  if (p_c2 == nullptr || p_c2->e_id != cppxls::xls::Record::kLabel ||
+      !p_c2->opt_str || *p_c2->opt_str != "late") {
+    std::println("C2 wrong");
+    return 1;
+  }
+  return 0;
+}
+
 auto case_bench_corpus() -> int {
   using cppxls::test::CorpusParams;
   using cppxls::test::CorpusScale;
@@ -4110,7 +4158,6 @@ auto case_bench_corpus() -> int {
       return vec_sst[cell.st_sst];
     };
 
-    // xlsx 完整管线：行/格计数 + 首/末格值
     const cppxls::xls::Workbook wb_x{
         open_xlsx_wb(make_corpus_xlsx(e_shape, params))};
     const auto res_x{cppxls::xls::parse_worksheet(wb_x, 0)};
@@ -4160,7 +4207,6 @@ auto case_bench_corpus() -> int {
       return 1;
     }
 
-    // xlsx seq 流式：计数 + 首/末格与完整管线逐值一致
     const std::vector<std::byte> vec_xlsx{make_corpus_xlsx(e_shape, params)};
     auto res_seq{cppxls::xlsx::seq_open_buffer(vec_xlsx, {})};
     if (!res_seq) {
@@ -4210,7 +4256,6 @@ auto case_bench_corpus() -> int {
       return 1;
     }
 
-    // xls 完整管线：同一逻辑网格，计数 + 首/末格跨格式一致
     const CorpusParams params_xls{corpus_params(e_shape, CorpusScale::eS,
                                                 false)};
     const auto res_xls{make_corpus_xls(e_shape, params_xls)};
@@ -6222,6 +6267,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xml_scan_gates") {
     return case_xml_scan_gates();
+  }
+  if (str_case == "xlsx_unsorted_grid") {
+    return case_xlsx_unsorted_grid();
   }
   std::println("unknown case: {}", str_case);
   return 2;
