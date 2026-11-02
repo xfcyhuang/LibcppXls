@@ -2916,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 157> karr_cases{
+constexpr std::array<std::string_view, 158> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3011,7 +3011,8 @@ constexpr std::array<std::string_view, 157> karr_cases{
     "xlsx_write_file",
     "bench_corpus",
     "xml_scan_gates",
-    "xlsx_unsorted_grid"
+    "xlsx_unsorted_grid",
+    "xls_sst_mixed_ascii"
 };
 
 auto case_crypt_vectors() -> int {
@@ -4127,6 +4128,25 @@ auto case_xlsx_unsorted_grid() -> int {
   if (p_c2 == nullptr || p_c2->e_id != cppxls::xls::Record::kLabel ||
       !p_c2->opt_str || *p_c2->opt_str != "late") {
     std::println("C2 wrong");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_xls_sst_mixed_ascii() -> int {
+  ByteBuilder sst;
+  sst.u4(2).u4(2);
+  sst.u2(5).u1(0x01).u2('A').u2('B').u2(0x4E2D).u2(0x6587).u2('Z');
+  sst.u2(3).u1(0x01).u2(0xD83D).u2(0xDE00).u2('x');
+  const std::vector<std::byte> vec_stream{join(
+      {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()), eof_rec(),
+       pad_rec(kStPad)})};
+  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (wb.vec_sst.size() != 2 || wb.vec_sst[0] != "AB中文Z" ||
+      wb.vec_sst[1] != "\xF0\x9F\x98\x80" + std::string{"x"}) {
+    std::println("mixed sst wrong: size {} [0]=[{}] [1]=[{}]", wb.vec_sst.size(),
+                 wb.vec_sst.size() > 0 ? wb.vec_sst[0] : std::string{"?"},
+                 wb.vec_sst.size() > 1 ? wb.vec_sst[1] : std::string{"?"});
     return 1;
   }
   return 0;
@@ -6270,6 +6290,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xlsx_unsorted_grid") {
     return case_xlsx_unsorted_grid();
+  }
+  if (str_case == "xls_sst_mixed_ascii") {
+    return case_xls_sst_mixed_ascii();
   }
   std::println("unknown case: {}", str_case);
   return 2;

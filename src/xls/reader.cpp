@@ -204,6 +204,22 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
     }
     std::size_t st_done{0};
     while (st_done < kst_units) {
+      std::size_t st_run{st_done};
+      while (st_run < kst_units &&
+             src.sp_cur[src.st_pos + st_run * 2 + 1] == std::byte{0}) {
+        ++st_run;
+      }
+      if (st_run > st_done) {
+        const std::size_t kst_ascii{st_run - st_done};
+        const std::size_t kst_old{str_out.size()};
+        str_out.resize(kst_old + kst_ascii);
+        for (std::size_t st_i{0}; st_i < kst_ascii; ++st_i) {
+          str_out[kst_old + st_i] = static_cast<char>(
+              u2_at(src.sp_cur, src.st_pos + (st_done + st_i) * 2));
+        }
+        st_done = st_run;
+        continue;
+      }
       const std::uint16_t ku2_unit{u2_at(src.sp_cur, src.st_pos + st_done * 2)};
       if (ku2_unit >= 0xD800 && ku2_unit <= 0xDFFF) {
         break;
