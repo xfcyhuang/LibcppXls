@@ -28,6 +28,7 @@ struct XmlCursor {
   std::string str_text;
   std::vector<std::pair<std::string_view, std::string>> vec_attrs{};
   std::vector<std::string_view> vec_open{};
+  std::vector<std::pair<std::string_view, int>> vec_ns{};
   std::size_t st_pos{0};
   int i_depth{0};
   int i_depth_event{0};

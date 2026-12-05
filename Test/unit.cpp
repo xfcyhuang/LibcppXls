@@ -2916,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 171> karr_cases{
+constexpr std::array<std::string_view, 172> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3025,7 +3025,8 @@ constexpr std::array<std::string_view, 171> karr_cases{
     "xlsx_open_entries",
     "xlsx_open_pw_utf8",
     "xml_depth_limit",
-    "xml_scan_conformance"
+    "xml_scan_conformance",
+    "xml_scan_surface"
 };
 
 auto case_crypt_vectors() -> int {
@@ -4019,7 +4020,7 @@ auto case_xml_scan_gates() -> int {
       }
     }
   };
-  const std::array<std::pair<const char*, bool>, 14> karr_gates{
+  const std::array<std::pair<const char*, bool>, 27> karr_gates{
       std::pair{"doctype", false},
       std::pair{"dup-attr", false},
       std::pair{"cdata-close", false},
@@ -4034,6 +4035,19 @@ auto case_xml_scan_gates() -> int {
       std::pair{"close-tag-mismatch", false},
       std::pair{"utf16-part", false},
       std::pair{"bad-name-char", false},
+      std::pair{"post-root-comment-pi", true},
+      std::pair{"post-root-ws-pi", true},
+      std::pair{"pre-root-cdata", false},
+      std::pair{"text-badutf8", false},
+      std::pair{"attr-badutf8", false},
+      std::pair{"attr-ctrl-char", false},
+      std::pair{"text-fffe", false},
+      std::pair{"comment-double-dash", false},
+      std::pair{"decl-version", false},
+      std::pair{"decl-encoding-latin1", false},
+      std::pair{"decl-encoding-utf8", true},
+      std::pair{"pi-target-xml", false},
+      std::pair{"attr-no-space", false},
   };
   const auto fn_xml = [](std::size_t st_i) {
     switch (st_i) {
@@ -4063,8 +4077,35 @@ auto case_xml_scan_gates() -> int {
         return std::string{"<r><a></b></r>"};
       case 12:
         return std::string{"\xFF\xFE<\x00r\x00/\x00>\x00", 10};
-      default:
+      case 13:
         return std::string{"<\xC2\xBD/>"};
+      case 14:
+        return std::string{"<r/><!--c--><?pi x?>"};
+      case 15:
+        return std::string{"<r/>  <?pi x?>"};
+      case 16:
+        return std::string{"<![CDATA[x]]><r/>"};
+      case 17:
+        return std::string{"<r>a\xC0\x80" "b</r>"};
+      case 18:
+        return std::string{"<r a=\"a\x80" "b\"/>"};
+      case 19:
+        return std::string{"<r a=\"a\x01" "b\"/>"};
+      case 20:
+        return std::string{"<r>a\xEF\xBF\xBE" "b</r>"};
+      case 21:
+        return std::string{"<r><!-- a--b --></r>"};
+      case 22:
+        return std::string{"<?xml version=\"2.0\"?><r/>"};
+      case 23:
+        return std::string{
+            "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>"};
+      case 24:
+        return std::string{"<?xml version=\"1.0\" encoding=\"UTF-8\"?><r/>"};
+      case 25:
+        return std::string{"<r><?xml version=\"1.0\"?></r>"};
+      default:
+        return std::string{"<r a=\"1\"b=\"2\"/>"};
     }
   };
   for (std::size_t st_i{0}; st_i < karr_gates.size(); ++st_i) {
@@ -7553,7 +7594,7 @@ constexpr std::array<ScanRow, 5> karr_scan_name_rows{{
     {"name-latin", "<\xC3\xA9>\xC3\xA9</\xC3\xA9>", true,
      "[\\xc3\\xa9]{\\xc3\\xa9}[/\\xc3\\xa9]"},
     {"name-colon", "<:a b:c=\"1\" x:d=\"2\"/>", true,
-     "[a b:c=\"1\" x:d=\"2\"/]"},
+     "[:a b:c=\"1\" x:d=\"2\"/]"},
     {"name-combining", "<r a\xCC\x81=\"1\"/>", true,
      "[r a\\xcc\\x81=\"1\"/]"},
     {"name-4byte", "<r \xF0\x90\x80\x80=\"1\"/>", true,
@@ -7810,6 +7851,546 @@ auto case_xml_scan_conformance() -> int {
                 : std::format("n={}", stream.vec_formats.size()));
         b_ok = false;
       }
+    }
+  }
+  return b_ok ? 0 : 1;
+}
+
+struct ScanLookup {
+  std::string_view str_xml{};
+  std::string_view str_name{};
+  std::string_view str_want{};
+};
+
+constexpr auto karr_surface_bad_utf8{std::to_array<std::string_view>({
+    "\x80",                 "\xC3",
+    "\xC0\x80",             "\xE0\x80\x80",
+    "\xED\xA0\x80",         "\xF0\x8F\xBF\xBF",
+    "\xF4\x90\x80\x80",     "\xF5\x80\x80\x80",
+    "\xFE",                 "\xC1\xBF",
+    "\xF8\x88\x80\x80\x80", "\xE0\x9F\xBF",
+    "\xEF\xBF",             "\xC3" "a",
+})};
+
+constexpr auto karr_surface_text_rows{std::to_array<ScanRow>({
+    {"text-fffe-ref", "<r>a&#xFFFE;b</r>", false, ""},
+    {"text-ffff-ref", "<r>a&#xFFFF;b</r>", false, ""},
+    {"text-fffe-dec-ref", "<r>a&#65534;b</r>", false, ""},
+    {"text-fffe-raw", "<r>a\xEF\xBF\xBE" "b</r>", false, ""},
+    {"text-ffff-raw", "<r>a\xEF\xBF\xBF" "b</r>", false, ""},
+    {"text-fffd-raw", "<r>a\xEF\xBF\xBD" "b</r>", true,
+     "[r]{a\\xef\\xbf\\xbdb}[/r]"},
+    {"text-e000-raw", "<r>\xEE\x80\x80" "</r>", true,
+     "[r]{\\xee\\x80\\x80}[/r]"},
+    {"text-d7ff-raw", "<r>\xED\x9F\xBF" "</r>", true,
+     "[r]{\\xed\\x9f\\xbf}[/r]"},
+    {"text-10ffff-ref", "<r>&#x10FFFF;</r>", true,
+     "[r]{\\xf4\\x8f\\xbf\\xbf}[/r]"},
+    {"text-10ffff-raw", "<r>\xF4\x8F\xBF\xBF" "</r>", true,
+     "[r]{\\xf4\\x8f\\xbf\\xbf}[/r]"},
+    {"text-del-ref", "<r>a&#x7F;b</r>", true, "[r]{a\\x7fb}[/r]"},
+    {"text-feff-raw", "<r>a\xEF\xBB\xBF" "b</r>", true,
+     "[r]{a\\xef\\xbb\\xbfb}[/r]"},
+    {"text-nel-raw", "<r>a\xC2\x85" "b</r>", true, "[r]{a\\xc2\\x85b}[/r]"},
+    {"text-ctrl-ref-01", "<r>a&#1;b</r>", false, ""},
+    {"text-ctrl-ref-1f", "<r>a&#x1F;b</r>", false, ""},
+    {"text-ctrl-ref-0c", "<r>a&#12;b</r>", false, ""},
+    {"text-surrogate-ref", "<r>a&#xD800;b</r>", false, ""},
+    {"text-beyond-ref", "<r>a&#x110000;b</r>", false, ""},
+    {"text-ctrl-then-cdata", "<r>\x01" "<![CDATA[x]]></r>", false, ""},
+})};
+
+constexpr auto karr_surface_attr_rows{std::to_array<ScanRow>({
+    {"attr-fffe-ref", "<r a=\"&#xFFFE;\"/>", false, ""},
+    {"attr-ffff-ref", "<r a=\"&#xFFFF;\"/>", false, ""},
+    {"attr-fffe-dec-ref", "<r a=\"&#65535;\"/>", false, ""},
+    {"attr-fffe-raw", "<r a=\"\xEF\xBF\xBE" "\"/>", false, ""},
+    {"attr-ffff-raw", "<r a=\"\xEF\xBF\xBF" "\"/>", false, ""},
+    {"attr-ctrl-ref-01", "<r a=\"a&#1;b\"/>", false, ""},
+    {"attr-ctrl-ref-1f", "<r a=\"a&#x1F;b\"/>", false, ""},
+    {"attr-ctrl-ref-0c", "<r a=\"a&#12;b\"/>", false, ""},
+    {"attr-ctrl-ref-mix", "<r a=\"&#13;&#1;\"/>", false, ""},
+    {"attr-nul-raw", std::string_view{"<r a=\"a\x00" "b\"/>", 12}, false, ""},
+    {"attr-fffd-raw", "<r a=\"a\xEF\xBF\xBD" "b\"/>", true,
+     "[r a=\"a\\xef\\xbf\\xbdb\"/]"},
+    {"attr-10ffff-ref", "<r a=\"&#x10FFFF;\"/>", true,
+     "[r a=\"\\xf4\\x8f\\xbf\\xbf\"/]"},
+    {"attr-d7ff-ref", "<r a=\"&#xD7FF;\"/>", true,
+     "[r a=\"\\xed\\x9f\\xbf\"/]"},
+    {"attr-e000-raw", "<r a=\"\xEE\x80\x80" "\"/>", true,
+     "[r a=\"\\xee\\x80\\x80\"/]"},
+    {"attr-del-raw", "<r a=\"a\x7F" "b\"/>", true, "[r a=\"a\\x7fb\"/]"},
+    {"attr-tab-ref", "<r a=\"a&#9;b\"/>", true, "[r a=\"a\\x09b\"/]"},
+    {"attr-brackets-raw", "<r a=\"]]>\"/>", true, "[r a=\"]]>\"/]"},
+    {"attr-ctrl-second-attr", "<r a=\"\x01" "\" b=\"ok\"/>", false, ""},
+})};
+
+constexpr auto karr_surface_ref_rows{std::to_array<ScanRow>({
+    {"ref-upper-x", "<r>a&#X41;b</r>", false, ""},
+    {"ref-zeros-9", "<r>&#000000065;</r>", true, "[r]{A}[/r]"},
+    {"ref-zeros-17", "<r>&#000000000000065;</r>", true, "[r]{A}[/r]"},
+    {"ref-zeros-30", "<r>&#000000000000000000000000000065;</r>", true,
+     "[r]{A}[/r]"},
+    {"ref-hex-zeros-20", "<r>&#x00000000000000000041;</r>", true,
+     "[r]{A}[/r]"},
+    {"ref-hex-letter-late", "<r>&#x000000000000000000000000000000a;</r>", true,
+     "[r]{\\x0a}[/r]"},
+    {"ref-dec-max", "<r>&#1114111;</r>", true, "[r]{\\xf4\\x8f\\xbf\\xbf}[/r]"},
+    {"ref-dec-over", "<r>&#1114112;</r>", false, ""},
+    {"ref-dec-surrogate", "<r>&#55296;</r>", false, ""},
+    {"ref-dec-d7ff", "<r>&#55295;</r>", true, "[r]{\\xed\\x9f\\xbf}[/r]"},
+    {"ref-dec-e000", "<r>&#57344;</r>", true, "[r]{\\xee\\x80\\x80}[/r]"},
+    {"ref-zero", "<r>a&#0;b</r>", false, ""},
+    {"ref-zero-zeros", "<r>&#0000000000000;</r>", false, ""},
+    {"ref-over-zeros", "<r>&#0000001000000000;</r>", false, ""},
+    {"ref-huge-dec", "<r>&#99999999999999999999999;</r>", false, ""},
+    {"ref-huge-hex", "<r>&#xFFFFFFFFFFFFFFFFFFFF;</r>", false, ""},
+    {"ref-2pow32", "<r>&#4294967296;</r>", false, ""},
+    {"ref-no-semicolon", "<r>a&#65 b</r>", false, ""},
+    {"ref-empty-dec", "<r>a&#;b</r>", false, ""},
+    {"ref-empty-hex", "<r>a&#x;b</r>", false, ""},
+    {"ref-hex-nonhex", "<r>a&#xG1;b</r>", false, ""},
+    {"ref-space-after-hash", "<r>a&# 65;b</r>", false, ""},
+    {"ref-attr-zeros-17", "<r a=\"&#000000000000065;\"/>", true,
+     "[r a=\"A\"/]"},
+    {"ref-attr-huge", "<r a=\"&#99999999999999999999;\"/>", false, ""},
+    {"ref-attr-no-semicolon", "<r a=\"&#65\"/>", false, ""},
+    {"ref-bare-amp", "<r>a & b</r>", false, ""},
+    {"ref-amp-semicolon", "<r>&;</r>", false, ""},
+    {"ref-upper-entity", "<r>&AMP;</r>", false, ""},
+    {"ref-lt-escaped", "<r>a&lt;b&gt;c</r>", true, "[r]{a<b>c}[/r]"},
+    {"ref-double-escaped", "<r>&amp;lt;&amp;#65;</r>", true,
+     "[r]{&lt;&#65;}[/r]"},
+})};
+
+constexpr auto karr_surface_comment_rows{std::to_array<ScanRow>({
+    {"comment-double-dash", "<r><!-- a--b --></r>", false, ""},
+    {"comment-dashes-only", "<r><!-- -- --></r>", false, ""},
+    {"comment-triple-dash", "<r><!--a---></r>", false, ""},
+    {"comment-leading-triple-dash", "<r><!-- --- --></r>", false, ""},
+    {"comment-space-triple-dash", "<r><!-- ---></r>", false, ""},
+    {"comment-five-dashes", "<r><!-----><t/></r>", false, ""},
+    {"comment-bang-close", "<r><!-- a--!></r>", false, ""},
+    {"comment-leading-dashes", "<r><!-- -- x --></r>", false, ""},
+    {"comment-nested-lookalike", "<r><!-- ]]><!-- ]]><t/></r>", false, ""},
+    {"comment-unterminated", "<r><!-- abc</r>", false, ""},
+    {"comment-ctrl", "<r><!--\x01" "--></r>", false, ""},
+    {"comment-badutf8", "<r><!--a\xC0\x80" "b--></r>", false, ""},
+    {"comment-fffe", "<r><!--a\xEF\xBF\xBE" "b--></r>", false, ""},
+    {"comment-nul", std::string_view{"<r><!--a\x00" "b--></r>", 17}, false, ""},
+    {"comment-ok", "<r><!-- a --><t/></r>", true, "[r][t/][/r]"},
+    {"comment-empty", "<r><!----><t/></r>", true, "[r][t/][/r]"},
+    {"comment-leading-dash", "<r><!--- --><t/></r>", true, "[r][t/][/r]"},
+    {"comment-trailing-dash", "<r><!-- a--></r>", true, "[r][/r]"},
+    {"comment-del", "<r><!--a\x7F" "b--><t/></r>", true, "[r][t/][/r]"},
+    {"comment-fffd", "<r><!--a\xEF\xBF\xBD" "b--><t/></r>", true,
+     "[r][t/][/r]"},
+    {"comment-cjk", "<r><!--\xE4\xB8\xAD\xE6\x96\x87" "--><t/></r>", true,
+     "[r][t/][/r]"},
+    {"comment-eol", "<r><!--a\r\nb\rc--><t/></r>", true, "[r][t/][/r]"},
+    {"comment-brackets", "<r><!-- ]]>--><t/></r>", true, "[r][t/][/r]"},
+    {"comment-entities-literal", "<r><!-- a&amp;b&#13;c --><t/></r>", true,
+     "[r][t/][/r]"},
+    {"comment-between-text", "<r>a<!--c-->b</r>", true, "[r]{a}{b}[/r]"},
+    {"comment-question-gt", "<r><!-- a?> --><t/></r>", true,
+     "[r][t/][/r]"},
+})};
+
+constexpr auto karr_surface_decl_rows{std::to_array<ScanRow>({
+    {"decl-1-0", "<?xml version=\"1.0\"?><r/>", true, "[r/]"},
+    {"decl-1-1", "<?xml version=\"1.1\"?><r/>", true, "[r/]"},
+    {"decl-1-23", "<?xml version=\"1.23\"?><r/>", true, "[r/]"},
+    {"decl-1-00", "<?xml version=\"1.00\"?><r/>", true, "[r/]"},
+    {"decl-2-0", "<?xml version=\"2.0\"?><r/>", false, ""},
+    {"decl-1", "<?xml version=\"1\"?><r/>", false, ""},
+    {"decl-1-dot", "<?xml version=\"1.\"?><r/>", false, ""},
+    {"decl-10-0", "<?xml version=\"10.0\"?><r/>", false, ""},
+    {"decl-01-0", "<?xml version=\"01.0\"?><r/>", false, ""},
+    {"decl-0-9", "<?xml version=\"0.9\"?><r/>", false, ""},
+    {"decl-1-0a", "<?xml version=\"1.0a\"?><r/>", false, ""},
+    {"decl-1-0-rc", "<?xml version=\"1.0-rc\"?><r/>", false, ""},
+    {"decl-version-empty", "<?xml version=\"\"?><r/>", false, ""},
+    {"decl-version-missing", "<?xml encoding=\"UTF-8\"?><r/>", false, ""},
+    {"decl-version-upper-key", "<?xml Version=\"1.0\"?><r/>", false, ""},
+    {"decl-version-no-quote", "<?xml version=1.0?><r/>", false, ""},
+    {"decl-mismatched-quote", "<?xml version=\"1.0'?><r/>", false, ""},
+    {"decl-single-quote", "<?xml version='1.0'?><r/>", true, "[r/]"},
+    {"decl-spaces-eq", "<?xml version = \"1.0\" ?><r/>", true, "[r/]"},
+    {"decl-tab-blank", "<?xml\tversion=\"1.0\"?><r/>", true, "[r/]"},
+    {"decl-crlf-blank", "<?xml\r\nversion=\"1.0\"?><r/>", true, "[r/]"},
+    {"decl-no-blank-after-xml", "<?xmlversion=\"1.0\"?><r/>", false, ""},
+    {"decl-enc-utf8", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><r/>", true,
+     "[r/]"},
+    {"decl-enc-utf8-lower", "<?xml version=\"1.0\" encoding=\"utf-8\"?><r/>",
+     true, "[r/]"},
+    {"decl-enc-utf8-nodash", "<?xml version=\"1.0\" encoding=\"UTF8\"?><r/>",
+     true, "[r/]"},
+    {"decl-enc-utf8-mixed-case",
+     "<?xml version=\"1.0\" encoding=\"Utf-8\"?><r/>", true, "[r/]"},
+    {"decl-enc-single-quote", "<?xml version=\"1.0\" encoding='utf-8'?><r/>",
+     true, "[r/]"},
+    {"decl-enc-spaces", "<?xml version=\"1.0\" encoding = \"UTF-8\" ?><r/>",
+     true, "[r/]"},
+    {"decl-enc-latin1", "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>",
+     false, ""},
+    {"decl-enc-ascii", "<?xml version=\"1.0\" encoding=\"US-ASCII\"?><r/>",
+     false, ""},
+    {"decl-enc-utf16", "<?xml version=\"1.0\" encoding=\"UTF-16\"?><r/>",
+     false, ""},
+    {"decl-enc-unknown", "<?xml version=\"1.0\" encoding=\"foo\"?><r/>",
+     false, ""},
+    {"decl-enc-bad-name", "<?xml version=\"1.0\" encoding=\"8bit\"?><r/>",
+     false, ""},
+    {"decl-enc-empty", "<?xml version=\"1.0\" encoding=\"\"?><r/>", false, ""},
+    {"decl-enc-underscore", "<?xml version=\"1.0\" encoding=\"UTF_8\"?><r/>",
+     false, ""},
+    {"decl-enc-no-value", "<?xml version=\"1.0\" encoding=?><r/>", false, ""},
+    {"decl-enc-no-space", "<?xml version=\"1.0\"encoding=\"UTF-8\"?><r/>",
+     false, ""},
+    {"decl-standalone-yes", "<?xml version=\"1.0\" standalone=\"yes\"?><r/>",
+     true, "[r/]"},
+    {"decl-standalone-no", "<?xml version=\"1.0\" standalone=\"no\"?><r/>",
+     true, "[r/]"},
+    {"decl-standalone-bad", "<?xml version=\"1.0\" standalone=\"maybe\"?><r/>",
+     false, ""},
+    {"decl-standalone-upper-value",
+     "<?xml version=\"1.0\" standalone=\"YES\"?><r/>", false, ""},
+    {"decl-standalone-empty", "<?xml version=\"1.0\" standalone=\"\"?><r/>",
+     false, ""},
+    {"decl-standalone-no-space",
+     "<?xml version=\"1.0\"standalone=\"yes\"?><r/>", false, ""},
+    {"decl-full",
+     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><r/>", true,
+     "[r/]"},
+    {"decl-order-swapped",
+     "<?xml version=\"1.0\" standalone=\"yes\" encoding=\"UTF-8\"?><r/>",
+     false, ""},
+    {"decl-junk", "<?xml version=\"1.0\" foo=\"bar\"?><r/>", false, ""},
+    {"decl-unterminated", "<?xml version=\"1.0\"<r/>", false, ""},
+    {"decl-only", "<?xml version=\"1.0\"?>", false, ""},
+    {"decl-then-comment", "<?xml version=\"1.0\"?><!--c--><r/>", true,
+     "[r/]"},
+    {"decl-then-ws", "\xEF\xBB\xBF<?xml version=\"1.0\"?>\n<r/>", true,
+     "[r/]"},
+    {"decl-bom", "\xEF\xBB\xBF<?xml version=\"1.0\"?><r/>", true, "[r/]"},
+    {"decl-bom-full",
+     "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+     "<r/>",
+     true, "[r/]"},
+    {"decl-ws-before", " <?xml version=\"1.0\"?><r/>", false, ""},
+    {"decl-bom-ws-before", "\xEF\xBB\xBF <?xml version=\"1.0\"?><r/>",
+     false, ""},
+    {"decl-after-comment", "<!--c--><?xml version=\"1.0\"?><r/>", false, ""},
+    {"decl-bom-comment-before",
+     "\xEF\xBB\xBF<!--c--><?xml version=\"1.0\"?><r/>", false, ""},
+    {"decl-in-root", "<r><?xml version=\"1.0\"?></r>", false, ""},
+    {"decl-after-root", "<r/><?xml version=\"1.0\"?>", false, ""},
+    {"decl-crlf", "<?xml version=\"1.0\"?>\r\n<r a=\"1\">\r\n<a/>\r\n</r>\r\n",
+     true, "[r a=\"1\"]{\\x0a}[a/]{\\x0a}[/r]"},
+})};
+
+constexpr auto karr_surface_pi_rows{std::to_array<ScanRow>({
+    {"pi-ok", "<r><?pi x?><t/></r>", true, "[r][t/][/r]"},
+    {"pi-empty", "<r><?pi?></r>", true, "[r][/r]"},
+    {"pi-space-only", "<r><?pi ?></r>", true, "[r][/r]"},
+    {"pi-bang-in-content", "<r><?pi a?!>b?><t/></r>", true, "[r][t/][/r]"},
+    {"pi-early-close", "<r><?pi a?>b?></r>", true, "[r]{b?>}[/r]"},
+    {"pi-target-colon", "<r><?a:b x?><t/></r>", true, "[r][t/][/r]"},
+    {"pi-target-xml-stylesheet", "<r><?xml-stylesheet href=\"a\"?><t/></r>",
+     true, "[r][t/][/r]"},
+    {"pi-target-xmlfoo", "<r><?xmlfoo x?><t/></r>", true, "[r][t/][/r]"},
+    {"pi-target-xmlns", "<r><?xmlns x?><t/></r>", true, "[r][t/][/r]"},
+    {"pi-content-fffd", "<r><?pi a\xEF\xBF\xBD" "b?><t/></r>", true,
+     "[r][t/][/r]"},
+    {"pi-content-brackets", "<r><?pi ]]>?><t/></r>", true, "[r][t/][/r]"},
+    {"pi-content-eol", "<r><?pi a\r\nb?><t/></r>", true, "[r][t/][/r]"},
+    {"pi-content-entities", "<r><?pi a&amp;b?><t/></r>", true,
+     "[r][t/][/r]"},
+    {"pi-target-xml-upper", "<r><?XML x?></r>", false, ""},
+    {"pi-target-xml-mixed", "<r><?XmL x?></r>", false, ""},
+    {"pi-target-missing", "<r><? x?></r>", false, ""},
+    {"pi-target-empty", "<r><??" "?" "?></r>", false, ""},
+    {"pi-target-digit", "<r><?1a x?></r>", false, ""},
+    {"pi-target-bracket", "<r><?pi] x?><t/></r>", false, ""},
+    {"pi-target-eq", "<r><?pi=x?></r>", false, ""},
+    {"pi-content-ctrl", "<r><?pi a\x01" "b?><t/></r>", false, ""},
+    {"pi-content-badutf8", "<r><?pi a\xC0\x80" "b?><t/></r>", false, ""},
+    {"pi-content-fffe", "<r><?pi a\xEF\xBF\xBE" "b?><t/></r>", false, ""},
+    {"pi-content-nul", std::string_view{"<r><?pi a\x00" "b?></r>", 17},
+     false, ""},
+    {"pi-unterminated", "<r><?pi abc</r>", false, ""},
+    {"pi-only-doc", "<?pi x?>", false, ""},
+})};
+
+constexpr auto karr_surface_misc_rows{std::to_array<ScanRow>({
+    {"post-root-comment", "<r/><!-- after -->", true, "[r/]"},
+    {"post-root-pi", "<r/><?pi x?>", true, "[r/]"},
+    {"post-root-misc", "<r/><!--a-->\n <?p q?> \t<!--b--><?x?>  ", true,
+     "[r/]"},
+    {"post-root-ws", "<r/>\r\n\t ", true, "[r/]"},
+    {"post-root-cdata-in-root", "<r><![CDATA[x]]></r>", true, "[r]{x}[/r]"},
+    {"post-root-comment-then-junk", "<r/><!--c-->x", false, ""},
+    {"post-root-comment-double-dash", "<r/><!-- a--b -->", false, ""},
+    {"post-root-comment-ctrl", "<r/><!--\x01" "-->", false, ""},
+    {"post-root-comment-unterminated", "<r/><!-- abc", false, ""},
+    {"post-root-pi-xml", "<r/><?xml version=\"1.0\"?>", false, ""},
+    {"post-root-pi-no-target", "<r/><? x?>", false, ""},
+    {"post-root-cdata", "<r/><![CDATA[x]]>", false, ""},
+    {"post-root-cdata-ws", "<r/><![CDATA[ ]]>", false, ""},
+    {"post-root-cdata-text", "<r/>after<![CDATA[x]]>", false, ""},
+    {"post-root-second-root", "<r/><!--c--><s/>", false, ""},
+    {"post-root-second-close", "<r/></r>", false, ""},
+    {"post-root-doctype", "<r/><!DOCTYPE r>", false, ""},
+    {"preroot-comment-pi", "<!--c--><?pi x?>\n<r/>", true, "[r/]"},
+    {"preroot-ws", " \t\r\n<r/> \n", true, "[r/]"},
+    {"preroot-cdata", "<![CDATA[x]]><r/>", false, ""},
+    {"preroot-cdata-ws", "<![CDATA[ ]]><r/>", false, ""},
+    {"preroot-cdata-after-pi", "<?pi x?><![CDATA[x]]><r/>", false, ""},
+    {"preroot-comment-double-dash", "<!-- a--b --><r/>", false, ""},
+    {"preroot-comment-ctrl", "<!--\x01" "--><r/>", false, ""},
+    {"preroot-text", "junk<r/>", false, ""},
+    {"preroot-doctype", "<!DOCTYPE r><r/>", false, ""},
+})};
+
+constexpr auto karr_surface_attr_syntax_rows{std::to_array<ScanRow>({
+    {"attr-no-space-between", "<r a=\"1\"b=\"2\"/>", false, ""},
+    {"attr-space-eq", "<r a = \"1\" b='2'/>", true, "[r a=\"1\" b=\"2\"/]"},
+    {"attr-space-before-close", "<r a=\"1\" />", true, "[r a=\"1\"/]"},
+    {"attr-cr-between", "<r a=\"1\"\r\nb=\"2\"/>", true, "[r a=\"1\" b=\"2\"/]"},
+    {"attr-gt-in-value", "<r a=\">\"/>", true, "[r a=\">\"/]"},
+    {"attr-lt-in-value", "<r a=\"<\"/>", false, ""},
+    {"attr-no-eq", "<r a=\"1\" b/>", false, ""},
+    {"attr-no-value", "<r a/>", false, ""},
+    {"attr-unterminated", "<r a=\"1/>", false, ""},
+    {"attr-dup", "<r a=\"1\" a=\"2\"/>", false, ""},
+    {"attr-slash-then-attr", "<r a=\"1\"/ b=\"2\">", false, ""},
+    {"endtag-space", "<r></r >", true, "[r][/r]"},
+    {"endtag-attr", "<r></r a=\"1\">", false, ""},
+    {"selfclose-space", "<r/ >", false, ""},
+    {"bang-unknown", "<!FOO><r/>", false, ""},
+})};
+
+constexpr auto karr_surface_name_rows{std::to_array<ScanRow>({
+    {"name-colon-start", "<:a/>", true, "[:a/]"},
+    {"name-colon-pair", "<:a></:a>", true, "[:a][/:a]"},
+    {"name-colon-double", "<a:b:c/>", true, "[a:b:c/]"},
+    {"name-colon-triple", "<a:b:c:d/>", true, "[a:b:c:d/]"},
+    {"name-colon-trailing", "<a:/>", true, "[a:/]"},
+    {"name-colon-only", "<:/>", true, "[:/]"},
+    {"ns-bound", "<x:r xmlns:x=\"u\"><x:a/></x:r>", true,
+     "[r xmlns:x=\"u\"][a/][/r]"},
+    {"ns-unbound", "<x:r><x:a/></x:r>", true, "[x:r][x:a/][/x:r]"},
+    {"ns-bound-on-self", "<x:a xmlns:x=\"u\"/>", true, "[a xmlns:x=\"u\"/]"},
+    {"ns-bound-on-child", "<r><x:a xmlns:x=\"u\"/><x:b/></r>", true,
+     "[r][a xmlns:x=\"u\"/][x:b/][/r]"},
+    {"ns-redeclared", "<r xmlns:p=\"u\"><p:a xmlns:p=\"v\"/><p:b/></r>", true,
+     "[r xmlns:p=\"u\"][a xmlns:p=\"v\"/][b/][/r]"},
+    {"ns-empty-decl", "<r xmlns:p=\"u\"><p:a xmlns:p=\"\"/><p:b/></r>", true,
+     "[r xmlns:p=\"u\"][a xmlns:p=\"\"/][b/][/r]"},
+    {"ns-never-bound", "<r xmlns:p=\"\"><p:a/></r>", true,
+     "[r xmlns:p=\"\"][p:a/][/r]"},
+    {"ns-default-only", "<r xmlns=\"u\"><p:a/></r>", true,
+     "[r xmlns=\"u\"][p:a/][/r]"},
+    {"ns-case-sensitive", "<r xmlns:X=\"u\"><x:a/></r>", true,
+     "[r xmlns:X=\"u\"][x:a/][/r]"},
+    {"ns-xml-prefix", "<xml:r xml:space=\"preserve\"/>", true,
+     "[r xml:space=\"preserve\"/]"},
+    {"ns-xmlns-prefix", "<r xmlns:xmlns=\"u\"><xmlns:a/></r>", true,
+     "[r xmlns:xmlns=\"u\"][xmlns:a/][/r]"},
+    {"ns-uri-xml",
+     "<r xmlns:p=\"http://www.w3.org/XML/1998/namespace\"><p:a/></r>", true,
+     "[r xmlns:p=\"http://www.w3.org/XML/1998/namespace\"][p:a/][/r]"},
+    {"ns-uri-xmlns",
+     "<r xmlns:p=\"http://www.w3.org/2000/xmlns/\"><p:a/></r>", true,
+     "[r xmlns:p=\"http://www.w3.org/2000/xmlns/\"][p:a/][/r]"},
+    {"ns-deep-chain",
+     "<a:p xmlns:a=\"u\"><b:p xmlns:b=\"v\"><c:p xmlns:c=\"w\"/></b:p></a:p>",
+     true,
+     "[p xmlns:a=\"u\"][p xmlns:b=\"v\"][p xmlns:c=\"w\"/][/p][/p]"},
+    {"ns-text-in-bound", "<x:r xmlns:x=\"u\"><x:t>text</x:t></x:r>", true,
+     "[r xmlns:x=\"u\"][t]{text}[/t][/r]"},
+})};
+
+constexpr auto karr_surface_lookup_rows{std::to_array<ScanLookup>({
+    {"<r xmlns:p=\"u\" p:a=\"1\" q:b=\"2\" b=\"3\"/>", "a", "1"},
+    {"<r xmlns:p=\"u\" p:a=\"1\" q:b=\"2\" b=\"3\"/>", "b", "3"},
+    {"<r xmlns:p=\"u\" p:a=\"1\" q:b=\"2\" b=\"3\"/>", "q:b", "2"},
+    {"<r xmlns:p=\"u\" p:a=\"1\" q:b=\"2\" b=\"3\"/>", "p:a", "<none>"},
+    {"<r p:a=\"1\" a=\"2\"/>", "a", "2"},
+    {"<r p:a=\"1\" a=\"2\"/>", "p:a", "1"},
+    {"<p:a xmlns:p=\"\" p:b=\"1\"/>", "p:b", "1"},
+    {"<p:a xmlns:p=\"\" p:b=\"1\"/>", "b", "<none>"},
+    {"<x:a xmlns:x=\"u\" x:b=\"1\"/>", "b", "1"},
+    {"<x:a x:b=\"1\" xmlns:x=\"u\"/>", "b", "1"},
+    {"<x:a xmlns:y=\"u\" y:b=\"1\"/>", "b", "1"},
+    {"<r a:b:c=\"1\"/>", "a:b:c", "1"},
+    {"<r a:b:c=\"1\"/>", "c", "<none>"},
+    {"<r :a=\"1\"/>", ":a", "1"},
+    {"<r :a=\"1\"/>", "a", "<none>"},
+    {"<r a:=\"1\"/>", "a:", "1"},
+    {"<r xmlns:x=\"u\"/>", "x", "u"},
+    {"<r xmlns=\"v\"/>", "xmlns", "v"},
+    {"<r xmlns:=\"1\"/>", "xmlns:", "1"},
+    {"<xml:r xml:lang=\"en\"/>", "lang", "en"},
+    {"<r xml:space=\"preserve\"/>", "space", "preserve"},
+    {"<r xmlns:xmlns=\"u\" xmlns:a=\"1\"/>", "a", "1"},
+    {"<r xmlns:xmlnsfoo=\"u\" xmlnsfoo:a=\"1\"/>", "a", "1"},
+    {"<r xmlnsfoo:a=\"1\"/>", "xmlnsfoo:a", "1"},
+    {"<r xmlns:p=\"http://www.w3.org/XML/1998/namespace\" p:a=\"1\"/>",
+     "p:a", "1"},
+    {"<r xmlns:p=\"http://www.w3.org/XML/1998/namespace\" p:a=\"1\"/>", "a",
+     "<none>"},
+    {"<r t=\"s\" t:n=\"1\"/>", "t", "s"},
+    {"<r t:n=\"1\"/>", "n", "<none>"},
+    {"<r t:n=\"1\"/>", "t:n", "1"},
+    {"<r a=\"x&amp;y\"/>", "a", "x&y"},
+})};
+
+[[nodiscard]] auto fn_scan_row_ok(std::string_view str_what,
+                                  std::string_view str_xml, bool b_accept,
+                                  std::string_view str_want) -> bool {
+  const ScanTrace trace{fn_scan_trace(str_xml)};
+  if (!b_accept) {
+    if (trace.e_code == cppxls::core::ErrorCode::kOk) {
+      std::println(std::cerr, "{}: accepted, want kParse: [{}]", str_what,
+                   trace.str_trace);
+      return false;
+    }
+    if (trace.e_code != cppxls::core::ErrorCode::kParse) {
+      std::println(std::cerr, "{}: code {} want {}", str_what,
+                   cppxls::core::to_string(trace.e_code),
+                   cppxls::core::to_string(cppxls::core::ErrorCode::kParse));
+      return false;
+    }
+    return true;
+  }
+  if (trace.e_code != cppxls::core::ErrorCode::kOk ||
+      trace.str_trace != str_want) {
+    std::println(std::cerr, "{}: code {} trace [{}] want [{}]", str_what,
+                 cppxls::core::to_string(trace.e_code), trace.str_trace,
+                 str_want);
+    return false;
+  }
+  return true;
+}
+
+[[nodiscard]] auto fn_scan_lookup(std::string_view str_xml,
+                                  std::string_view str_name) -> std::string {
+  std::vector<std::byte> vec_part{};
+  for (const char ch : str_xml) {
+    vec_part.push_back(static_cast<std::byte>(ch));
+  }
+  auto res_cur{cppxls::core::xml_open(vec_part)};
+  if (!res_cur) {
+    return "<reject>";
+  }
+  while (true) {
+    const auto res_kind{cppxls::core::xml_next(*res_cur)};
+    if (!res_kind) {
+      return "<reject>";
+    }
+    if (*res_kind == cppxls::core::XmlKind::eElem) {
+      const auto opt_v{cppxls::core::xml_attr(*res_cur, str_name)};
+      return opt_v ? fn_scan_trace_esc(*opt_v) : std::string{"<none>"};
+    }
+    if (*res_kind == cppxls::core::XmlKind::eEnd) {
+      return "<none>";
+    }
+  }
+}
+
+auto case_xml_scan_surface() -> int {
+  bool b_ok{true};
+  const auto fn_row = [&](const ScanRow& row) {
+    b_ok = fn_scan_row_ok(row.str_label, row.str_xml, row.b_accept,
+                          row.str_trace) &&
+           b_ok;
+  };
+  for (const ScanRow& row : karr_surface_text_rows) {
+    fn_row(row);
+  }
+  for (const ScanRow& row : karr_surface_attr_rows) {
+    fn_row(row);
+  }
+  for (const ScanRow& row : karr_surface_ref_rows) {
+    fn_row(row);
+  }
+  for (const ScanRow& row : karr_surface_comment_rows) {
+    fn_row(row);
+  }
+  for (const ScanRow& row : karr_surface_decl_rows) {
+    fn_row(row);
+  }
+  for (const ScanRow& row : karr_surface_pi_rows) {
+    fn_row(row);
+  }
+  for (const ScanRow& row : karr_surface_misc_rows) {
+    fn_row(row);
+  }
+  for (const ScanRow& row : karr_surface_attr_syntax_rows) {
+    fn_row(row);
+  }
+  for (const ScanRow& row : karr_surface_name_rows) {
+    fn_row(row);
+  }
+  for (const std::string_view str_bad : karr_surface_bad_utf8) {
+    const std::string str_bad_s{str_bad};
+    b_ok = fn_scan_row_ok("text bad utf8", "<r>a" + str_bad_s + "b</r>",
+                          false, "") &&
+           b_ok;
+    b_ok = fn_scan_row_ok("attr bad utf8", "<r a=\"a" + str_bad_s + "b\"/>",
+                          false, "") &&
+           b_ok;
+  }
+  for (std::uint32_t u4_cp{0}; u4_cp <= 0x20; ++u4_cp) {
+    const bool b_ok_cp{u4_cp == 0x09 || u4_cp == 0x0A || u4_cp == 0x0D ||
+                       u4_cp == 0x20};
+    std::string str_cp{};
+    str_cp.assign(1, static_cast<char>(u4_cp));
+    b_ok = fn_scan_row_ok(std::format("attr raw cp {:#x}", u4_cp),
+                          "<r a=\"a" + str_cp + "b\"/>", b_ok_cp,
+                          b_ok_cp ? "[r a=\"a b\"/]" : "") &&
+           b_ok;
+  }
+  constexpr std::array<std::size_t, 3> karr_surface_name_len{1024, 1025,
+                                                             50000};
+  for (const std::size_t kst_len : karr_surface_name_len) {
+    std::string str_name{};
+    str_name.assign(kst_len, 'a');
+    b_ok = fn_scan_row_ok("long element name", "<" + str_name + "/>", true,
+                          "[" + str_name + "/]") &&
+           b_ok;
+    b_ok = fn_scan_row_ok("long attr name", "<r " + str_name + "=\"1\"/>",
+                          true, "[r " + str_name + "=\"1\"/]") &&
+           b_ok;
+    b_ok = fn_scan_row_ok(
+                 "long name pair", "<" + str_name + "></" + str_name + ">",
+                 true, "[" + str_name + "][/" + str_name + "]") &&
+           b_ok;
+    b_ok = fn_scan_row_ok("long pi target",
+                          "<r><?" + str_name + " x?><t/></r>", true,
+                          "[r][t/][/r]") &&
+           b_ok;
+  }
+  {
+    std::string str_name{};
+    str_name.assign(50001, 'a');
+    b_ok = fn_scan_row_ok("overlong element name", "<" + str_name + "/>",
+                          false, "") &&
+           b_ok;
+    b_ok = fn_scan_row_ok("overlong attr name", "<r " + str_name + "=\"1\"/>",
+                          false, "") &&
+           b_ok;
+    b_ok = fn_scan_row_ok("overlong pi target",
+                          "<r><?" + str_name + " x?><t/></r>", false, "") &&
+           b_ok;
+  }
+  for (const ScanLookup& look : karr_surface_lookup_rows) {
+    const std::string str_got{fn_scan_lookup(look.str_xml, look.str_name)};
+    if (str_got != look.str_want) {
+      std::println(std::cerr, "lookup [{}] {} got [{}] want [{}]", look.str_xml,
+                   look.str_name, str_got, look.str_want);
+      b_ok = false;
     }
   }
   return b_ok ? 0 : 1;
@@ -8330,6 +8911,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xml_scan_conformance") {
     return case_xml_scan_conformance();
+  }
+  if (str_case == "xml_scan_surface") {
+    return case_xml_scan_surface();
   }
   std::println("unknown case: {}", str_case);
   return 2;
