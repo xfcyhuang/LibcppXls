@@ -53,17 +53,19 @@ xls 与 xlsx 入口各自独立暴露，共享同一套数据模型（`cppxls::x
 **写入管线（`src/xls`，.xls 写出）**
 
 - BIFF8 工作簿序列化：全局流（WINDOW1/FONT/XF/BOUNDSHEET）与工作表子流（DIMENSIONS/ROW/LABEL/NUMBER/FORMULA/MERGEDCELLS/WINDOW2），MERGEDCELLS 按 1027 条/记录拆分
-- 公式写出：`WriteCell::opt_formula`（带或不带前导 `=`）经词法 + 递归下降编译为 RPN，与读取共用 `src/formula` 内建函数表；FORMULA 记录按 BIFF8 布局写出（grbit 置 fAlwaysCalc|fCalcOnLoad，缓存值取 `fp8_value`，打开时由 Excel 重算）；未知函数名、悬空括号、越界引用（列 >IV、行 >65536）、字符串与公式同置一格、rgce 超 8204 字节均报 `kInvalid`
-- 字体写出：`WriteFont` 列表 + `WriteCell::u2_font`（字体索引经 XF 映射），字体名 >255 码元与越界字体索引报 `kInvalid`；空字体表回落单默认 Arial（与旧版字节兼容），快速模式越界索引静默收敛到末位
+- 公式写出：`WriteCell::opt_formula`（带或不带前导 `=`）经词法 + 递归下降编译为 RPN，与读取共用 `src/formula` 内建函数表；FORMULA 记录按 BIFF8 布局写出（grbit 置 fAlwaysCalc|fCalcOnLoad，缓存值取 `fp8_value`，打开时由 Excel 重算）
+- 字体写出：`WriteFont` 列表 + `WriteCell::u2_font`（字体索引经 XF 映射）；空字体表回落单默认 Arial（索引 0，与旧版字节兼容）；字体索引越界在 `eFull` 下报 `kInvalid`（空表时非零索引同拒），`eFastWrite` 下静默收敛到末位
 - OLE2/CFB 打包：<4096 字节 ministream、常规 FAT、DIFAT（109 头部槽位 + 链式扩展）三条路径，FAT/DIFAT 不动点布局
-- 文本恒写非压缩 UTF-16 内联 LABEL，Unicode 表名与单元格文本（CJK/emoji/代理对）逐字节往返
-- 输入校验：列越界、合并区间倒挂、表名空/超长/非法字符/查重、内联串超 4107 码元、空工作簿
+- 文本恒写非压缩 UTF-16 内联 LABEL，Unicode 表名与单元格文本（CJK/emoji/代理对）逐字节往返；写侧字符串一律按合法 UTF-8 解释，非法序列不再以 U+FFFD 替换后落盘
+- `SaveMode`：`eFull` 执行下列全部校验；`eFastWrite` 只跳过「仅 `eFull` 生效」一组，并要求单元格已按（行，列）升序（否则 `kInvalid`），合法输入下两种模式写出字节一致
+- 校验门，两种 `SaveMode` 均生效（一律 `kInvalid`）：空工作簿；表数 > 255；字体数 > 4096；表名空或超 31 个 UTF-16 码元；字体名超 255 码元；行号 > 65535 或列号 > 255（单元格与合并区，BIFF8 至多 65536 行 × 256 列）；合并区数 > 4096；内联串超 4107 个 UTF-16 码元（单记录体 8224 字节上界）；工作簿流偏移超 32 位（约 4 GiB，BOUNDSHEET 流位置定宽）；公式文本超 8192 字节（去前导 `=` 后）、嵌套超 128 层、字符串字面量超 255 码元、rgce 超 8204 字节、FORMULA 记录体超 8224 字节，以及公式编译失败（未知函数名或标识符、实参个数不符、悬空括号、区域倒挂或残缺、非法字符、未闭合字符串字面量、未知错误字面量、越界引用（列 > IV、行 > 65536）、空公式、尾部残余输入）；表名、字体名、单元格文本、公式文本与密码含非法 UTF-8（过长编码、代理区、超 U+10FFFF、截断、裸续字节）
+- 校验门，仅 `eFull` 生效（`eFastWrite` 跳过，由调用方保证）：合并区倒挂或相互重叠（含重复）；单元格字体索引越界；同一单元格同时给出字符串与公式；表名含禁则字符 `:\/?*[]`、NUL、0x03 或首尾单引号；表名查重（不区分大小写，ASCII 字母折叠，与 xlsx 写侧一致）
 
 **文件加密（`src/core/crypt`，仅 .xls 读 + 写）**
 
-- 读取带打开密码的 .xls：FILEPASS 三种方案全支持——XOR 混淆（BIFF5/8）、RC4（v1.1，MD5 派生）、RC4 CryptoAPI（SHA-1 派生，40/128 位）；`open_workbook_*` 追加 `str_password` 重载，密码错误报 `kWrongPassword`、未给密码报 `kUnsupportedEncryption`，加密流先整段解密再进原解析管线（明文区豁免：BOF/FILEPASS/InterfaceHdr/UsrExcl/FileLock/RRDInfo/RRDHead 记录头与 BOUNDSHEET lbPlyPos）
-- 写入带打开密码的 .xls：`write_workbook_*` 追加 `str_password` 重载，RC4 标准加密（v1.1）——随机盐/验证子、FILEPASS 紧随全局 BOF、其余流按 1024 字节分块重键加密，全/快两种 SaveMode 均可，Excel 97+ 与 LibreOffice 可直接打开
-- 摘要/流密码走 Botan（`src/third_party/botan` 最小化 amalgamation，经 `core/botan.hpp` 薄封装以隔离 `import std;` 翻译单元），密钥派生带规范已知答案向量测试；密码 1–255 个 UTF-16 码元（XOR 读取限 15），空密码写报 `kInvalid`
+- 读取带打开密码的 .xls：FILEPASS 三种方案全支持——XOR 混淆（BIFF5/8）、RC4（v1.1，MD5 派生）、RC4 CryptoAPI（SHA-1 派生，40/128 位）；`open_workbook_*` 追加 `str_password` 重载，密码错误报 `kWrongPassword`、未给密码报 `kUnsupportedEncryption`、密码长度超出方案合法范围或含非法 UTF-8 报 `kInvalid`（空串仍视为未给密码），加密流先整段解密再进原解析管线（明文区豁免：BOF/FILEPASS/InterfaceHdr/UsrExcl/FileLock/RRDInfo/RRDHead 记录头与 BOUNDSHEET lbPlyPos）
+- 写入带打开密码的 .xls：`write_workbook_*` 追加 `str_password` 重载，RC4 标准加密（v1.1）——随机盐/验证子、FILEPASS 紧随全局 BOF、其余流按 1024 字节分块重键加密，全/快两种 SaveMode 均可，Excel 97+ 与 LibreOffice 可直接打开；密码先过 UTF-8 合法性校验，非法序列报 `kInvalid`，不以 U+FFFD 替换后的密码加密
+- 摘要/流密码走 Botan（`src/third_party/botan` 最小化 amalgamation，经 `core/botan.hpp` 薄封装以隔离 `import std;` 翻译单元），密钥派生带规范已知答案向量测试；密码长度以 UTF-16 码元计：写出须 1–255 个码元，空密码、超长或非法 UTF-8 一律 `kInvalid`；读取侧 XOR 方案限 1–15 个码元，超出即属参数错误报 `kInvalid`（空串经 `open_workbook_*` 视为未给密码），长度合法而验证不过才是 `kWrongPassword`
 
 **读管线分层基准（`Test/bench_xlsx.cpp` → `xls_bench_xlsx`，issue #1/#2）**
 
@@ -93,7 +95,7 @@ xls 与 xlsx 入口各自独立暴露，共享同一套数据模型（`cppxls::x
 
 **质量基线**
 
-- 158 个合成单元测试（BIFF/CFB + ZIP/OOXML + ECMA-376 加密 KAT/回环 + xlsx 写出回环/四型/结构/校验门/跨格式 + 基准语料双格式×双路径对拍 + XML 扫描器门用例 + 未排序/重复坐标网格 + SST 混合段解码）+ 三编排 ctest 全绿（含加密向量/回环/错误路径用例）
+- 167 个合成单元测试（BIFF/CFB + ZIP/OOXML + ECMA-376 加密 KAT/回环 + xlsx 写出回环/四型/结构/校验门/跨格式 + 基准语料双格式×双路径对拍 + XML 扫描器门用例 + 未排序/重复坐标网格 + SST 混合段解码 + xls 写出行列上限/UTF-8 校验门/大小写查重/密码长度错误码/空字体表索引 + xls 读侧密码 UTF-8 门）+ 三编排 ctest 全绿（含加密向量/回环/错误路径用例）
 - openpyxl 3.1.5 交叉对拍：xlsx 单元格/布尔/错误/合并区逐项一致，全/快两模式输出一致；xlsx 写出产物经 openpyxl 读取逐值一致（含 Unicode/转义/布尔/错误串/隐藏表）；msoffcrypto-tool 加密对拍：其 Agile 加密器产出的加密 xlsx 经本库解密输出与明文逐行一致，错/缺密码路径行为正确
 - 加密交叉对拍：msoffcrypto-tool 独立解密本库写出的加密文件，Workbook 流与明文写出逐字节一致（lbPlyPos 位移除外）；msoffcrypto 仓库两枚真实 Excel 加密样本（XOR、RC4 CryptoAPI）解析输出与解密后明文逐行一致
 - 与 xlrd 2.0.2 交叉对拍：读取结果与写出文件回读逐项 1:1 一致（含字体表/单元格字体映射/公式缓存值）

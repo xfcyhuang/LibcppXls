@@ -159,9 +159,13 @@ def main() -> int:
                     die(f"sample {name} dump failed: {got.stdout}")
                 if got.stdout != expect.stdout:
                     die(f"sample {name} dump differs from decrypted dump")
-            bad = run_dump(dump, src, "not-the-password")
+            bad = run_dump(dump, src, "not-the-passwd")
             if bad.returncode == 0 or "wrong password" not in bad.stdout:
                 die(f"sample {name} wrong password not rejected")
+            bad = run_dump(dump, src, "not-the-password")
+            want = "invalid argument" if "xor" in name else "wrong password"
+            if bad.returncode == 0 or want not in bad.stdout:
+                die(f"sample {name} 16-unit password: want {want}: {bad.stdout}")
 
     print("ok")
     return 0

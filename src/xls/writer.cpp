@@ -16,6 +16,7 @@ namespace {
 using core::OutBytes;
 
 constexpr std::uint16_t ku2_max_col = 255;
+constexpr std::uint16_t ku2_max_row = 65535;
 constexpr std::size_t kst_merge_per_rec = 1027;
 constexpr std::size_t kst_merge_count_max = 4096;
 constexpr std::size_t kst_label_body_max = 8224;
@@ -116,10 +117,6 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
         return core::fail(core::ErrorCode::kInvalid,
                           "merge range inverted: " + ws.str_name);
       }
-      if (range.u4_c2 > ku2_max_col) {
-        return core::fail(core::ErrorCode::kInvalid,
-                          "merge column out of range: " + ws.str_name);
-      }
     }
     std::vector<core::MergeRange> vec_sorted{ws.vec_merges};
     std::sort(vec_sorted.begin(), vec_sorted.end(),
@@ -140,11 +137,8 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
       }
     }
     for (const WriteCell& cell : ws.vec_cells) {
-      if (cell.u4_col > ku2_max_col) {
-        return core::fail(core::ErrorCode::kInvalid,
-                          "cell column out of range: " + ws.str_name);
-      }
-      if (kst_fonts != 0 && cell.u2_font >= kst_fonts) {
+      if ((kst_fonts == 0 && cell.u2_font != 0) ||
+          (kst_fonts != 0 && cell.u2_font >= kst_fonts)) {
         return core::fail(core::ErrorCode::kInvalid,
                           "cell font index out of range: " + ws.str_name);
       }
@@ -211,7 +205,9 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
   std::uint16_t ku2_row_last{0};
   std::uint16_t ku2_col_first{0};
   std::uint16_t ku2_col_last{0};
-  const auto fn_expand{[&](std::uint16_t ku2_row, std::uint16_t ku2_col) {
+  const auto fn_expand{[&](std::uint32_t ku4_row, std::uint32_t ku4_col) {
+    const std::uint16_t ku2_row{static_cast<std::uint16_t>(ku4_row)};
+    const std::uint16_t ku2_col{static_cast<std::uint16_t>(ku4_col)};
     if (!b_any) {
       ku2_row_first = ku2_row;
       ku2_row_last = ku2_row;
@@ -226,9 +222,25 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
     ku2_col_last = std::max(ku2_col_last, ku2_col);
   }};
   for (const WriteCell* p_cell : vec_final) {
+    if (p_cell->u4_row > ku2_max_row) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "cell row out of range: " + ws.str_name);
+    }
+    if (p_cell->u4_col > ku2_max_col) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "cell column out of range: " + ws.str_name);
+    }
     fn_expand(p_cell->u4_row, p_cell->u4_col);
   }
   for (const core::MergeRange& range : ws.vec_merges) {
+    if (range.u4_r1 > ku2_max_row || range.u4_r2 > ku2_max_row) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "merge row out of range: " + ws.str_name);
+    }
+    if (range.u4_c1 > ku2_max_col || range.u4_c2 > ku2_max_col) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "merge column out of range: " + ws.str_name);
+    }
     fn_expand(range.u4_r1, range.u4_c1);
     fn_expand(range.u4_r2, range.u4_c2);
   }
@@ -262,6 +274,10 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
     for (std::size_t st_c{st_i}; st_c < st_row_end; ++st_c) {
       const WriteCell& cell{*vec_final[st_c]};
       if (cell.opt_str) {
+        if (!core::utf8_valid(*cell.opt_str)) {
+          return core::fail(core::ErrorCode::kInvalid,
+                            "cell text has invalid utf-8: " + ws.str_name);
+        }
         str16_scratch.clear();
         core::encode_utf16_to(str16_scratch, *cell.opt_str);
         if (str16_scratch.size() > kst_label_chars_max) {
@@ -277,6 +293,10 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
             .u1(0x01)
             .u16s(str16_scratch);
       } else if (cell.opt_formula) {
+        if (!core::utf8_valid(*cell.opt_formula)) {
+          return core::fail(core::ErrorCode::kInvalid,
+                            "formula text has invalid utf-8: " + ws.str_name);
+        }
         auto res_rpn{formula::encode_rpn(*cell.opt_formula)};
         if (!res_rpn) {
           return std::unexpected{res_rpn.error()};
@@ -424,6 +444,18 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
 
 namespace {
 
+[[nodiscard]] auto fn_fold_ascii(std::u16string_view str16_in)
+    -> std::u16string {
+  std::u16string str16_out{};
+  str16_out.reserve(str16_in.size());
+  for (const char16_t ch16 : str16_in) {
+    const bool b_upper{ch16 >= u'A' && ch16 <= u'Z'};
+    str16_out.push_back(b_upper ? static_cast<char16_t>(ch16 - u'A' + u'a')
+                                : ch16);
+  }
+  return str16_out;
+}
+
 auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
                       const std::u16string* p_pw)
     -> core::Result<std::vector<std::byte>> {
@@ -436,6 +468,12 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
   }
   if (wb.vec_fonts.size() > kst_font_count_max) {
     return core::fail(core::ErrorCode::kInvalid, "too many fonts");
+  }
+  for (const WriteFont& font : wb.vec_fonts) {
+    if (!core::utf8_valid(font.str_name)) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "font name has invalid utf-8: " + font.str_name);
+    }
   }
   const bool b_validate{e_mode == SaveMode::eFull};
   std::vector<std::byte> vec_file_pass;
@@ -450,6 +488,10 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
   vec_names.reserve(wb.vec_sheets.size());
   std::set<std::u16string> set_seen;
   for (const WriteSheet& ws : wb.vec_sheets) {
+    if (!core::utf8_valid(ws.str_name)) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "sheet name has invalid utf-8: " + ws.str_name);
+    }
     const std::u16string str16{core::encode_utf16(ws.str_name)};
     if (str16.empty() || str16.size() > kst_name_units_max) {
       return core::fail(core::ErrorCode::kInvalid,
@@ -475,7 +517,7 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
         return core::fail(core::ErrorCode::kInvalid,
                           "sheet name has illegal character: " + ws.str_name);
       }
-      if (!set_seen.insert(str16).second) {
+      if (!set_seen.insert(fn_fold_ascii(str16)).second) {
         return core::fail(core::ErrorCode::kInvalid,
                           "duplicate sheet name: " + ws.str_name);
       }
@@ -559,6 +601,10 @@ auto write_workbook_file(const std::filesystem::path& pth_file,
   if (str_password.empty()) {
     return core::fail(core::ErrorCode::kInvalid, "password must not be empty");
   }
+  if (!core::utf8_valid(str_password)) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "password has invalid utf-8");
+  }
   const std::u16string str16_pw{core::encode_utf16(str_password)};
   return write_file_impl(pth_file, wb, e_mode, &str16_pw);
 }
@@ -602,6 +648,10 @@ auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode,
     -> core::Result<std::vector<std::byte>> {
   if (str_password.empty()) {
     return core::fail(core::ErrorCode::kInvalid, "password must not be empty");
+  }
+  if (!core::utf8_valid(str_password)) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "password has invalid utf-8");
   }
   const std::u16string str16_pw{core::encode_utf16(str_password)};
   return write_bytes_impl(wb, e_mode, &str16_pw);

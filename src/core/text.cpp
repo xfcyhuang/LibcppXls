@@ -183,4 +183,54 @@ auto encode_utf16(std::string_view str_in) -> std::u16string {
   return str16_out;
 }
 
+[[nodiscard]] auto utf8_valid(std::string_view str_in) -> bool {
+  std::size_t st_i{0};
+  while (st_i < str_in.size()) {
+    const std::uint8_t ku1_lead{static_cast<std::uint8_t>(str_in[st_i])};
+    if (ku1_lead < 0x80) {
+      st_i += 1;
+      continue;
+    }
+    std::size_t st_len{0};
+    std::uint8_t u1_second_lo{0x80};
+    std::uint8_t u1_second_hi{0xBF};
+    if (ku1_lead >= 0xC2 && ku1_lead <= 0xDF) {
+      st_len = 2;
+    } else if (ku1_lead >= 0xE0 && ku1_lead <= 0xEF) {
+      st_len = 3;
+      if (ku1_lead == 0xE0) {
+        u1_second_lo = 0xA0;
+      } else if (ku1_lead == 0xED) {
+        u1_second_hi = 0x9F;
+      }
+    } else if (ku1_lead >= 0xF0 && ku1_lead <= 0xF4) {
+      st_len = 4;
+      if (ku1_lead == 0xF0) {
+        u1_second_lo = 0x90;
+      } else if (ku1_lead == 0xF4) {
+        u1_second_hi = 0x8F;
+      }
+    } else {
+      return false;
+    }
+    if (st_i + st_len > str_in.size()) {
+      return false;
+    }
+    const std::uint8_t ku1_second{
+        static_cast<std::uint8_t>(str_in[st_i + 1])};
+    if (ku1_second < u1_second_lo || ku1_second > u1_second_hi) {
+      return false;
+    }
+    for (std::size_t st_j{2}; st_j < st_len; ++st_j) {
+      const std::uint8_t ku1_unit{
+          static_cast<std::uint8_t>(str_in[st_i + st_j])};
+      if (ku1_unit < 0x80 || ku1_unit > 0xBF) {
+        return false;
+      }
+    }
+    st_i += st_len;
+  }
+  return true;
+}
+
 }

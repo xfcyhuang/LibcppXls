@@ -291,7 +291,10 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     xlsx_seq_basic xlsx_seq_types xlsx_seq_multisheet xlsx_seq_encrypted
     xlsx_seq_bad xlsx_dup_lastwins
     seq_value_long xlsx_agile_bad_fields xlsx_agile_long_secret
-    xlsx_col_width_edge xlsx_worksheet_bad_idx write_fast_long_label xlsx_write_roundtrip xlsx_write_types xlsx_write_structure xlsx_write_invalid xlsx_write_crossfmt xlsx_write_file bench_corpus)
+    xlsx_col_width_edge xlsx_worksheet_bad_idx write_fast_long_label xlsx_write_roundtrip xlsx_write_types xlsx_write_structure xlsx_write_invalid xlsx_write_crossfmt xlsx_write_file bench_corpus
+    write_row_limit write_utf8_gates utf8_valid write_sheet_name_case_dup
+    crypt_pw_length_codes write_font_empty_index write_col_limit
+    write_formula_utf8 crypt_read_pw_utf8)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 

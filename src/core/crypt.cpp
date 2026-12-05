@@ -552,11 +552,11 @@ auto decrypt_workbook_stream(std::vector<std::byte>& vec_stream,
   const std::u16string_view kstr16_pw{*opt_pw};
   if (info.e_kind == CryptKind::eXor &&
       (kstr16_pw.empty() || kstr16_pw.size() > kst_xor_pw_units_max)) {
-    return fail(ErrorCode::kWrongPassword,
+    return fail(ErrorCode::kInvalid,
                 "FILEPASS: xor password length out of range");
   }
   if (kstr16_pw.size() > kst_pw_units_max) {
-    return fail(ErrorCode::kWrongPassword, "FILEPASS: password too long");
+    return fail(ErrorCode::kInvalid, "FILEPASS: password too long");
   }
   if (!verify_password(info, kstr16_pw)) {
     return fail(ErrorCode::kWrongPassword, "FILEPASS: wrong password");

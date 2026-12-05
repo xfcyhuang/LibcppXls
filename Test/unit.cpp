@@ -2916,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 158> karr_cases{
+constexpr std::array<std::string_view, 167> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3012,7 +3012,16 @@ constexpr std::array<std::string_view, 158> karr_cases{
     "bench_corpus",
     "xml_scan_gates",
     "xlsx_unsorted_grid",
-    "xls_sst_mixed_ascii"
+    "xls_sst_mixed_ascii",
+    "write_row_limit",
+    "write_utf8_gates",
+    "utf8_valid",
+    "write_sheet_name_case_dup",
+    "crypt_pw_length_codes",
+    "write_font_empty_index",
+    "write_col_limit",
+    "write_formula_utf8",
+    "crypt_read_pw_utf8"
 };
 
 auto case_crypt_vectors() -> int {
@@ -3260,9 +3269,8 @@ auto case_crypt_errors() -> int {
   const auto res_xor_empty{cppxls::core::decrypt_workbook_stream(
       vec_xor, std::optional<std::u16string_view>{std::u16string_view{}})};
   if (res_xor_empty ||
-      res_xor_empty.error().u1_code !=
-          cppxls::core::ErrorCode::kWrongPassword) {
-    std::println("empty xor password not rejected (ok={})",
+      res_xor_empty.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("empty xor password not rejected as invalid (ok={})",
                  res_xor_empty.has_value());
     return 1;
   }
@@ -5827,6 +5835,1001 @@ auto case_xlsx_write_file() -> int {
   return 0;
 }
 
+auto case_write_row_limit() -> int {
+  const auto fn_cell_wb{
+      [](std::uint32_t u4_row, std::uint32_t u4_kinds)
+          -> cppxls::xls::WriteWorkbook {
+    cppxls::xls::WriteWorkbook wb{};
+    cppxls::xls::WriteSheet sheet{};
+    sheet.str_name = "S";
+    if ((u4_kinds & 1U) != 0) {
+      sheet.vec_cells.push_back(cppxls::xls::WriteCell{
+          .u4_row = u4_row, .u4_col = 0, .fp8_value = 1.0});
+    }
+    if ((u4_kinds & 2U) != 0) {
+      sheet.vec_cells.push_back(cppxls::xls::WriteCell{
+          .u4_row = u4_row, .u4_col = 1, .opt_str = std::string{"x"}});
+    }
+    if ((u4_kinds & 4U) != 0) {
+      sheet.vec_cells.push_back(cppxls::xls::WriteCell{
+          .u4_row = u4_row, .u4_col = 2,
+          .opt_formula = std::string{"=1+1"}, .fp8_value = 2.0});
+    }
+    wb.vec_sheets = {std::move(sheet)};
+    return wb;
+  }};
+  const auto fn_merge_wb{
+      [](std::uint32_t u4_r1, std::uint32_t u4_r2)
+          -> cppxls::xls::WriteWorkbook {
+    cppxls::xls::WriteWorkbook wb{};
+    cppxls::xls::WriteSheet sheet{};
+    sheet.str_name = "S";
+    sheet.vec_merges = {cppxls::core::MergeRange{u4_r1, u4_r2, 0, 1}};
+    wb.vec_sheets = {std::move(sheet)};
+    return wb;
+  }};
+  constexpr std::array<std::string_view, 2> karr_mode_names{"full", "fast"};
+  std::vector<std::byte> vec_full{};
+  std::vector<std::byte> vec_fast{};
+  for (std::size_t st_m{0}; st_m < karr_mode_names.size(); ++st_m) {
+    const cppxls::xls::SaveMode e_mode{
+        st_m == 0 ? cppxls::xls::SaveMode::eFull
+                  : cppxls::xls::SaveMode::eFastWrite};
+    const std::string_view str_mode{karr_mode_names[st_m]};
+    const auto fn_rejects{[&](const cppxls::xls::WriteWorkbook& wb,
+                              std::string_view str_what) -> bool {
+      const auto res{cppxls::xls::write_workbook_bytes(wb, e_mode)};
+      if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+        std::println("mode {}: {} accepted (code {})", str_mode, str_what,
+                     res ? std::string{"ok"}
+                         : std::string{cppxls::core::to_string(
+                               res.error().u1_code)});
+        return false;
+      }
+      return true;
+    }};
+    const auto res_cells{
+        cppxls::xls::write_workbook_bytes(fn_cell_wb(65535, 7), e_mode)};
+    if (!res_cells) {
+      std::println("mode {}: row 65535 rejected: {}", str_mode,
+                   res_cells.error().str_message);
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_cells{open_wb(*res_cells)};
+    auto res_ws{cppxls::xls::parse_worksheet(wb_cells, 0)};
+    if (!res_ws) {
+      std::println("mode {}: row 65535 parse failed: {}", str_mode,
+                   res_ws.error().str_message);
+      return 1;
+    }
+    const cppxls::xls::Cell* p_num{sheet_cell(*res_ws, 65535, 0)};
+    const cppxls::xls::Cell* p_str{sheet_cell(*res_ws, 65535, 1)};
+    const cppxls::xls::Cell* p_fn{sheet_cell(*res_ws, 65535, 2)};
+    if (p_num == nullptr || p_num->fp8_value != 1.0 || p_str == nullptr ||
+        p_fn == nullptr || !p_fn->opt_formula ||
+        cppxls::xls::cell_text(wb_cells, *p_str).str_value != "x" ||
+        cppxls::xls::worksheet_row_count(*res_ws) != 65536) {
+      std::println("mode {}: row 65535 roundtrip wrong", str_mode);
+      return 1;
+    }
+    const auto res_merge{
+        cppxls::xls::write_workbook_bytes(fn_merge_wb(65535, 65535), e_mode)};
+    if (!res_merge) {
+      std::println("mode {}: merge row 65535 rejected: {}", str_mode,
+                   res_merge.error().str_message);
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_merge{open_wb(*res_merge)};
+    auto res_mws{cppxls::xls::parse_worksheet(wb_merge, 0)};
+    if (!res_mws || res_mws->vec_merges.size() != 1 ||
+        !merge_is(res_mws->vec_merges[0], 65535, 65535, 0, 1)) {
+      std::println("mode {}: merge row 65535 roundtrip wrong", str_mode);
+      return 1;
+    }
+    for (const std::uint32_t ku4_row : {65536U, 65537U, 65541U, 0xFFFFFFFFU}) {
+      const std::string str_what{std::format("cell row {}", ku4_row)};
+      if (!fn_rejects(fn_cell_wb(ku4_row, 7), str_what)) {
+        return 1;
+      }
+    }
+    for (const std::uint32_t ku4_kinds : {1U, 2U, 4U}) {
+      const std::string str_what{
+          std::format("cell kinds {} row 65536", ku4_kinds)};
+      if (!fn_rejects(fn_cell_wb(65536, ku4_kinds), str_what)) {
+        return 1;
+      }
+    }
+    if (!fn_rejects(fn_merge_wb(65536, 65536), "merge rows 65536") ||
+        !fn_rejects(fn_merge_wb(65535, 65536), "merge r2 65536") ||
+        !fn_rejects(fn_merge_wb(0, 65536), "merge r2 65536 from 0") ||
+        !fn_rejects(fn_merge_wb(65536, 70000), "merge rows past limit") ||
+        !fn_rejects(fn_merge_wb(0xFFFFFFFFU, 0xFFFFFFFFU), "merge rows max")) {
+      return 1;
+    }
+    if (st_m == 0) {
+      cppxls::xls::WriteWorkbook wb_unsorted{fn_cell_wb(65536, 7)};
+      cppxls::xls::WriteSheet& sheet{wb_unsorted.vec_sheets[0]};
+      sheet.vec_cells.insert(sheet.vec_cells.begin(),
+                             cppxls::xls::WriteCell{.u4_row = 1, .u4_col = 5,
+                                                     .fp8_value = 5.0});
+      sheet.vec_cells.push_back(
+          cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 5, .fp8_value = 6.0});
+      if (!fn_rejects(wb_unsorted, "unsorted cells row 65536")) {
+        return 1;
+      }
+      vec_full = *res_cells;
+    } else {
+      vec_fast = *res_cells;
+    }
+  }
+  if (vec_full != vec_fast) {
+    std::println("row 65535 full bytes differ from fast: {} vs {}",
+                 vec_full.size(), vec_fast.size());
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_utf8_gates() -> int {
+  constexpr std::array<std::string_view, 11> karr_bad{
+      "\x80",             "\xC0\xAF",     "\xC1\xBF",     "\xE0\x80\xAF",
+      "\xED\xA0\x80",     "\xF0\x80\x80\xAF", "\xF4\x90\x80\x80",
+      "\xF5\x80\x80\x80", "\xFE",         "\xFF",         "ok\xE4\xB8"};
+  constexpr std::array<std::string_view, 13> karr_good{
+      "a\x7Fz",           "\xC2\x80",     "\xC2\xA9",     "\xDF\xBF",
+      "\xE0\xA0\x80",     "\xE4\xB8\xAD\xE6\x96\x87",     "\xED\x9F\xBF",
+      "\xEF\xBF\xBD",     "\xEF\xBF\xBF", "\xF0\x90\x80\x80",
+      "\xF0\x9F\x98\x80", "\xF4\x8F\xBF\xBF",             "tab\tlf\ncr\r"};
+  constexpr std::array<std::string_view, 2> karr_mode_names{"full", "fast"};
+  const auto fn_plain{[]() -> cppxls::xls::WriteWorkbook {
+    cppxls::xls::WriteWorkbook wb{};
+    cppxls::xls::WriteSheet sheet{};
+    sheet.str_name = "S";
+    sheet.vec_cells = {cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0,
+                                               .fp8_value = 1.0}};
+    wb.vec_sheets = {std::move(sheet)};
+    return wb;
+  }};
+  const auto fn_bad{
+      [](const auto& res, std::string_view str_what, std::size_t st_sample,
+         std::string_view str_mode) -> bool {
+    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      std::println("mode {}: {} sample {} accepted (code {})", str_mode,
+                   str_what, st_sample,
+                   res ? std::string{"ok"}
+                       : std::string{cppxls::core::to_string(
+                             res.error().u1_code)});
+      return false;
+    }
+    return true;
+  }};
+  const cppxls::xls::WriteWorkbook wb_plain{fn_plain()};
+  for (std::size_t st_bad{0}; st_bad < karr_bad.size(); ++st_bad) {
+    const std::string str_bad{karr_bad[st_bad]};
+    for (std::size_t st_m{0}; st_m < karr_mode_names.size(); ++st_m) {
+      const cppxls::xls::SaveMode e_mode{
+          st_m == 0 ? cppxls::xls::SaveMode::eFull
+                    : cppxls::xls::SaveMode::eFastWrite};
+      const std::string_view str_mode{karr_mode_names[st_m]};
+      cppxls::xls::WriteWorkbook wb_name{fn_plain()};
+      wb_name.vec_sheets[0].str_name = "A" + str_bad + "B";
+      if (!fn_bad(cppxls::xls::write_workbook_bytes(wb_name, e_mode),
+                  "sheet name", st_bad, str_mode)) {
+        return 1;
+      }
+      cppxls::xls::WriteWorkbook wb_font{fn_plain()};
+      cppxls::xls::WriteFont font_ok{};
+      font_ok.str_name = "Arial";
+      cppxls::xls::WriteFont font_bad{};
+      font_bad.str_name = "F" + str_bad;
+      wb_font.vec_fonts = {std::move(font_ok), std::move(font_bad)};
+      if (!fn_bad(cppxls::xls::write_workbook_bytes(wb_font, e_mode),
+                  "font name", st_bad, str_mode)) {
+        return 1;
+      }
+      cppxls::xls::WriteWorkbook wb_text{fn_plain()};
+      wb_text.vec_sheets[0].vec_cells[0].opt_str = "a" + str_bad + "b";
+      if (!fn_bad(cppxls::xls::write_workbook_bytes(wb_text, e_mode),
+                  "cell text", st_bad, str_mode)) {
+        return 1;
+      }
+      if (!fn_bad(cppxls::xls::write_workbook_bytes(wb_plain, e_mode, str_bad),
+                  "password", st_bad, str_mode)) {
+        return 1;
+      }
+    }
+    if (!fn_bad(cppxls::xls::write_workbook_bytes(wb_plain, str_bad),
+                "password bytes overload", st_bad, "full")) {
+      return 1;
+    }
+    const std::filesystem::path pth{"xls_utf8_pw.tmp"};
+    if (!fn_bad(cppxls::xls::write_workbook_file(pth, wb_plain, str_bad),
+                "password file overload", st_bad, "full")) {
+      return 1;
+    }
+    if (std::filesystem::exists(pth)) {
+      std::println("sample {}: rejected password still wrote a file", st_bad);
+      return 1;
+    }
+  }
+  for (std::size_t st_good{0}; st_good < karr_good.size(); ++st_good) {
+    const std::string_view kstr_good{karr_good[st_good]};
+    for (std::size_t st_m{0}; st_m < karr_mode_names.size(); ++st_m) {
+      const cppxls::xls::SaveMode e_mode{
+          st_m == 0 ? cppxls::xls::SaveMode::eFull
+                    : cppxls::xls::SaveMode::eFastWrite};
+      const std::string_view str_mode{karr_mode_names[st_m]};
+      cppxls::xls::WriteWorkbook wb{fn_plain()};
+      cppxls::xls::WriteFont font{};
+      font.str_name = std::string{kstr_good};
+      wb.vec_fonts = {std::move(font)};
+      wb.vec_sheets[0].str_name = std::string{kstr_good};
+      wb.vec_sheets[0].vec_cells[0].opt_str = std::string{kstr_good};
+      const auto res{cppxls::xls::write_workbook_bytes(wb, e_mode)};
+      if (!res) {
+        std::println("mode {}: good sample {} rejected: {}", str_mode, st_good,
+                     res.error().str_message);
+        return 1;
+      }
+      const cppxls::xls::Workbook wb2{open_wb(*res)};
+      auto res_ws{cppxls::xls::parse_worksheet(wb2, 0)};
+      const cppxls::xls::Cell* p_text{
+          res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
+      if (wb2.vec_sheets[0].str_name != kstr_good ||
+          wb2.vec_fonts.size() != 1 ||
+          wb2.vec_fonts[0].str_name != kstr_good || p_text == nullptr ||
+          cppxls::xls::cell_text(wb2, *p_text).str_value != kstr_good) {
+        std::println("mode {}: good sample {} roundtrip wrong", str_mode,
+                     st_good);
+        return 1;
+      }
+      const auto res_enc{
+          cppxls::xls::write_workbook_bytes(wb, e_mode, kstr_good)};
+      if (!res_enc) {
+        std::println("mode {}: good password {} rejected: {}", str_mode,
+                     st_good, res_enc.error().str_message);
+        return 1;
+      }
+      const auto res_open{cppxls::xls::open_workbook_buffer(
+          *res_enc, cppxls::xls::OpenMode::eFull, kstr_good)};
+      if (!res_open) {
+        std::println("mode {}: good password {} reopen failed: {}", str_mode,
+                     st_good, res_open.error().str_message);
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+auto case_utf8_valid() -> int {
+  constexpr std::array<std::pair<std::string_view, bool>, 44> karr{
+      {{"", true},
+       {"a", true},
+       {"\x7F", true},
+       {"ab", true},
+       {"\x80", false},
+       {"\xBF", false},
+       {"a\x80", false},
+       {"\xC0\x80", false},
+       {"\xC0\xAF", false},
+       {"\xC1\xBF", false},
+       {"\xC2\x80", true},
+       {"\xC2\xBF", true},
+       {"\xDF\xBF", true},
+       {"\xC2", false},
+       {"\xC2x", false},
+       {"\xE0\x80\x80", false},
+       {"\xE0\x9F\xBF", false},
+       {"\xE0\xA0\x80", true},
+       {"\xED\x9F\xBF", true},
+       {"\xED\xA0\x80", false},
+       {"\xED\xBF\xBF", false},
+       {"\xEE\x80\x80", true},
+       {"\xEF\xBF\xBD", true},
+       {"\xEF\xBF\xBF", true},
+       {"\xE4\xB8", false},
+       {"\xE4\xB8\xAD", true},
+       {"\xF0\x80\x80\x80", false},
+       {"\xF0\x8F\xBF\xBF", false},
+       {"\xF0\x90\x80\x80", true},
+       {"\xF4\x8F\xBF\xBF", true},
+       {"\xF4\x90\x80\x80", false},
+       {"\xF5\x80\x80\x80", false},
+       {"\xF8\x88\x80\x80\x80", false},
+       {"\xFE", false},
+       {"\xFF", false},
+       {"\xE4\xB8\xAD\xE6\x96\x87", true},
+       {"\xF0\x9F\x98\x80", true},
+       {"tab\tlf\ncr\r", true},
+       {"\xEF\xBF\xBD" "bad\xC3", false},
+       {"a\xF0\x9F\x98\x80\xE4\xB8\xADz", true},
+       {"\xF4\x8F\xBF\xBE", true},
+       {"\xEF\xB7\x90", true},
+       {"\xC2\x80\xC2\x80\xDF\xBF", true},
+       {"\xE4\xB8\xAD\x80", false}}};
+  for (std::size_t st_i{0}; st_i < karr.size(); ++st_i) {
+    const auto& [kstr_sample, kb_want] = karr[st_i];
+    if (cppxls::core::utf8_valid(kstr_sample) != kb_want) {
+      std::println("utf8_valid disagrees on sample {}", st_i);
+      return 1;
+    }
+  }
+  constexpr std::array<std::string_view, 12> karr_units{
+      "\xC2\x80",     "\xC2\xBF",     "\xDF\xBF",     "\xE0\xA0\x80",
+      "\xED\x9F\xBF", "\xEE\x80\x80", "\xEF\xB7\x90", "\xEF\xBF\xBD",
+      "\xEF\xBF\xBF", "\xF0\x90\x80\x80", "\xF4\x8F\xBF\xBE",
+      "\xF4\x8F\xBF\xBF"};
+  for (std::size_t st_i{0}; st_i < karr_units.size(); ++st_i) {
+    for (std::size_t st_len{1}; st_len < karr_units[st_i].size(); ++st_len) {
+      if (cppxls::core::utf8_valid(karr_units[st_i].substr(0, st_len))) {
+        std::println("utf8_valid accepts prefix {} of unit sample {}", st_len,
+                     st_i);
+        return 1;
+      }
+    }
+  }
+  std::string str_s{};
+  str_s.resize(4);
+  std::u16string str16_scratch{};
+  std::size_t st_checked{0};
+  const auto fn_mismatch{[&](std::size_t st_len) -> bool {
+    const std::string_view str_view{str_s.data(), st_len};
+    if (str_view.find("\xEF\xBF\xBD") != std::string_view::npos) {
+      return false;
+    }
+    st_checked += 1;
+    str16_scratch.clear();
+    cppxls::core::encode_utf16_to(str16_scratch, str_view);
+    const bool b_ref{str16_scratch.find(u'\uFFFD') == std::u16string::npos};
+    if (cppxls::core::utf8_valid(str_view) == b_ref) {
+      return false;
+    }
+    std::string str_hex{};
+    for (const char ch : str_view) {
+      str_hex += std::format("{:02X} ", static_cast<std::uint8_t>(ch));
+    }
+    std::println("utf8_valid disagrees with encode_utf16 on [{}]", str_hex);
+    return true;
+  }};
+  constexpr std::array<std::uint8_t, 4> karr_tail{0x7F, 0x80, 0xBF, 0xC0};
+  for (std::uint32_t u4_a{0}; u4_a <= 0xFF; ++u4_a) {
+    str_s[0] = static_cast<char>(u4_a);
+    if (fn_mismatch(1)) {
+      return 1;
+    }
+    for (std::uint32_t u4_b{0}; u4_b <= 0xFF; ++u4_b) {
+      str_s[1] = static_cast<char>(u4_b);
+      if (fn_mismatch(2)) {
+        return 1;
+      }
+      for (const std::uint8_t ku1_c : karr_tail) {
+        str_s[2] = static_cast<char>(ku1_c);
+        if (fn_mismatch(3)) {
+          return 1;
+        }
+        for (const std::uint8_t ku1_d : karr_tail) {
+          str_s[3] = static_cast<char>(ku1_d);
+          if (fn_mismatch(4)) {
+            return 1;
+          }
+        }
+      }
+    }
+  }
+  constexpr std::array<std::uint8_t, 16> karr_alpha{
+      0x00, 0x41, 0x7F, 0x80, 0xBF, 0xC0, 0xC2, 0xDF,
+      0xE0, 0xE4, 0xED, 0xEF, 0xF0, 0xF4, 0xF5, 0xFF};
+  for (const std::uint8_t ku1_a : karr_alpha) {
+    str_s[0] = static_cast<char>(ku1_a);
+    if (fn_mismatch(1)) {
+      return 1;
+    }
+    for (const std::uint8_t ku1_b : karr_alpha) {
+      str_s[1] = static_cast<char>(ku1_b);
+      if (fn_mismatch(2)) {
+        return 1;
+      }
+      for (const std::uint8_t ku1_c : karr_alpha) {
+        str_s[2] = static_cast<char>(ku1_c);
+        if (fn_mismatch(3)) {
+          return 1;
+        }
+      }
+    }
+  }
+  const std::size_t kst_expect{
+      0x100 + 0x100 * 0x100 * (1 + karr_tail.size() * (1 + karr_tail.size())) +
+      karr_alpha.size() * (1 + karr_alpha.size() * (1 + karr_alpha.size()))};
+  if (st_checked != kst_expect) {
+    std::println("differential sweep checked {} want {}", st_checked,
+                 kst_expect);
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_sheet_name_case_dup() -> int {
+  const auto fn_wb{[](std::string str_a, std::string str_b)
+                       -> cppxls::xls::WriteWorkbook {
+    cppxls::xls::WriteWorkbook wb{};
+    cppxls::xls::WriteSheet sheet_a{};
+    sheet_a.str_name = std::move(str_a);
+    cppxls::xls::WriteSheet sheet_b{};
+    sheet_b.str_name = std::move(str_b);
+    wb.vec_sheets = {std::move(sheet_a), std::move(sheet_b)};
+    return wb;
+  }};
+  constexpr std::array<std::pair<std::string_view, std::string_view>, 4>
+      karr_dup{{{"S", "s"}, {"Data", "DATA"}, {"a1", "A1"},
+                {"Sheet1", "sHEET1"}}};
+  for (const auto& [kstr_a, kstr_b] : karr_dup) {
+    const auto res{cppxls::xls::write_workbook_bytes(
+        fn_wb(std::string{kstr_a}, std::string{kstr_b}))};
+    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      std::println("case-duplicate names [{}] [{}] accepted (code {})", kstr_a,
+                   kstr_b,
+                   res ? std::string{"ok"}
+                       : std::string{cppxls::core::to_string(
+                             res.error().u1_code)});
+      return 1;
+    }
+  }
+  constexpr std::array<std::pair<std::string_view, std::string_view>, 4>
+      karr_distinct{{{"S", "T"}, {"S", "s2"}, {"Report2024", "Report2025"},
+                     {" S", "s "}}};
+  for (const auto& [kstr_a, kstr_b] : karr_distinct) {
+    const auto res{cppxls::xls::write_workbook_bytes(
+        fn_wb(std::string{kstr_a}, std::string{kstr_b}))};
+    if (!res) {
+      std::println("distinct names [{}] [{}] rejected: {}", kstr_a, kstr_b,
+                   res.error().str_message);
+      return 1;
+    }
+  }
+  const auto res_fast{cppxls::xls::write_workbook_bytes(
+      fn_wb("S", "s"), cppxls::xls::SaveMode::eFastWrite)};
+  if (!res_fast) {
+    std::println("fast mode rejected case-duplicate names: {}",
+                 res_fast.error().str_message);
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_fast{open_wb(*res_fast)};
+  if (wb_fast.vec_sheets.size() != 2 ||
+      wb_fast.vec_sheets[0].str_name != "S" ||
+      wb_fast.vec_sheets[1].str_name != "s") {
+    std::println("fast mode case-duplicate names roundtrip wrong: {}",
+                 wb_fast.vec_sheets.size());
+    return 1;
+  }
+  return 0;
+}
+
+auto case_crypt_pw_length_codes() -> int {
+  cppxls::xls::WriteWorkbook wb{};
+  cppxls::xls::WriteSheet sheet{};
+  sheet.str_name = "S";
+  sheet.vec_cells = {cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0,
+                                             .fp8_value = 1.0}};
+  wb.vec_sheets = {std::move(sheet)};
+  const auto fn_code{[](const auto& res) -> cppxls::core::ErrorCode {
+    return res ? cppxls::core::ErrorCode::kOk : res.error().u1_code;
+  }};
+  const auto res_enc{cppxls::xls::write_workbook_bytes(wb, "secret")};
+  if (!res_enc) {
+    std::println("encrypted write failed: {}", res_enc.error().str_message);
+    return 1;
+  }
+  std::string str_cjk{};
+  for (std::size_t st_i{0}; st_i < 256; ++st_i) {
+    str_cjk += "\xE4\xB8\xAD";
+  }
+  std::vector<std::tuple<std::string_view, std::string,
+                        cppxls::core::ErrorCode>>
+      vec_read{};
+  vec_read.emplace_back("rc4 256 ascii units", std::string(256, 'x'),
+                        cppxls::core::ErrorCode::kInvalid);
+  vec_read.emplace_back("rc4 256 cjk units", str_cjk,
+                        cppxls::core::ErrorCode::kInvalid);
+  vec_read.emplace_back("rc4 255 ascii units wrong", std::string(255, 'x'),
+                        cppxls::core::ErrorCode::kWrongPassword);
+  vec_read.emplace_back("rc4 255 cjk units wrong", str_cjk.substr(0, 255 * 3),
+                        cppxls::core::ErrorCode::kWrongPassword);
+  vec_read.emplace_back("rc4 no password", std::string{},
+                        cppxls::core::ErrorCode::kUnsupportedEncryption);
+  for (const auto& [kstr_what, kstr_pw, e_want] : vec_read) {
+    const auto res{cppxls::xls::open_workbook_buffer(
+        *res_enc, cppxls::xls::OpenMode::eFull, kstr_pw)};
+    if (fn_code(res) != e_want) {
+      std::println("{}: code {} want {}", kstr_what,
+                   cppxls::core::to_string(fn_code(res)),
+                   cppxls::core::to_string(e_want));
+      return 1;
+    }
+  }
+  ByteBuilder xor_stream{};
+  xor_stream.u2(0x0809).u2(4).u2(0x0600).u2(0x0005);
+  xor_stream.u2(0x002F).u2(6).u2(0x0000).u2(0x0000).u2(0xCE4B);
+  xor_stream.u2(0x0203).u2(14).u2(0).u2(0).u2(0).f8(1.0);
+  xor_stream.u2(0x000A).u2(0);
+  constexpr std::array<std::pair<std::size_t, cppxls::core::ErrorCode>, 6>
+      karr_xor{{{0, cppxls::core::ErrorCode::kInvalid},
+                {1, cppxls::core::ErrorCode::kWrongPassword},
+                {15, cppxls::core::ErrorCode::kWrongPassword},
+                {16, cppxls::core::ErrorCode::kInvalid},
+                {17, cppxls::core::ErrorCode::kInvalid},
+                {256, cppxls::core::ErrorCode::kInvalid}}};
+  for (const auto& [kst_units, e_want] : karr_xor) {
+    std::vector<std::byte> vec_xor{xor_stream.vec};
+    const std::u16string str16_pw(kst_units, u'x');
+    const std::u16string_view kstr16_pw{str16_pw};
+    const auto res{cppxls::core::decrypt_workbook_stream(
+        vec_xor, std::optional<std::u16string_view>{kstr16_pw})};
+    if (fn_code(res) != e_want) {
+      std::println("xor {} units: code {} want {}", kst_units,
+                   cppxls::core::to_string(fn_code(res)),
+                   cppxls::core::to_string(e_want));
+      return 1;
+    }
+  }
+  constexpr std::array<std::string_view, 2> karr_mode_names{"full", "fast"};
+  for (std::size_t st_m{0}; st_m < karr_mode_names.size(); ++st_m) {
+    const cppxls::xls::SaveMode e_mode{
+        st_m == 0 ? cppxls::xls::SaveMode::eFull
+                  : cppxls::xls::SaveMode::eFastWrite};
+    const std::string_view str_mode{karr_mode_names[st_m]};
+    const auto res_long{
+        cppxls::xls::write_workbook_bytes(wb, e_mode, std::string(256, 'x'))};
+    const auto res_cjk{cppxls::xls::write_workbook_bytes(wb, e_mode, str_cjk)};
+    const auto res_empty{cppxls::xls::write_workbook_bytes(
+        wb, e_mode, std::string_view{})};
+    if (fn_code(res_long) != cppxls::core::ErrorCode::kInvalid ||
+        fn_code(res_cjk) != cppxls::core::ErrorCode::kInvalid ||
+        fn_code(res_empty) != cppxls::core::ErrorCode::kInvalid) {
+      std::println("mode {}: write password length codes {} {} {}", str_mode,
+                   cppxls::core::to_string(fn_code(res_long)),
+                   cppxls::core::to_string(fn_code(res_cjk)),
+                   cppxls::core::to_string(fn_code(res_empty)));
+      return 1;
+    }
+    const std::string str_pw_255{str_cjk.substr(0, 255 * 3)};
+    const auto res_ok{cppxls::xls::write_workbook_bytes(wb, e_mode, str_pw_255)};
+    if (!res_ok) {
+      std::println("mode {}: 255-unit password rejected: {}", str_mode,
+                   res_ok.error().str_message);
+      return 1;
+    }
+    const auto res_open{cppxls::xls::open_workbook_buffer(
+        *res_ok, cppxls::xls::OpenMode::eFull, str_pw_255)};
+    if (!res_open) {
+      std::println("mode {}: 255-unit password reopen failed: {}", str_mode,
+                   res_open.error().str_message);
+      return 1;
+    }
+  }
+  if (fn_code(cppxls::xls::write_workbook_bytes(wb, std::string(256, 'x'))) !=
+      cppxls::core::ErrorCode::kInvalid) {
+    std::println("bytes overload accepted 256-unit password");
+    return 1;
+  }
+  const std::filesystem::path pth{"xls_pw_length.tmp"};
+  const auto res_file{
+      cppxls::xls::write_workbook_file(pth, wb, std::string(256, 'x'))};
+  if (fn_code(res_file) != cppxls::core::ErrorCode::kInvalid ||
+      std::filesystem::exists(pth)) {
+    std::println("file overload 256-unit password: code {} exists {}",
+                 cppxls::core::to_string(fn_code(res_file)),
+                 std::filesystem::exists(pth));
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_font_empty_index() -> int {
+  const auto fn_wb{[](std::uint16_t u2_font) -> cppxls::xls::WriteWorkbook {
+    cppxls::xls::WriteWorkbook wb{};
+    cppxls::xls::WriteSheet sheet{};
+    sheet.str_name = "S";
+    sheet.vec_cells = {cppxls::xls::WriteCell{
+        .u4_row = 0, .u4_col = 0, .u2_font = u2_font,
+        .opt_str = std::string{"x"}}};
+    wb.vec_sheets = {std::move(sheet)};
+    return wb;
+  }};
+  for (const std::uint16_t ku2_font :
+       {std::uint16_t{1}, std::uint16_t{7}, std::uint16_t{4095}}) {
+    const auto res{cppxls::xls::write_workbook_bytes(fn_wb(ku2_font))};
+    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      std::println("empty font table accepted index {} (code {})", ku2_font,
+                   res ? std::string{"ok"}
+                       : std::string{cppxls::core::to_string(
+                             res.error().u1_code)});
+      return 1;
+    }
+  }
+  const auto fn_cell_xf{[](const cppxls::xls::WriteWorkbook& wb_in,
+                           cppxls::xls::SaveMode e_mode) -> std::uint16_t {
+    const auto res{cppxls::xls::write_workbook_bytes(wb_in, e_mode)};
+    if (!res) {
+      std::println("write failed: {}", res.error().str_message);
+      return 0xFFFF;
+    }
+    const cppxls::xls::Workbook wb2{open_wb(*res)};
+    auto res_ws{cppxls::xls::parse_worksheet(wb2, 0)};
+    const cppxls::xls::Cell* p{res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
+    return p == nullptr ? 0xFFFE : p->u2_xf;
+  }};
+  const auto res_zero{cppxls::xls::write_workbook_bytes(fn_wb(0))};
+  if (!res_zero) {
+    std::println("empty font table rejected index 0: {}",
+                 res_zero.error().str_message);
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_zero{open_wb(*res_zero)};
+  if (wb_zero.vec_fonts.size() != 1 ||
+      wb_zero.vec_fonts[0].str_name != "Arial" ||
+      fn_cell_xf(fn_wb(0), cppxls::xls::SaveMode::eFull) != 0x000F) {
+    std::println("index 0 with empty font table wrong: fonts {} xf {}",
+                 wb_zero.vec_fonts.size(),
+                 fn_cell_xf(fn_wb(0), cppxls::xls::SaveMode::eFull));
+    return 1;
+  }
+  if (fn_cell_xf(fn_wb(7), cppxls::xls::SaveMode::eFastWrite) != 0x000F) {
+    std::println("fast mode empty font table index 7 not default xf");
+    return 1;
+  }
+  cppxls::xls::WriteWorkbook wb_last{fn_wb(1)};
+  cppxls::xls::WriteFont font_a{};
+  font_a.str_name = "Arial";
+  cppxls::xls::WriteFont font_b{};
+  font_b.str_name = "Calibri";
+  wb_last.vec_fonts = {std::move(font_a), std::move(font_b)};
+  if (fn_cell_xf(wb_last, cppxls::xls::SaveMode::eFull) != 1) {
+    std::println("last font index rejected for non-empty table");
+    return 1;
+  }
+  cppxls::xls::WriteWorkbook wb_past{wb_last};
+  wb_past.vec_sheets[0].vec_cells[0].u2_font = 2;
+  const auto res_past{
+      cppxls::xls::write_workbook_bytes(wb_past, cppxls::xls::SaveMode::eFull)};
+  if (res_past ||
+      res_past.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    std::println("non-empty font table accepted index past end");
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_col_limit() -> int {
+  const auto fn_cell_wb{
+      [](std::uint32_t u4_col, std::uint32_t u4_kinds)
+          -> cppxls::xls::WriteWorkbook {
+    cppxls::xls::WriteWorkbook wb{};
+    cppxls::xls::WriteSheet sheet{};
+    sheet.str_name = "S";
+    if ((u4_kinds & 1U) != 0) {
+      sheet.vec_cells.push_back(cppxls::xls::WriteCell{
+          .u4_row = 0, .u4_col = u4_col, .fp8_value = 1.0});
+    }
+    if ((u4_kinds & 2U) != 0) {
+      sheet.vec_cells.push_back(cppxls::xls::WriteCell{
+          .u4_row = 1, .u4_col = u4_col, .opt_str = std::string{"x"}});
+    }
+    if ((u4_kinds & 4U) != 0) {
+      sheet.vec_cells.push_back(cppxls::xls::WriteCell{
+          .u4_row = 2, .u4_col = u4_col,
+          .opt_formula = std::string{"=1+1"}, .fp8_value = 2.0});
+    }
+    wb.vec_sheets = {std::move(sheet)};
+    return wb;
+  }};
+  const auto fn_merge_wb{
+      [](std::uint32_t u4_c1, std::uint32_t u4_c2)
+          -> cppxls::xls::WriteWorkbook {
+    cppxls::xls::WriteWorkbook wb{};
+    cppxls::xls::WriteSheet sheet{};
+    sheet.str_name = "S";
+    sheet.vec_merges = {cppxls::core::MergeRange{0, 0, u4_c1, u4_c2}};
+    wb.vec_sheets = {std::move(sheet)};
+    return wb;
+  }};
+  constexpr std::array<std::string_view, 2> karr_mode_names{"full", "fast"};
+  std::vector<std::byte> vec_full{};
+  std::vector<std::byte> vec_fast{};
+  for (std::size_t st_m{0}; st_m < karr_mode_names.size(); ++st_m) {
+    const cppxls::xls::SaveMode e_mode{
+        st_m == 0 ? cppxls::xls::SaveMode::eFull
+                  : cppxls::xls::SaveMode::eFastWrite};
+    const std::string_view str_mode{karr_mode_names[st_m]};
+    const auto fn_rejects{[&](const cppxls::xls::WriteWorkbook& wb,
+                              std::string_view str_what) -> bool {
+      const auto res{cppxls::xls::write_workbook_bytes(wb, e_mode)};
+      if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+        std::println("mode {}: {} accepted (code {})", str_mode, str_what,
+                     res ? std::string{"ok"}
+                         : std::string{cppxls::core::to_string(
+                               res.error().u1_code)});
+        return false;
+      }
+      return true;
+    }};
+    const auto res_cells{
+        cppxls::xls::write_workbook_bytes(fn_cell_wb(255, 7), e_mode)};
+    if (!res_cells) {
+      std::println("mode {}: column 255 rejected: {}", str_mode,
+                   res_cells.error().str_message);
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_cells{open_wb(*res_cells)};
+    auto res_ws{cppxls::xls::parse_worksheet(wb_cells, 0)};
+    const cppxls::xls::Cell* p_num{
+        res_ws ? sheet_cell(*res_ws, 0, 255) : nullptr};
+    const cppxls::xls::Cell* p_str{
+        res_ws ? sheet_cell(*res_ws, 1, 255) : nullptr};
+    const cppxls::xls::Cell* p_fn{
+        res_ws ? sheet_cell(*res_ws, 2, 255) : nullptr};
+    if (p_num == nullptr || p_num->fp8_value != 1.0 || p_str == nullptr ||
+        p_fn == nullptr || !p_fn->opt_formula ||
+        cppxls::xls::cell_text(wb_cells, *p_str).str_value != "x" ||
+        cppxls::xls::worksheet_col_count(*res_ws) != 256) {
+      std::println("mode {}: column 255 roundtrip wrong", str_mode);
+      return 1;
+    }
+    const auto res_merge{
+        cppxls::xls::write_workbook_bytes(fn_merge_wb(255, 255), e_mode)};
+    if (!res_merge) {
+      std::println("mode {}: merge column 255 rejected: {}", str_mode,
+                   res_merge.error().str_message);
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_merge{open_wb(*res_merge)};
+    auto res_mws{cppxls::xls::parse_worksheet(wb_merge, 0)};
+    if (!res_mws || res_mws->vec_merges.size() != 1 ||
+        !merge_is(res_mws->vec_merges[0], 0, 0, 255, 255)) {
+      std::println("mode {}: merge column 255 roundtrip wrong", str_mode);
+      return 1;
+    }
+    for (const std::uint32_t ku4_col : {256U, 257U, 65536U, 0xFFFFFFFFU}) {
+      const std::string str_what{std::format("cell column {}", ku4_col)};
+      if (!fn_rejects(fn_cell_wb(ku4_col, 7), str_what)) {
+        return 1;
+      }
+    }
+    for (const std::uint32_t ku4_kinds : {1U, 2U, 4U}) {
+      const std::string str_what{
+          std::format("cell kinds {} column 256", ku4_kinds)};
+      if (!fn_rejects(fn_cell_wb(256, ku4_kinds), str_what)) {
+        return 1;
+      }
+    }
+    if (!fn_rejects(fn_merge_wb(0, 256), "merge c2 256") ||
+        !fn_rejects(fn_merge_wb(256, 256), "merge columns 256") ||
+        !fn_rejects(fn_merge_wb(255, 256), "merge c1 255 c2 256") ||
+        !fn_rejects(fn_merge_wb(256, 300), "merge columns past limit") ||
+        !fn_rejects(fn_merge_wb(300, 256), "merge c1 past c2") ||
+        !fn_rejects(fn_merge_wb(0xFFFFFFFFU, 0xFFFFFFFFU),
+                    "merge columns max")) {
+      return 1;
+    }
+    if (st_m == 0) {
+      cppxls::xls::WriteWorkbook wb_unsorted{fn_cell_wb(256, 7)};
+      cppxls::xls::WriteSheet& sheet{wb_unsorted.vec_sheets[0]};
+      sheet.vec_cells.push_back(
+          cppxls::xls::WriteCell{.u4_row = 3, .u4_col = 5, .fp8_value = 6.0});
+      sheet.vec_cells.insert(sheet.vec_cells.begin(),
+                             cppxls::xls::WriteCell{.u4_row = 4, .u4_col = 5,
+                                                     .fp8_value = 5.0});
+      if (!fn_rejects(wb_unsorted, "unsorted cells column 256")) {
+        return 1;
+      }
+      vec_full = *res_cells;
+    } else {
+      vec_fast = *res_cells;
+    }
+  }
+  if (vec_full != vec_fast) {
+    std::println("column 255 full bytes differ from fast: {} vs {}",
+                 vec_full.size(), vec_fast.size());
+    return 1;
+  }
+  return 0;
+}
+
+auto case_write_formula_utf8() -> int {
+  constexpr std::array<std::string_view, 7> karr_bad{
+      "=\"x\x80y\"",       "=\"\xC0\xAF\"",    "=\"\xE0\x80\xAF\"",
+      "=\"\xED\xA0\x80\"", "=\"ok\xE4\xB8\"",  "=\"\xF4\x90\x80\x80\"",
+      "=\"\xFF\""};
+  constexpr std::array<std::string_view, 5> karr_good{
+      "=\"\xE4\xB8\xAD\xE6\x96\x87\"", "=\"\xF0\x9F\x98\x80\"",
+      "=\"\xC2\x80\xDF\xBF\"", "=\"a\"&\"\xE4\xB8\xAD\"",
+      "IF(A1>0,\"\xE4\xB8\xAD\",\"small\")&\"-ok\""};
+  constexpr std::array<std::string_view, 2> karr_mode_names{"full", "fast"};
+  const auto fn_wb{[](std::string str_formula) -> cppxls::xls::WriteWorkbook {
+    cppxls::xls::WriteWorkbook wb{};
+    cppxls::xls::WriteSheet sheet{};
+    sheet.str_name = "S";
+    sheet.vec_cells = {cppxls::xls::WriteCell{
+        .u4_row = 0, .u4_col = 0, .opt_formula = std::move(str_formula),
+        .fp8_value = 0.0}};
+    wb.vec_sheets = {std::move(sheet)};
+    return wb;
+  }};
+  for (std::size_t st_bad{0}; st_bad < karr_bad.size(); ++st_bad) {
+    for (std::size_t st_m{0}; st_m < karr_mode_names.size(); ++st_m) {
+      const cppxls::xls::SaveMode e_mode{
+          st_m == 0 ? cppxls::xls::SaveMode::eFull
+                    : cppxls::xls::SaveMode::eFastWrite};
+      const std::string_view str_mode{karr_mode_names[st_m]};
+      const auto res{cppxls::xls::write_workbook_bytes(
+          fn_wb(std::string{karr_bad[st_bad]}), e_mode)};
+      if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+        std::println("mode {}: formula sample {} accepted (code {})", str_mode,
+                     st_bad,
+                     res ? std::string{"ok"}
+                         : std::string{cppxls::core::to_string(
+                               res.error().u1_code)});
+        return 1;
+      }
+    }
+  }
+  for (std::size_t st_good{0}; st_good < karr_good.size(); ++st_good) {
+    std::string_view str_body{karr_good[st_good]};
+    if (str_body.front() == '=') {
+      str_body.remove_prefix(1);
+    }
+    for (std::size_t st_m{0}; st_m < karr_mode_names.size(); ++st_m) {
+      const cppxls::xls::SaveMode e_mode{
+          st_m == 0 ? cppxls::xls::SaveMode::eFull
+                    : cppxls::xls::SaveMode::eFastWrite};
+      const std::string_view str_mode{karr_mode_names[st_m]};
+      const auto res{cppxls::xls::write_workbook_bytes(
+          fn_wb(std::string{karr_good[st_good]}), e_mode)};
+      if (!res) {
+        std::println("mode {}: good formula {} rejected: {}", str_mode,
+                     st_good, res.error().str_message);
+        return 1;
+      }
+      const cppxls::xls::Workbook wb2{open_wb(*res)};
+      auto res_ws{cppxls::xls::parse_worksheet(wb2, 0)};
+      const cppxls::xls::Cell* p{
+          res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
+      if (p == nullptr || !p->opt_formula || *p->opt_formula != str_body) {
+        std::println("mode {}: good formula {} roundtrip wrong: {}", str_mode,
+                     st_good,
+                     p && p->opt_formula ? *p->opt_formula : std::string{"?"});
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+auto case_crypt_read_pw_utf8() -> int {
+  cppxls::xls::WriteWorkbook wb{};
+  cppxls::xls::WriteSheet sheet{};
+  sheet.str_name = "S";
+  sheet.vec_cells = {cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0,
+                                             .fp8_value = 1.0}};
+  wb.vec_sheets = {std::move(sheet)};
+  const auto fn_code{[](const auto& res) -> cppxls::core::ErrorCode {
+    return res ? cppxls::core::ErrorCode::kOk : res.error().u1_code;
+  }};
+  const auto fn_want{[](std::string_view str_what,
+                        cppxls::core::ErrorCode e_got,
+                        cppxls::core::ErrorCode e_want,
+                        std::size_t st_sample) -> bool {
+    if (e_got != e_want) {
+      std::println("sample {} {}: code {} want {}", st_sample, str_what,
+                   cppxls::core::to_string(e_got),
+                   cppxls::core::to_string(e_want));
+      return false;
+    }
+    return true;
+  }};
+  const std::filesystem::path pth_enc{"xls_read_pw_enc.tmp"};
+  const std::filesystem::path pth_plain{"xls_read_pw_plain.tmp"};
+  std::error_code ec_remove{};
+  std::filesystem::remove(pth_enc, ec_remove);
+  std::filesystem::remove(pth_plain, ec_remove);
+  const auto res_plain{cppxls::xls::write_workbook_bytes(wb)};
+  const auto res_enc{cppxls::xls::write_workbook_bytes(wb, "secret")};
+  const auto res_file_enc{
+      cppxls::xls::write_workbook_file(pth_enc, wb, "secret")};
+  const auto res_file_plain{cppxls::xls::write_workbook_file(pth_plain, wb)};
+  if (!res_plain || !res_enc || !res_file_enc || !res_file_plain) {
+    std::println("fixture write failed");
+    return 1;
+  }
+  constexpr std::array<std::string_view, 5> karr_bad{
+      "\x80", "secret\xC0", "\xED\xA0\x80", "pw\xE4\xB8", "\xFF"};
+  bool b_ok{true};
+  for (std::size_t st_bad{0}; st_bad < karr_bad.size() && b_ok; ++st_bad) {
+    const std::string str_bad{karr_bad[st_bad]};
+    b_ok = fn_want("encrypted buffer full",
+                   fn_code(cppxls::xls::open_workbook_buffer(
+                       *res_enc, cppxls::xls::OpenMode::eFull, str_bad)),
+                   cppxls::core::ErrorCode::kInvalid, st_bad) &&
+           fn_want("encrypted buffer fast",
+                   fn_code(cppxls::xls::open_workbook_buffer(
+                       *res_enc, cppxls::xls::OpenMode::eFastRead, str_bad)),
+                   cppxls::core::ErrorCode::kInvalid, st_bad) &&
+           fn_want("encrypted owned",
+                   fn_code(cppxls::xls::open_workbook_owned(
+                       std::vector<std::byte>{*res_enc},
+                       cppxls::xls::OpenMode::eFull, str_bad)),
+                   cppxls::core::ErrorCode::kInvalid, st_bad) &&
+           fn_want("encrypted file",
+                   fn_code(cppxls::xls::open_workbook_file(
+                       pth_enc, cppxls::xls::OpenMode::eFull, str_bad)),
+                   cppxls::core::ErrorCode::kInvalid, st_bad) &&
+           fn_want("plain buffer",
+                   fn_code(cppxls::xls::open_workbook_buffer(
+                       *res_plain, cppxls::xls::OpenMode::eFull, str_bad)),
+                   cppxls::core::ErrorCode::kInvalid, st_bad) &&
+           fn_want("plain file",
+                   fn_code(cppxls::xls::open_workbook_file(
+                       pth_plain, cppxls::xls::OpenMode::eFull, str_bad)),
+                   cppxls::core::ErrorCode::kInvalid, st_bad);
+  }
+  if (b_ok) {
+    b_ok = fn_want("encrypted no password",
+                   fn_code(cppxls::xls::open_workbook_buffer(
+                       *res_enc, cppxls::xls::OpenMode::eFull, "")),
+                   cppxls::core::ErrorCode::kUnsupportedEncryption, 0) &&
+           fn_want("plain no password full",
+                   fn_code(cppxls::xls::open_workbook_buffer(
+                       *res_plain, cppxls::xls::OpenMode::eFull, "")),
+                   cppxls::core::ErrorCode::kOk, 0) &&
+           fn_want("plain no password fast",
+                   fn_code(cppxls::xls::open_workbook_buffer(
+                       *res_plain, cppxls::xls::OpenMode::eFastRead, "")),
+                   cppxls::core::ErrorCode::kOk, 0) &&
+           fn_want("plain no password file",
+                   fn_code(cppxls::xls::open_workbook_file(
+                       pth_plain, cppxls::xls::OpenMode::eFull, "")),
+                   cppxls::core::ErrorCode::kOk, 0);
+  }
+  const char kchr_pw[]{"pw \xE6\xB5\x8B\xE8\xAF\x95"};
+  for (const cppxls::xls::SaveMode e_save :
+       {cppxls::xls::SaveMode::eFull, cppxls::xls::SaveMode::eFastWrite}) {
+    if (!b_ok) {
+      break;
+    }
+    const auto res_e{cppxls::xls::write_workbook_bytes(wb, e_save, kchr_pw)};
+    if (!res_e) {
+      std::println("unicode password write failed: {}",
+                   res_e.error().str_message);
+      b_ok = false;
+      break;
+    }
+    for (const cppxls::xls::OpenMode e_open :
+         {cppxls::xls::OpenMode::eFull, cppxls::xls::OpenMode::eFastRead}) {
+      const auto res_o{
+          cppxls::xls::open_workbook_buffer(*res_e, e_open, kchr_pw)};
+      if (!res_o) {
+        std::println("unicode password reopen failed: {}",
+                     res_o.error().str_message);
+        b_ok = false;
+      }
+    }
+    b_ok = b_ok &&
+           fn_want("unicode password with ascii guess",
+                   fn_code(cppxls::xls::open_workbook_buffer(
+                       *res_e, cppxls::xls::OpenMode::eFull, "secret")),
+                   cppxls::core::ErrorCode::kWrongPassword, 0);
+  }
+  if (b_ok) {
+    b_ok = fn_want("file with password",
+                   fn_code(cppxls::xls::open_workbook_file(
+                       pth_enc, cppxls::xls::OpenMode::eFull, "secret")),
+                   cppxls::core::ErrorCode::kOk, 0);
+  }
+  std::filesystem::remove(pth_enc, ec_remove);
+  std::filesystem::remove(pth_plain, ec_remove);
+  return b_ok ? 0 : 1;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "xlsx_dup_lastwins") {
     return case_xlsx_dup_lastwins();
@@ -6303,6 +7306,33 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xls_sst_mixed_ascii") {
     return case_xls_sst_mixed_ascii();
+  }
+  if (str_case == "write_row_limit") {
+    return case_write_row_limit();
+  }
+  if (str_case == "write_utf8_gates") {
+    return case_write_utf8_gates();
+  }
+  if (str_case == "utf8_valid") {
+    return case_utf8_valid();
+  }
+  if (str_case == "write_sheet_name_case_dup") {
+    return case_write_sheet_name_case_dup();
+  }
+  if (str_case == "crypt_pw_length_codes") {
+    return case_crypt_pw_length_codes();
+  }
+  if (str_case == "write_font_empty_index") {
+    return case_write_font_empty_index();
+  }
+  if (str_case == "write_col_limit") {
+    return case_write_col_limit();
+  }
+  if (str_case == "write_formula_utf8") {
+    return case_write_formula_utf8();
+  }
+  if (str_case == "crypt_read_pw_utf8") {
+    return case_crypt_read_pw_utf8();
   }
   std::println("unknown case: {}", str_case);
   return 2;
