@@ -204,6 +204,12 @@ struct A1Ref {
       }
       str_out.append(core::xml_value(cur));
     } else if (*res_kind == core::XmlKind::eElem) {
+      if (core::xml_local_name(cur) == "rPh") {
+        if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+          return std::unexpected{res_skip.error()};
+        }
+        continue;
+      }
       const auto res_in{fn_read_text(cur)};
       if (!res_in) {
         return std::unexpected{res_in.error()};
@@ -250,6 +256,12 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
     return true;
   }
   return *opt_val != "0" && *opt_val != "false";
+}
+
+[[nodiscard]] auto fn_attr_set(const core::XmlCursor& cur,
+                               std::string_view str_name) -> bool {
+  const auto opt_val{core::xml_attr(cur, str_name)};
+  return opt_val && *opt_val != "0" && *opt_val != "false";
 }
 
 [[nodiscard]] auto fn_zip_open_copy(std::span<const std::byte> sp_zip)
@@ -638,10 +650,13 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
               info.u2_width = static_cast<std::uint16_t>(std::min(
                   *opt_width * 256.0 + 0.5, 65535.0));
             }
-            if (fn_attr_flag(cur, "hidden")) {
+            if (fn_attr_set(cur, "hidden")) {
               info.u2_flags |= 0x0001;
             }
-            if (fn_attr_flag(cur, "customWidth")) {
+            if (fn_attr_set(cur, "customWidth")) {
+              info.u2_flags |= 0x0002;
+            }
+            if (fn_attr_set(cur, "bestFit")) {
               info.u2_flags |= 0x0004;
             }
             ws.vec_colinfo.push_back(info);
@@ -853,6 +868,13 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
         if (*res_in == core::XmlKind::eEndElem &&
             core::xml_depth(cur) <= i_depth) {
           break;
+        }
+        if (*res_in == core::XmlKind::eElem &&
+            core::xml_local_name(cur) == "rPh") {
+          if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+            return std::unexpected{res_skip.error()};
+          }
+          continue;
         }
         if (*res_in == core::XmlKind::eElem &&
             core::xml_local_name(cur) == "t") {

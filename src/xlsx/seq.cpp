@@ -77,6 +77,12 @@ namespace {
       }
       str_out.append(core::xml_value(cur));
     } else if (*res_kind == core::XmlKind::eElem) {
+      if (core::xml_local_name(cur) == "rPh") {
+        if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+          return std::unexpected{res_skip.error()};
+        }
+        continue;
+      }
       const auto res_in{fn_read_text(cur)};
       if (!res_in) {
         return std::unexpected{res_in.error()};
@@ -348,6 +354,13 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
         if (*res_in == core::XmlKind::eEndElem &&
             core::xml_depth(cur) <= i_depth) {
           break;
+        }
+        if (*res_in == core::XmlKind::eElem &&
+            core::xml_local_name(cur) == "rPh") {
+          if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+            return std::unexpected{res_skip.error()};
+          }
+          continue;
         }
         if (*res_in == core::XmlKind::eElem &&
             core::xml_local_name(cur) == "t") {

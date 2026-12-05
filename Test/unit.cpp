@@ -2916,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 172> karr_cases{
+constexpr std::array<std::string_view, 173> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3026,7 +3026,8 @@ constexpr std::array<std::string_view, 172> karr_cases{
     "xlsx_open_pw_utf8",
     "xml_depth_limit",
     "xml_scan_conformance",
-    "xml_scan_surface"
+    "xml_scan_surface",
+    "xlsx_read_semantics"
 };
 
 auto case_crypt_vectors() -> int {
@@ -8396,6 +8397,301 @@ auto case_xml_scan_surface() -> int {
   return b_ok ? 0 : 1;
 }
 
+struct ReadSemColRow {
+  std::string_view str_label{};
+  std::string_view str_col{};
+  std::uint16_t u2_want{0};
+};
+
+constexpr auto karr_col_flag_rows{std::to_array<ReadSemColRow>({
+    {"no-flags", "<col min=\"1\" max=\"1\" width=\"9\"/>", 0x0000},
+    {"hidden-1", "<col min=\"2\" max=\"2\" width=\"9\" hidden=\"1\"/>",
+     0x0001},
+    {"custom-width-1",
+     "<col min=\"3\" max=\"3\" width=\"9\" customWidth=\"1\"/>", 0x0002},
+    {"hidden-and-custom",
+     "<col min=\"4\" max=\"4\" width=\"9\" hidden=\"1\" customWidth=\"1\"/>",
+     0x0003},
+    {"explicit-false",
+     "<col min=\"5\" max=\"6\" width=\"9\" hidden=\"0\" customWidth=\"false\"/>",
+     0x0000},
+    {"hidden-true", "<col min=\"7\" max=\"7\" width=\"9\" hidden=\"true\"/>",
+     0x0001},
+    {"hidden-no-width", "<col min=\"8\" max=\"8\" hidden=\"1\"/>", 0x0001},
+    {"best-fit-1", "<col min=\"9\" max=\"9\" width=\"9\" bestFit=\"1\"/>",
+     0x0004},
+    {"all-three",
+     "<col min=\"10\" max=\"10\" width=\"9\" hidden=\"1\" customWidth=\"1\" "
+     "bestFit=\"1\"/>",
+     0x0007},
+})};
+
+struct ReadSemRstRow {
+  std::string_view str_label{};
+  std::string_view str_rst{};
+  std::string_view str_want{};
+};
+
+constexpr auto karr_phonetic_rows{std::to_array<ReadSemRstRow>({
+    {"after-plain",
+     "<t>\xE6\x9C\xAC\xE6\x96\x87</t><rPh sb=\"0\" eb=\"2\">"
+     "<t>\xE3\x82\xB7\xE3\x83\xA7\xE3\x82\xA6\xE3\x83\xA1\xE3\x82\xA4</t>"
+     "</rPh>",
+     "\xE6\x9C\xAC\xE6\x96\x87"},
+    {"after-runs",
+     "<r><rPr b=\"1\"/><t>\xE5\xAF\x8C</t></r><r><t>\xE6\x96\x87\xE6\x9C"
+     "\xAC</t></r><rPh sb=\"0\" eb=\"3\"><t>\xE3\x83\x95\xE3\x83\x86\xE3\x82"
+     "\xAD\xE3\x82\xB9\xE3\x83\x88</t></rPh>",
+     "\xE5\xAF\x8C\xE6\x96\x87\xE6\x9C\xAC"},
+    {"self-closing",
+     "<t>\xE6\x9C\xAC\xE6\x96\x87</t><rPh sb=\"0\" eb=\"0\"/>",
+     "\xE6\x9C\xAC\xE6\x96\x87"},
+    {"phonetic-pr",
+     "<phoneticPr fontId=\"0\"/><t>\xE6\x9D\xB1\xE4\xBA\xAC\xE9\x83\xBD"
+     "</t><rPh sb=\"0\" eb=\"3\"><t>\xE3\x83\x88\xE3\x82\xA6\xE3\x82\xAD"
+     "\xE3\x83\xA7\xE3\x82\xA6\xE3\x83\x88</t></rPh>",
+     "\xE6\x9D\xB1\xE4\xBA\xAC\xE9\x83\xBD"},
+    {"run-after-phonetic",
+     "<t>\xE6\x9C\xAC\xE6\x96\x87</t><rPh sb=\"0\" eb=\"2\">"
+     "<t>\xE3\x82\xB7\xE3\x83\xA7\xE3\x82\xA6\xE3\x83\xA1\xE3\x82\xA4</t>"
+     "</rPh><r><t>\xE5\xB0\xBE</t></r>",
+     "\xE6\x9C\xAC\xE6\x96\x87\xE5\xB0\xBE"},
+    {"nested-phonetic",
+     "<rPh sb=\"0\" eb=\"2\"><t>\xE3\x82\xAB\xE3\x83\x8A</t>"
+     "<rPh sb=\"0\" eb=\"1\"><t>\xE3\x83\x8A</t></rPh></rPh>"
+     "<t>\xE6\x9C\xAC\xE4\xBD\x93</t>",
+     "\xE6\x9C\xAC\xE4\xBD\x93"},
+    {"phonetic-entities",
+     "<t>\xE5\x80\xA4</t><rPh sb=\"0\" eb=\"1\"><t>&amp;<![CDATA["
+     "\xE3\x82\xAB\xE3\x83\x8A]]></t></rPh>",
+     "\xE5\x80\xA4"},
+})};
+
+auto case_xlsx_read_semantics() -> int {
+  bool b_ok{true};
+  constexpr std::array<cppxls::xls::OpenMode, 2> karr_modes{
+      cppxls::xls::OpenMode::eFull, cppxls::xls::OpenMode::eFastRead};
+  {
+    std::string str_cols{};
+    for (const ReadSemColRow& row : karr_col_flag_rows) {
+      str_cols += row.str_col;
+    }
+    XlsxSpec spec{};
+    spec.str_sheet1 =
+        "<cols>" + str_cols + "</cols>"
+        "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>";
+    for (const cppxls::xls::OpenMode e_mode : karr_modes) {
+      const std::string_view kstr_mode{
+          e_mode == cppxls::xls::OpenMode::eFull ? "full" : "fast"};
+      auto res{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec), e_mode)};
+      if (!res) {
+        std::println(std::cerr, "full mode {} open failed: {}", kstr_mode,
+                     res.error().str_message);
+        b_ok = false;
+        continue;
+      }
+      const auto res_ws{cppxls::xls::parse_worksheet(*res, 0)};
+      if (!res_ws) {
+        std::println(std::cerr, "full mode {} sheet failed: {}", kstr_mode,
+                     res_ws.error().str_message);
+        b_ok = false;
+        continue;
+      }
+      if (res_ws->vec_colinfo.size() != karr_col_flag_rows.size()) {
+        std::println(std::cerr, "full mode {} colinfo count {} want {}",
+                     kstr_mode, res_ws->vec_colinfo.size(),
+                     karr_col_flag_rows.size());
+        b_ok = false;
+        continue;
+      }
+      for (std::size_t st_i{0}; st_i < karr_col_flag_rows.size(); ++st_i) {
+        const cppxls::xls::ColInfoRec& info{res_ws->vec_colinfo[st_i]};
+        const std::uint16_t ku2_want{karr_col_flag_rows[st_i].u2_want};
+        if (info.u2_flags != ku2_want) {
+          std::println(std::cerr,
+                       "full mode {} col flags {}: got {:#06x} want {:#06x}",
+                       kstr_mode, karr_col_flag_rows[st_i].str_label,
+                       info.u2_flags, ku2_want);
+          b_ok = false;
+        }
+      }
+    }
+  }
+  {
+    const std::size_t kst_rows{karr_phonetic_rows.size()};
+    std::string str_sst{};
+    std::string str_row_sst{};
+    std::string str_row_inline{};
+    for (std::size_t st_i{0}; st_i < kst_rows; ++st_i) {
+      const ReadSemRstRow& row{karr_phonetic_rows[st_i]};
+      const char kchr_col{static_cast<char>('A' + st_i)};
+      str_sst += "<si>" + std::string{row.str_rst} + "</si>";
+      str_row_sst += std::format(
+          "<c r=\"{}1\" t=\"s\"><v>{}</v></c>", kchr_col, st_i);
+      str_row_inline += std::format(
+          "<c r=\"{}2\" t=\"inlineStr\"><is>{}</is></c>", kchr_col,
+          row.str_rst);
+    }
+    XlsxSpec spec{};
+    spec.str_sst = std::move(str_sst);
+    spec.str_sheet1 =
+        "<sheetData><row r=\"1\">" + str_row_sst + "</row><row r=\"2\">" +
+        str_row_inline + "</row></sheetData>";
+    std::vector<std::string> vec_full{};
+    std::vector<std::string> vec_seq{};
+    for (const cppxls::xls::OpenMode e_mode : karr_modes) {
+      const std::string_view kstr_mode{
+          e_mode == cppxls::xls::OpenMode::eFull ? "full" : "fast"};
+      auto res{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec), e_mode)};
+      if (!res) {
+        std::println(std::cerr, "full mode {} open failed: {}", kstr_mode,
+                     res.error().str_message);
+        b_ok = false;
+        continue;
+      }
+      if (res->vec_sst.size() != kst_rows) {
+        std::println(std::cerr, "full mode {} sst count {} want {}",
+                     kstr_mode, res->vec_sst.size(), kst_rows);
+        b_ok = false;
+        continue;
+      }
+      for (std::size_t st_i{0}; st_i < kst_rows; ++st_i) {
+        const ReadSemRstRow& row{karr_phonetic_rows[st_i]};
+        if (res->vec_sst[st_i] != row.str_want) {
+          std::println(std::cerr,
+                       "full mode {} sst {}: got [{}] want [{}]", kstr_mode,
+                       row.str_label, fn_scan_trace_esc(res->vec_sst[st_i]),
+                       fn_scan_trace_esc(row.str_want));
+          b_ok = false;
+        }
+      }
+      const auto res_ws{cppxls::xls::parse_worksheet(*res, 0)};
+      if (!res_ws) {
+        std::println(std::cerr, "full mode {} sheet failed: {}", kstr_mode,
+                     res_ws.error().str_message);
+        b_ok = false;
+        continue;
+      }
+      const auto fn_cells_ok = [&](std::uint32_t u4_row,
+                                   std::string_view str_host) {
+        for (std::size_t st_i{0}; st_i < kst_rows; ++st_i) {
+          const ReadSemRstRow& row{karr_phonetic_rows[st_i]};
+          const cppxls::xls::Cell* p_cell{
+              sheet_cell(*res_ws, u4_row, static_cast<std::uint32_t>(st_i))};
+          if (p_cell == nullptr) {
+            std::println(std::cerr, "full mode {} cell {} {} missing",
+                         kstr_mode, str_host, row.str_label);
+            b_ok = false;
+            continue;
+          }
+          const std::string str_got{
+              cppxls::xls::cell_text(*res, *p_cell).str_value};
+          if (e_mode == cppxls::xls::OpenMode::eFull) {
+            vec_full.push_back(str_got);
+          }
+          if (str_got != row.str_want) {
+            std::println(std::cerr,
+                         "full mode {} cell {} {}: got [{}] want [{}]",
+                         kstr_mode, str_host, row.str_label,
+                         fn_scan_trace_esc(str_got),
+                         fn_scan_trace_esc(row.str_want));
+            b_ok = false;
+          }
+        }
+      };
+      fn_cells_ok(0, "sst");
+      fn_cells_ok(1, "inline");
+    }
+    auto res{cppxls::xlsx::seq_open_owned(make_xlsx(spec), {})};
+    if (!res) {
+      std::println(std::cerr, "seq open failed: {}",
+                   res.error().str_message);
+      b_ok = false;
+    } else {
+      cppxls::xlsx::SeqStream& stream{*res};
+      const auto res_sheet{cppxls::xlsx::seq_sheet_next(stream)};
+      if (!res_sheet || !*res_sheet) {
+        std::println(std::cerr, "seq sheet missing");
+        b_ok = false;
+      } else {
+        for (std::size_t st_n{0}; st_n < kst_rows * 2; ++st_n) {
+          const bool b_sst{st_n < kst_rows};
+          const std::string_view kstr_host{b_sst ? "sst" : "inline"};
+          const std::uint32_t ku4_row{b_sst ? 0U : 1U};
+          const ReadSemRstRow& row{karr_phonetic_rows[st_n % kst_rows]};
+          const auto res_cell{cppxls::xlsx::seq_cell_next(stream)};
+          if (!res_cell || !*res_cell) {
+            std::println(std::cerr, "seq cell {} {} missing", kstr_host,
+                         row.str_label);
+            b_ok = false;
+            continue;
+          }
+          const std::string str_got{(*res_cell)->str_text};
+          vec_seq.push_back(str_got);
+          if ((*res_cell)->u4_row != ku4_row) {
+            std::println(std::cerr, "seq cell {} {}: row {} want {}",
+                         kstr_host, row.str_label, (*res_cell)->u4_row,
+                         ku4_row);
+            b_ok = false;
+          }
+          if (str_got != row.str_want) {
+            std::println(std::cerr, "seq cell {} {}: got [{}] want [{}]",
+                         kstr_host, row.str_label, fn_scan_trace_esc(str_got),
+                         fn_scan_trace_esc(row.str_want));
+            b_ok = false;
+          }
+        }
+        const auto res_end{cppxls::xlsx::seq_cell_next(stream)};
+        if (!res_end || res_end->has_value()) {
+          std::println(std::cerr, "seq trailing cell");
+          b_ok = false;
+        }
+      }
+    }
+    if (vec_full.size() == kst_rows * 2 && vec_seq.size() == kst_rows * 2 &&
+        vec_full != vec_seq) {
+      for (std::size_t st_n{0}; st_n < vec_full.size(); ++st_n) {
+        if (vec_full[st_n] != vec_seq[st_n]) {
+          std::println(std::cerr, "full/seq differ at {} {}: full [{}] seq [{}]",
+                       st_n < kst_rows ? "sst" : "inline",
+                       karr_phonetic_rows[st_n % kst_rows].str_label,
+                       fn_scan_trace_esc(vec_full[st_n]),
+                       fn_scan_trace_esc(vec_seq[st_n]));
+          b_ok = false;
+        }
+      }
+    }
+  }
+  {
+    XlsxSpec spec{};
+    spec.str_sst = "<si><t>a</t><rPh sb=\"0\" eb=\"1\"><t>b</t></si>";
+    spec.str_sheet1 =
+        "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row></sheetData>";
+    for (const cppxls::xls::OpenMode e_mode : karr_modes) {
+      const std::string_view kstr_mode{
+          e_mode == cppxls::xls::OpenMode::eFull ? "full" : "fast"};
+      auto res{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec), e_mode)};
+      if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+        const std::string_view kstr_code{
+            res ? std::string_view{"no error"}
+                : cppxls::core::to_string(res.error().u1_code)};
+        std::println(std::cerr, "full mode {} unclosed rPh: code {}", kstr_mode,
+                     kstr_code);
+        b_ok = false;
+      }
+    }
+    auto res{cppxls::xlsx::seq_open_owned(make_xlsx(spec), {})};
+    if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+      const std::string_view kstr_code{
+          res ? std::string_view{"no error"}
+              : cppxls::core::to_string(res.error().u1_code)};
+      std::println(std::cerr, "seq unclosed rPh: code {}", kstr_code);
+      b_ok = false;
+    }
+  }
+  return b_ok ? 0 : 1;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "xlsx_dup_lastwins") {
     return case_xlsx_dup_lastwins();
@@ -8914,6 +9210,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xml_scan_surface") {
     return case_xml_scan_surface();
+  }
+  if (str_case == "xlsx_read_semantics") {
+    return case_xlsx_read_semantics();
   }
   std::println("unknown case: {}", str_case);
   return 2;
