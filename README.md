@@ -47,7 +47,7 @@ xls 与 xlsx 入口各自独立暴露，共享同一套数据模型（`cppxls::x
 - BIFF5/BIFF8 全局与工作表解析：BOF 校验、SST（含跨 CONTINUE 状态机：字符相位/富文本 run/注音扩展/代理对）、RK/MULRK/MULBLANK/BLANK、LABEL/LABELSST/RSTRING、FORMULA 四类结果（数值/字符串/布尔/错误）、MERGEDCELLS 区间存储（支持整行/整列合并）、COLINFO/DEFCOLWIDTH/WINDOW1/DATEMODE/CODEPAGE
 - 公式读取：FORMULA rgce RPN 解码为 A1 文本（`Cell::opt_formula`），覆盖算术/比较/连接运算符（含 Excel 一元负号先于幂的优先级）、相对·绝对·R1C1 偏移引用、区域、交集/并集、字符串/布尔/错误字面量、tAttr（含 choose 跳表）/tMem 占位/宏调用名，内建函数表 190+ 项（索引 0–367，按 OpenOffice Excel 格式文档勘定）；共享公式（SHAREDFMLA）与数组公式（ARRAY）经 tExp/tTbl 延迟回填，缓存值与公式文本并存；无法识别的 token 组合优雅降级为仅保留缓存值
 - 编码：UTF-16LE（代理对配对、非法码元 U+FFFD 兜底）、BIFF8 压缩串恒 Latin-1、BIFF5 按 CODEPAGE 码页解码（cp1252 查内置码表；其余码页在 Windows 上走系统码页转换，非法字节出一个 U+FFFD 且不吞掉后续字节；非 Windows 平台回落 Latin-1，ADR-0007）
-- 稀疏网格存储（内存正比于实际单元格数）、单元覆写末胜语义、空表 0×0 维度
+- 稀疏网格存储（内存正比于实际单元格数）、单元覆写末胜语义、空表 0×0 维度；行上界取实际出现的单元格、ROW 记录与合并区的最大行号，列上界取单元格与合并区的最大列号，DIMENSIONS 记录不参与，缺失或声明的范围与实际单元格不符时单元格照常读出，与 xlrd 一致（[MS-XLS] 2.1.7.20.5 把 Dimensions 列为工作表子流的必选记录，但读取方对不合规文件的处理规范未作规定）；只有 ROW 记录、没有单元格的表本库计为非空并按 ROW 行号给出行数，xlrd 为 0×0，见 ARCHITECTURE 第六节
 - 只读快速模式 `OpenMode::eFastRead`：跳过字体解码（FORMAT/XF 保留，格式链完整），实测 1.1–2.6 倍提速，双模式单元格数据一致
 - 字体读取：`FontInfo`（名称/高度/粗细/颜色/属性位 italic·strike·outline·shadow/上下标/下划线/字族/字符集）+ `cell_font()` 经 XF 索引解析单元格字体
 
@@ -97,9 +97,9 @@ xls 与 xlsx 入口各自独立暴露，共享同一套数据模型（`cppxls::x
 
 **质量基线**
 
-- 175 个合成单元测试（BIFF/CFB + ZIP/OOXML + ECMA-376 加密 KAT/回环 + xlsx 写出回环/四型/结构/校验门/跨格式 + 基准语料双格式×双路径对拍（含 xls 侧 SST 压缩形态断言） + XML 扫描器门用例/XML 1.0 符合性用例（名字符表、CDATA 字符、字符引用回车、属性 CRLF 折算）/XML 嵌套深度上限用例/XML 放行面用例（文本与属性值的 UTF-8 与 `Char`、注释、处理指令、XML 声明、根后 Misc、名字上限、数字字符引用、限定名取值）/xlsx 读取语义用例（列旗标 hidden/customWidth/bestFit、注音段不计入单元格文本——共享字符串与内联字符串两种宿主） + BIFF5 码页用例（cp936 / cp1251 / cp1252 解码、非法字节 U+FFFD、公式串字面量与跨 CONTINUE 续接） + 未排序/重复坐标网格 + SST 混合段解码 + SST 压缩段批量快路径（边界集、跨 CONTINUE、富文本 run 与注音扩展、随机串对拍） + xls 写出行列上限/UTF-8 校验门/大小写查重/密码长度错误码/空字体表索引 + xls 读侧密码 UTF-8 门 + xlsx 三打开入口加密用例矩阵/密码 UTF-8 门（含 seq 三入口））+ 三编排 ctest 全绿（含加密向量/回环/错误路径用例）
+- 176 个合成单元测试（BIFF/CFB + ZIP/OOXML + ECMA-376 加密 KAT/回环 + xlsx 写出回环/四型/结构/校验门/跨格式 + 基准语料双格式×双路径对拍（含 xls 侧 SST 压缩形态断言） + XML 扫描器门用例/XML 1.0 符合性用例（名字符表、CDATA 字符、字符引用回车、属性 CRLF 折算）/XML 嵌套深度上限用例/XML 放行面用例（文本与属性值的 UTF-8 与 `Char`、注释、处理指令、XML 声明、根后 Misc、名字上限、数字字符引用、限定名取值）/xlsx 读取语义用例（列旗标 hidden/customWidth/bestFit、注音段不计入单元格文本——共享字符串与内联字符串两种宿主） + BIFF5 码页用例（cp936 / cp1251 / cp1252 解码、非法字节 U+FFFD、公式串字面量与跨 CONTINUE 续接） + 未排序/重复坐标网格 + SST 混合段解码 + SST 压缩段批量快路径（边界集、跨 CONTINUE、富文本 run 与注音扩展、随机串对拍） + xls 维度记录用例（缺 DIMENSIONS、行列上界偏小、声明为零、记录体残缺、位置在单元格之后） + xls 写出行列上限/UTF-8 校验门/大小写查重/密码长度错误码/空字体表索引 + xls 读侧密码 UTF-8 门 + xlsx 三打开入口加密用例矩阵/密码 UTF-8 门（含 seq 三入口））+ 三编排 ctest 全绿（含加密向量/回环/错误路径用例，以及与 xlrd 的合成对拍：DIMENSIONS 缺失、行或列上界偏小、声明偏大四种形态逐格并比行列数，只有 ROW 记录的形态只比单元格值）
 - openpyxl 3.1.5 交叉对拍：xlsx 单元格/布尔/错误/合并区逐项一致，全/快两模式输出一致；xlsx 写出产物经 openpyxl 读取逐值一致（含 Unicode/转义/布尔/错误串/隐藏表）；msoffcrypto-tool 加密对拍：其 Agile 加密器产出的加密 xlsx 经本库解密输出与明文逐行一致，错/缺密码路径行为正确
 - 加密交叉对拍：msoffcrypto-tool 独立解密本库写出的加密文件，Workbook 流与明文写出逐字节一致（lbPlyPos 位移除外）；msoffcrypto 仓库两枚真实 Excel 加密样本（XOR、RC4 CryptoAPI）解析输出与解密后明文逐行一致
-- 与 xlrd 2.0.2 交叉对拍：读取结果与写出文件回读逐项 1:1 一致（含字体表/单元格字体映射/公式缓存值）
+- 与 xlrd 2.0.2 交叉对拍：单元格值、类型、合并区、字体表/单元格字体映射/公式缓存值与写出文件回读逐项 1:1 一致；行列计数的取值口径与 xlrd 有一处已知差异（只有 ROW 记录的表），见 ARCHITECTURE 第六节
 - xlwt 1.3.0 真文件公式冒烟：SUM/IF/ROUND/MAX/MIN/COUNT、一元负号、百分比、比较、字符串连接等 RPN 解码与源公式一致
 - 十九轮结构化代码审查（14 维度扫描 + 边界穷举），记录见 `code_review.md`（第十九轮为 ro 门面批：#62 错误码映射错位、#63 numFmt formatCode 属性漏读两处实证缺陷修复）

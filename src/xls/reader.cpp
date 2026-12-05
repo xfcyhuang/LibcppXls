@@ -755,9 +755,6 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
   const auto fn_store{
       [&](std::uint32_t ku4_row, std::uint32_t ku4_col,
           bool b_span) -> Cell* {
-        if (ku4_row > ku2_maxrow || ku4_col > ku4_maxcol) {
-          return nullptr;
-        }
         if (ku4_row >= ws.vec_rows.size()) {
           ws.vec_rows.resize(ku4_row + 1);
         }

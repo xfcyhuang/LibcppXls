@@ -3167,7 +3167,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 175> karr_cases{
+constexpr std::array<std::string_view, 176> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3280,7 +3280,8 @@ constexpr std::array<std::string_view, 175> karr_cases{
     "xml_scan_surface",
     "xlsx_read_semantics",
     "biff5_codepage",
-    "xls_sst_compressed_batch"
+    "xls_sst_compressed_batch",
+    "xls_dims_mismatch"
 };
 
 auto case_crypt_vectors() -> int {
@@ -9633,6 +9634,173 @@ auto case_xlsx_read_semantics() -> int {
   return b_ok ? 0 : 1;
 }
 
+auto case_xls_dims_mismatch() -> int {
+  struct DimsCell {
+    std::uint32_t u4_row{0};
+    std::uint32_t u4_col{0};
+    std::string_view str_want{};
+  };
+  constexpr std::array<DimsCell, 13> karr_want{{
+      {0, 1, "1.5"},
+      {2, 0, "alpha"},
+      {2, 3, "beta"},
+      {2, 4, "\xE4\xB8\xAD\xE6\x96\x87"},
+      {3, 1, "7"},
+      {4, 0, "1"},
+      {4, 1, "1.25"},
+      {4, 2, "3"},
+      {5, 5, "true"},
+      {6, 0, "#ERR"},
+      {7, 4, "5"},
+      {9, 6, ""},
+      {11, 1, ""}}};
+  const auto fn_dims{[](std::uint16_t u2_rw_mac, std::uint16_t u2_col_mac,
+                         std::size_t st_body) -> std::vector<std::byte> {
+    ByteBuilder bb;
+    bb.u4(0).u4(u2_rw_mac).u2(0).u2(u2_col_mac).u2(0);
+    std::vector<std::byte> vec_body{bb.take()};
+    vec_body.resize(st_body);
+    return rec(0x0200, std::move(vec_body));
+  }};
+  const auto fn_book{[](const std::vector<std::byte>& vec_dims,
+                         bool b_dims_first) -> std::vector<std::byte> {
+    ByteBuilder bb_sst;
+    bb_sst.u4(2).u4(2);
+    bb_sst.u2(5).u1(0).raw("alpha");
+    bb_sst.u2(2).u1(1).u2(0x4E2D).u2(0x6587);
+    const std::vector<std::byte> vec_sst{rec(0x00FC, bb_sst.take())};
+    const std::uint32_t ku4_pos{static_cast<std::uint32_t>(
+        bof_globals().size() + 13 + vec_sst.size() + 4 + (kStPad + 4))};
+    ByteBuilder bb_number;
+    bb_number.u2(0).u2(1).u2(0).f8(1.5);
+    ByteBuilder bb_labelsst_a;
+    bb_labelsst_a.u2(2).u2(0).u2(0).u4(0);
+    ByteBuilder bb_label;
+    bb_label.u2(2).u2(3).u2(0).u2(4).u1(0).raw("beta");
+    ByteBuilder bb_labelsst_b;
+    bb_labelsst_b.u2(2).u2(4).u2(0).u4(1);
+    ByteBuilder bb_rk;
+    bb_rk.u2(3).u2(1).u2(0).u4(0x1E);
+    ByteBuilder bb_mulrk;
+    bb_mulrk.u2(4).u2(0);
+    for (const std::uint32_t ku4_rk :
+         std::array<std::uint32_t, 3>{0x06, 0x3FF40000, 0x0E}) {
+      bb_mulrk.u2(0).u4(ku4_rk);
+    }
+    bb_mulrk.u2(2);
+    ByteBuilder bb_bool_true;
+    bb_bool_true.u2(5).u2(5).u2(0).u1(1).u1(0);
+    ByteBuilder bb_bool_err;
+    bb_bool_err.u2(6).u2(0).u2(0).u1(0x7F).u1(1);
+    ByteBuilder bb_formula;
+    bb_formula.u2(7).u2(4).u2(0).f8(5.0).u2(0).u4(0).u2(3).u1(0x1E).u2(5);
+    ByteBuilder bb_blank;
+    bb_blank.u2(9).u2(6).u2(0);
+    ByteBuilder bb_merged;
+    bb_merged.u2(1).u2(11).u2(12).u2(1).u2(2);
+    std::vector<std::vector<std::byte>> vec_sheet;
+    vec_sheet.push_back(bof_sheet());
+    if (b_dims_first) {
+      vec_sheet.push_back(vec_dims);
+    }
+    vec_sheet.push_back(rec(0x0203, bb_number.take()));
+    vec_sheet.push_back(rec(0x00FD, bb_labelsst_a.take()));
+    vec_sheet.push_back(rec(0x0204, bb_label.take()));
+    vec_sheet.push_back(rec(0x00FD, bb_labelsst_b.take()));
+    vec_sheet.push_back(rec(0x027E, bb_rk.take()));
+    vec_sheet.push_back(rec(0x00BD, bb_mulrk.take()));
+    vec_sheet.push_back(rec(0x0205, bb_bool_true.take()));
+    vec_sheet.push_back(rec(0x0205, bb_bool_err.take()));
+    vec_sheet.push_back(rec(0x0006, bb_formula.take()));
+    vec_sheet.push_back(rec(0x0201, bb_blank.take()));
+    vec_sheet.push_back(rec(0x00E5, bb_merged.take()));
+    if (!b_dims_first) {
+      vec_sheet.push_back(vec_dims);
+    }
+    vec_sheet.push_back(eof_rec());
+    return join({bof_globals(), boundsheet(ku4_pos), vec_sst, eof_rec(),
+                 pad_rec(kStPad), join(std::move(vec_sheet))});
+  }};
+  const auto fn_check{[&](std::string_view str_label,
+                          std::vector<std::byte> vec_dims,
+                          bool b_dims_first) -> std::size_t {
+    const std::vector<std::byte> vec_ole{
+        make_ole(fn_book(vec_dims, b_dims_first), default_spec())};
+    const cppxls::xls::Workbook wb_full{
+        open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
+    const cppxls::xls::Workbook wb_fast{
+        open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFastRead)};
+    auto res_full{cppxls::xls::parse_worksheet(wb_full, 0)};
+    auto res_fast{cppxls::xls::parse_worksheet(wb_fast, 0)};
+    if (!res_full || !res_fast) {
+      std::println("dims {}: parse failed: {}", str_label,
+                   !res_full ? res_full.error().str_message
+                             : res_fast.error().str_message);
+      return 1;
+    }
+    std::size_t st_bad{0};
+    const cppxls::xls::Worksheet& ws_full{*res_full};
+    if (!worksheets_equal(*res_full, *res_fast)) {
+      std::println("dims {}: fast mode differs from full mode", str_label);
+      st_bad += 1;
+    }
+    const std::size_t kst_rows{
+        cppxls::xls::worksheet_row_count(ws_full)};
+    const std::size_t kst_cols{
+        cppxls::xls::worksheet_col_count(ws_full)};
+    if (kst_rows != 13 || kst_cols != 7) {
+      std::println("dims {}: rows {} cols {} want 13 7", str_label, kst_rows,
+                   kst_cols);
+      st_bad += 1;
+    }
+    std::size_t st_cells{0};
+    for (const cppxls::xls::RowData& row_data : ws_full.vec_rows) {
+      st_cells += row_data.vec_cells.size();
+    }
+    if (st_cells != karr_want.size()) {
+      std::println("dims {}: cells {} want {}", str_label, st_cells,
+                   karr_want.size());
+      st_bad += 1;
+    }
+    for (const DimsCell& cell_want : karr_want) {
+      const cppxls::xls::Cell* p_cell{
+          sheet_cell(ws_full, cell_want.u4_row, cell_want.u4_col)};
+      if (p_cell == nullptr) {
+        std::println("dims {}: cell ({},{}) missing", str_label,
+                     cell_want.u4_row, cell_want.u4_col);
+        st_bad += 1;
+        continue;
+      }
+      const std::string str_got{
+          cppxls::xls::cell_text(wb_full, *p_cell).str_value};
+      if (str_got != cell_want.str_want) {
+        std::println("dims {}: cell ({},{}) got [{}] want [{}]", str_label,
+                     cell_want.u4_row, cell_want.u4_col, str_got,
+                     cell_want.str_want);
+        st_bad += 1;
+      }
+    }
+    const cppxls::xls::Cell* p_anchor{sheet_cell(ws_full, 11, 1)};
+    if (p_anchor == nullptr || p_anchor->u4_rowspan != 2
+        || p_anchor->u4_colspan != 2) {
+      std::println("dims {}: merge anchor span wrong", str_label);
+      st_bad += 1;
+    }
+    return st_bad;
+  }};
+  std::size_t st_bad{0};
+  st_bad += fn_check("missing", {}, false);
+  st_bad += fn_check("row-low", fn_dims(2, 7, 14), true);
+  st_bad += fn_check("col-low", fn_dims(13, 2, 14), true);
+  st_bad += fn_check("both-low", fn_dims(1, 1, 14), true);
+  st_bad += fn_check("zero", fn_dims(0, 0, 14), true);
+  st_bad += fn_check("oversize", fn_dims(40, 30, 14), true);
+  st_bad += fn_check("after-cells", fn_dims(13, 7, 14), false);
+  st_bad += fn_check("body-empty", fn_dims(13, 7, 0), true);
+  st_bad += fn_check("body-short", fn_dims(13, 7, 4), true);
+  return st_bad == 0 ? 0 : 1;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "xlsx_dup_lastwins") {
     return case_xlsx_dup_lastwins();
@@ -10160,6 +10328,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xls_sst_compressed_batch") {
     return case_xls_sst_compressed_batch();
+  }
+  if (str_case == "xls_dims_mismatch") {
+    return case_xls_dims_mismatch();
   }
   std::println("unknown case: {}", str_case);
   return 2;
