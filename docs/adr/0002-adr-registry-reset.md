@@ -1,5 +1,7 @@
 # ADR 登记处重置至 docs/adr/
 
+> 被删理由的重新落档见 ADR-0005。
+
 架构决策记录从 `ARCHITECTURE.md ## 七` 的表格迁移至 `docs/adr/` 顺序编号文件（`NNNN-slug.md`），编号从 0001 重新开始；旧表全部记录（原 ADR-001~046）**不迁移**，随迁移整节删除，README 与 code_review.md 中的旧编号引用一并清理——旧决策仅存于 git 历史。
 
 ## Considered Options

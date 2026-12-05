@@ -1,5 +1,7 @@
 # XML 解析换自研 tag 级流式扫描器，放弃「零手写解析」原则
 
+> 深度上限、有意分歧清单、libxml2 回滚路径与内存安全约束由 ADR-0008 定稿。
+
 `core::xml_*`（`src/core/xml.{hpp,cpp}`）的内部实现由 libxml2 xmlReader 换为自研 OOXML 子集 tag 级流式扫描器：拉取事件语义（ElemOpen 自闭合单事件/EndElem/Text/End/Error；注释·PI·decl 跳过；CDATA 归 Text；根外文本不产事件）与原实现逐点对齐。`XmlCursor` 内部状态即扫描器状态，公共 API 签名冻结——`src/xlsx/seq.cpp`、`src/xlsx/reader.cpp`、`src/core/ooxml_crypt.cpp` 三个消费方零改动。
 
 ## Considered Options

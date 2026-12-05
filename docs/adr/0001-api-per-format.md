@@ -1,5 +1,7 @@
 # API 按格式分治，不建统一门面，删除 src/ro
 
+> 数据模型的归属与引擎间依赖由 ADR-0004 落实。
+
 xls 与 xlsx 的读、写四种入口各自独立暴露（`cppxls::xls::open_workbook_*` / `write_workbook_*` 与 `cppxls::xlsx::open_xlsx_*` / `write_workbook_*`），共享同一 `Workbook` 数据模型但命名空间分治；不新建跨格式的上层统一（读+写）门面——为此删除已建成的统一只读门面 `src/ro`（连同其测试与基准）。
 
 ## Considered Options
