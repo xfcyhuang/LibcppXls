@@ -361,9 +361,21 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   return {};
 }
 
+[[nodiscard]] auto fn_check_password(std::string_view str_password)
+    -> core::Result<void> {
+  if (str_password.empty() || core::utf8_valid(str_password)) {
+    return {};
+  }
+  return fn_fail(core::ErrorCode::kInvalid,
+                 "xlsx: password has invalid utf-8");
+}
+
 [[nodiscard]] auto fn_seq_prepare(std::vector<std::byte> vec_data,
                                   std::string_view str_password)
     -> core::Result<std::vector<std::byte>> {
+  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
+    return std::unexpected{res_pw.error()};
+  }
   if (looks_like_zip(vec_data)) {
     if (!str_password.empty()) {
       return fn_fail(core::ErrorCode::kUnsupportedEncryption,
@@ -602,6 +614,9 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
 
 auto seq_open_file(const std::filesystem::path& pth_file,
                    std::string_view str_password) -> core::Result<SeqStream> {
+  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
+    return std::unexpected{res_pw.error()};
+  }
   auto res_data{core::read_file_bytes(pth_file)};
   if (!res_data) {
     return std::unexpected{res_data.error()};

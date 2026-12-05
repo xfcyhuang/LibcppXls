@@ -14,7 +14,8 @@ xls 与 xlsx 入口各自独立暴露，共享同一套数据模型（`cppxls::x
 
 - `.xls` 读取：`cppxls::xls::open_workbook_file/buffer/owned`（可选 `OpenMode` 快速模式、密码）
 - `.xls` 写出：`cppxls::xls::write_workbook_bytes/file`（可选 `SaveMode`、密码）
-- `.xlsx` 读取：`cppxls::xlsx::open_xlsx_file/buffer/owned`（同一 `OpenMode` 语义，带密码重载解密 ECMA-376 加密工作簿）；容器嗅探 `looks_like_zip`/`looks_like_xlsx`
+- `.xlsx` 读取：`cppxls::xlsx::open_xlsx_file/buffer/owned`，三者同一签名，首参分别为路径、内存缓冲（拷贝一份）与数据所有权（零拷贝移交），其后 `OpenMode e_mode = OpenMode::eFull`（同一 `OpenMode` 语义）与 `std::string_view str_password = {}` 均可省略；三个入口共用同一份实现，均能解密 ECMA-376 加密工作簿：数据是 zip 容器即按明文解析，否则按加密包（OLE 容器）用密码解密后进同一管线；容器嗅探 `looks_like_zip`/`looks_like_xlsx`
+- `.xlsx` 打开密码：`open_xlsx_*` 与 `seq_*` 六个入口同一套规则——密码为空串（`open_xlsx_*` 亦可省略该参数）按未给密码处理；给明文工作簿传非空密码报 `kUnsupportedEncryption`，加密工作簿不给密码报 `kUnsupportedEncryption`、密码错误报 `kWrongPassword`，密码含非法 UTF-8 报 `kInvalid`（不以 U+FFFD 替换后的密码参与解密）；两个文件入口在读文件之前先校验密码，路径不存在而密码非法时同样报 `kInvalid`
 - `.xlsx` 写出：`cppxls::xlsx::write_workbook_bytes/file`（`WriteWorkbook` 写侧模型：值四型 + 表名/可见性/date1904 结构必需件；`SaveMode`/密码重载随后续能力落地）
 - 工作表解析统一入口：`cppxls::xls::parse_worksheet(wb, idx)`——按 `wb.b_xlsx` 自动分流到 xlsx 管线，`cell_text`/`cell_font`/行列计数等消费端对两种格式通用
 
@@ -26,10 +27,10 @@ xls 与 xlsx 入口各自独立暴露，共享同一套数据模型（`cppxls::x
 - OOXML 部件解析：`[Content_Types].xml` Override 表、`xl/workbook.xml`（表名/顺序/可见性/activeTab/date1904）、`xl/_rels/workbook.xml.rels`（相对/绝对/`..`/百分号编码路径归一化）、`sharedStrings.xml`（含富文本 `<r>` runs 拼接、实体解码）、`styles.xml`（fonts/numFmts/cellXfs 映射到 `FontInfo`/`FormatInfo`/`XfInfo`；快速模式 `eFastRead` 仅解析 numFmts+cellXfs、跳过字体——记录计数与体积大头，格式链保留）
 - 工作表：A1 坐标解析（行至 1048576、列至 XFD）、`t` 六型（n/s/str/inlineStr/b/e）、OOXML 错误串到 BIFF 错误码映射（未知错误 0xFF）、`<f>` 公式文本（去前导 `=`）、共享公式主从回填（encode_rpn→decode_rpn_member 相对引用重锚定，BIFF 256 列外引用降级为主公式原文）、`<mergeCell>` 锚点 span、`<cols>`/`sheetFormatPr` 列宽（×256 存储惯例）
 - 产出结构与 BIFF 管线逐项同构：行升序连续、行内列升序、`b_empty` 0×0 空表、稀疏网格、`cell_text`/`cell_font` 直接可用
-- **顺序流式极速读取（`src/xlsx/seq.hpp`，`cppxls::xlsx::seq_open_file/buffer/owned` + `seq_sheet_next` + `seq_cell_next`）**：forward-only 游标，只许顺序消费、无随机访问。跳过网格构建（无有序 map/连续行向量）、样式、共享公式重锚定与 `</sheetData>` 之后全部内容；属性零拷贝、数值 `<v>` 即时 `from_chars` 解析不落字符串、SST 文本以 `string_view` 直读（视图有效期至下一次 `seq_*` 调用）。分层基准见上节（数值稠密 1.60×、稀疏远端 91×、SST 1.38×、富文本 1.05×），全/快语义与完整管线一致（单测覆盖）
+- **顺序流式极速读取（`src/xlsx/seq.hpp`，`cppxls::xlsx::seq_open_file/buffer/owned` + `seq_sheet_next` + `seq_cell_next`）**：forward-only 游标，只许顺序消费、无随机访问。跳过网格构建（无有序 map/连续行向量）、样式、共享公式重锚定与 `</sheetData>` 之后全部内容；属性零拷贝、数值 `<v>` 即时 `from_chars` 解析不落字符串、SST 文本以 `string_view` 直读（视图有效期至下一次 `seq_*` 调用）。分层基准见上节（数值稠密 1.60×、稀疏远端 91×、SST 1.38×、富文本 1.05×），全/快语义与完整管线一致（单测覆盖）；带密码即解密打开 ECMA-376 加密工作簿，密码规则与 `open_xlsx_*` 一致
 - 内存与性能基线：xlsx 打开仅持压缩包单份副本（`Workbook::sp_xlsx_zip` 缓存已解析的中央目录，多表解析零重拷）；网格构建按"deque 收集 + 稳定排序 + 重复坐标末胜去重"单遍完成（无逐格树节点分配）；ECMA-376 KDF 全程复用单一哈希器、包解密复用单一 AES 密钥表并整段批量 ECB；已知边界：`vec_rows` 连续到最大行，xlsx 尺度下远端单格最坏可致 ~32MB 空 RowData（与 BIFF 语义对齐的既定权衡）；xlsx 路径下 `vec_stream` 为空
 - XML 解析为自研 OOXML 子集 tag 级流式扫描器（`core/xml.hpp` 拉取事件模型，ADR-0003）：与 libxml2 xmlReader 事件流/判集对拍一致（夹具 + 全语料部件 + 488 截断切点零分歧）；重复属性/闭标签栈匹配/`]]>`/控制字符/根后杂质/未定义实体/DOCTYPE 拒，EOL 规范化与属性空白折算按 XML 1.0；错误映射 `kParse` 携带字节偏移；对完整管线与 seq 双路径生效（dense −35%/−43%，sst −64%，rich −66%）
-- **xlsx 加密读取（ECMA-376，`core/ooxml_crypt`）**：OLE 容器（EncryptionInfo + EncryptedPackage 流）+ 密码解密为 zip 后进原 xlsx 管线。Agile（4.4，Excel 2010+：SHA-1/256/512 KDF + AES-128/192/256 CBC 分段解密，段 IV = H(keySalt + u32le(i))）与 Standard（3.x/4.2，Excel 2007：SHA-1 50000 迭代 + X.2 扩展 + AES-ECB）两代全支持；块密钥、迭代序（H(u32le(i)+h)）与 msoffcrypto-tool 逐字节一致，已知答案向量内置于单测；密码错误报 `kWrongPassword`、未给密码报 `kUnsupportedEncryption`、Extensible（4.3）报不支持
+- **xlsx 加密读取（ECMA-376，`core/ooxml_crypt`）**：OLE 容器（EncryptionInfo + EncryptedPackage 流）+ 密码解密为 zip 后进原 xlsx 管线。Agile（4.4，Excel 2010+：SHA-1/256/512 KDF + AES-128/192/256 CBC 分段解密，段 IV = H(keySalt + u32le(i))）与 Standard（3.x/4.2，Excel 2007：SHA-1 50000 迭代 + X.2 扩展 + AES-ECB）两代全支持；块密钥、迭代序（H(u32le(i)+h)）与 msoffcrypto-tool 逐字节一致，已知答案向量内置于单测；`open_xlsx_file/buffer/owned` 三个入口与 seq 入口均可打开加密工作簿，密码错误报 `kWrongPassword`、未给密码报 `kUnsupportedEncryption`、Extensible（4.3）报不支持
 - 边界：xlsx 跨表引用公式按原文保留；Agile 数据完整性 HMAC 校验跳过（可选字段）
 
 **写出管线（`src/xlsx`，.xlsx 写出一期·仅值）**
@@ -95,7 +96,7 @@ xls 与 xlsx 入口各自独立暴露，共享同一套数据模型（`cppxls::x
 
 **质量基线**
 
-- 167 个合成单元测试（BIFF/CFB + ZIP/OOXML + ECMA-376 加密 KAT/回环 + xlsx 写出回环/四型/结构/校验门/跨格式 + 基准语料双格式×双路径对拍 + XML 扫描器门用例 + 未排序/重复坐标网格 + SST 混合段解码 + xls 写出行列上限/UTF-8 校验门/大小写查重/密码长度错误码/空字体表索引 + xls 读侧密码 UTF-8 门）+ 三编排 ctest 全绿（含加密向量/回环/错误路径用例）
+- 169 个合成单元测试（BIFF/CFB + ZIP/OOXML + ECMA-376 加密 KAT/回环 + xlsx 写出回环/四型/结构/校验门/跨格式 + 基准语料双格式×双路径对拍 + XML 扫描器门用例 + 未排序/重复坐标网格 + SST 混合段解码 + xls 写出行列上限/UTF-8 校验门/大小写查重/密码长度错误码/空字体表索引 + xls 读侧密码 UTF-8 门 + xlsx 三打开入口加密用例矩阵/密码 UTF-8 门（含 seq 三入口））+ 三编排 ctest 全绿（含加密向量/回环/错误路径用例）
 - openpyxl 3.1.5 交叉对拍：xlsx 单元格/布尔/错误/合并区逐项一致，全/快两模式输出一致；xlsx 写出产物经 openpyxl 读取逐值一致（含 Unicode/转义/布尔/错误串/隐藏表）；msoffcrypto-tool 加密对拍：其 Agile 加密器产出的加密 xlsx 经本库解密输出与明文逐行一致，错/缺密码路径行为正确
 - 加密交叉对拍：msoffcrypto-tool 独立解密本库写出的加密文件，Workbook 流与明文写出逐字节一致（lbPlyPos 位移除外）；msoffcrypto 仓库两枚真实 Excel 加密样本（XOR、RC4 CryptoAPI）解析输出与解密后明文逐行一致
 - 与 xlrd 2.0.2 交叉对拍：读取结果与写出文件回读逐项 1:1 一致（含字体表/单元格字体映射/公式缓存值）

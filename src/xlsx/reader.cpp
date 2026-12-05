@@ -1326,6 +1326,36 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   return core::xml_open(*res_bytes);
 }
 
+[[nodiscard]] auto fn_check_password(std::string_view str_password)
+    -> core::Result<void> {
+  if (str_password.empty() || core::utf8_valid(str_password)) {
+    return {};
+  }
+  return fn_fail(core::ErrorCode::kInvalid,
+                 "xlsx: password has invalid utf-8");
+}
+
+[[nodiscard]] auto fn_open_xlsx(std::vector<std::byte> vec_data,
+                                OpenMode e_mode,
+                                std::string_view str_password)
+    -> core::Result<Workbook> {
+  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
+    return std::unexpected{res_pw.error()};
+  }
+  if (looks_like_zip(vec_data)) {
+    if (!str_password.empty()) {
+      return fn_fail(core::ErrorCode::kUnsupportedEncryption,
+                     "xlsx: file is not encrypted");
+    }
+    return load_xlsx(std::move(vec_data), e_mode);
+  }
+  auto res_plain{xlsx_container_to_zip(std::move(vec_data), str_password)};
+  if (!res_plain) {
+    return std::unexpected{res_plain.error()};
+  }
+  return load_xlsx(std::move(*res_plain), e_mode);
+}
+
 }
 
 auto looks_like_zip(std::span<const std::byte> sp_data) -> bool {
@@ -1376,13 +1406,8 @@ auto load_styles_numfmt(const ZipFile& zf, std::string_view str_part,
   return fn_walk_numfmt(*res_cur, vec_formats, vec_xfs);
 }
 
-auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode,
-               std::optional<std::u16string> str16_pw)
+auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode)
     -> core::Result<Workbook> {
-  if (str16_pw) {
-    return fn_fail(core::ErrorCode::kUnsupportedEncryption,
-                   "xlsx: file is not encrypted");
-  }
   Workbook wb;
   auto res_zf{zip_open_owned(std::move(vec_zip))};
   if (!res_zf) {
@@ -1502,41 +1527,25 @@ auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode,
 
 auto open_xlsx_file(const std::filesystem::path& pth_file, OpenMode e_mode,
                     std::string_view str_password) -> core::Result<Workbook> {
+  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
+    return std::unexpected{res_pw.error()};
+  }
   auto res_data{core::read_file_bytes(pth_file)};
   if (!res_data) {
     return std::unexpected{res_data.error()};
   }
-  return load_xlsx(std::move(*res_data), e_mode,
-                   str_password.empty()
-                       ? std::optional<std::u16string>{}
-                       : std::optional<std::u16string>{
-                             core::encode_utf16(str_password)});
+  return fn_open_xlsx(std::move(*res_data), e_mode, str_password);
 }
 
 auto open_xlsx_buffer(std::span<const std::byte> sp_data, OpenMode e_mode,
                       std::string_view str_password) -> core::Result<Workbook> {
-  std::vector<std::byte> vec_data{sp_data.begin(), sp_data.end()};
-  return load_xlsx(std::move(vec_data), e_mode,
-                   str_password.empty()
-                       ? std::optional<std::u16string>{}
-                       : std::optional<std::u16string>{
-                             core::encode_utf16(str_password)});
+  return fn_open_xlsx(std::vector<std::byte>{sp_data.begin(), sp_data.end()},
+                      e_mode, str_password);
 }
 
 auto open_xlsx_owned(std::vector<std::byte> vec_data, OpenMode e_mode,
                      std::string_view str_password) -> core::Result<Workbook> {
-  if (looks_like_zip(vec_data)) {
-    return load_xlsx(std::move(vec_data), e_mode,
-                     str_password.empty()
-                         ? std::optional<std::u16string>{}
-                         : std::optional<std::u16string>{
-                               core::encode_utf16(str_password)});
-  }
-  auto res_plain{xlsx_container_to_zip(std::move(vec_data), str_password)};
-  if (!res_plain) {
-    return std::unexpected{res_plain.error()};
-  }
-  return load_xlsx(std::move(*res_plain), e_mode, {});
+  return fn_open_xlsx(std::move(vec_data), e_mode, str_password);
 }
 
 auto xlsx_container_to_zip(std::vector<std::byte> vec_data,

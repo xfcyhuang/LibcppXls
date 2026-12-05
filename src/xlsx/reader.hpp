@@ -25,22 +25,22 @@ using xls::OpenMode;
 
 [[nodiscard]] auto looks_like_xlsx(std::span<const std::byte> sp_data) -> bool;
 
-[[nodiscard]] auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode,
-                             std::optional<std::u16string> str16_pw)
+[[nodiscard]] auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode)
     -> core::Result<Workbook>;
 
 [[nodiscard]] auto open_xlsx_file(const std::filesystem::path& pth_file,
-                                  OpenMode e_mode, std::string_view str_password)
+                                  OpenMode e_mode = OpenMode::eFull,
+                                  std::string_view str_password = {})
     -> core::Result<Workbook>;
 
 [[nodiscard]] auto open_xlsx_buffer(std::span<const std::byte> sp_data,
-                                    OpenMode e_mode,
-                                    std::string_view str_password)
+                                    OpenMode e_mode = OpenMode::eFull,
+                                    std::string_view str_password = {})
     -> core::Result<Workbook>;
 
 [[nodiscard]] auto open_xlsx_owned(std::vector<std::byte> vec_data,
-                                   OpenMode e_mode,
-                                   std::string_view str_password)
+                                   OpenMode e_mode = OpenMode::eFull,
+                                   std::string_view str_password = {})
     -> core::Result<Workbook>;
 
 [[nodiscard]] auto parse_xlsx_worksheet(const Workbook& wb, std::size_t st_idx)

@@ -2916,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 167> karr_cases{
+constexpr std::array<std::string_view, 169> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3021,7 +3021,9 @@ constexpr std::array<std::string_view, 167> karr_cases{
     "write_font_empty_index",
     "write_col_limit",
     "write_formula_utf8",
-    "crypt_read_pw_utf8"
+    "crypt_read_pw_utf8",
+    "xlsx_open_entries",
+    "xlsx_open_pw_utf8"
 };
 
 auto case_crypt_vectors() -> int {
@@ -6830,6 +6832,403 @@ auto case_crypt_read_pw_utf8() -> int {
   return b_ok ? 0 : 1;
 }
 
+constexpr std::array<std::string_view, 3> karr_xlsx_open_entries{"file",
+                                                                 "buffer",
+                                                                 "owned"};
+
+constexpr std::array<std::string_view, 2> karr_xlsx_open_families{
+    "open_xlsx", "seq"};
+
+struct XlsxOpenSample {
+  std::string_view str_name{};
+  std::vector<std::byte> vec_data{};
+  std::string str_pw{};
+  std::filesystem::path pth_file{};
+};
+
+struct XlsxOpenSamples {
+  std::array<XlsxOpenSample, 3> arr_samples{};
+};
+
+struct XlsxOpenCase {
+  std::string_view str_name{};
+  std::size_t st_sample{0};
+  std::string_view str_pw{};
+  cppxls::core::ErrorCode e_want{cppxls::core::ErrorCode::kOk};
+  bool b_default{false};
+};
+
+[[nodiscard]] auto fn_xlsx_open_samples_build(
+    const std::vector<std::byte>& vec_zip, std::string_view str_pw_agile,
+    std::string_view str_pw_std, std::string_view str_prefix)
+    -> XlsxOpenSamples {
+  XlsxOpenSamples samples{};
+  samples.arr_samples[0] =
+      XlsxOpenSample{.str_name = "plain", .vec_data = vec_zip};
+  samples.arr_samples[1] = XlsxOpenSample{
+      .str_name = "agile",
+      .vec_data = t_agile_ole(vec_zip, str_pw_agile, 64),
+      .str_pw = std::string{str_pw_agile}};
+  samples.arr_samples[2] = XlsxOpenSample{
+      .str_name = "standard",
+      .vec_data = t_std_ole(vec_zip, str_pw_std),
+      .str_pw = std::string{str_pw_std}};
+  for (XlsxOpenSample& sample : samples.arr_samples) {
+    sample.pth_file = std::filesystem::path{
+        std::format("{}_{}.tmp", str_prefix, sample.str_name)};
+  }
+  return samples;
+}
+
+[[nodiscard]] auto fn_xlsx_open_samples_write(const XlsxOpenSamples& samples)
+    -> bool {
+  for (const XlsxOpenSample& sample : samples.arr_samples) {
+    std::error_code ec_remove{};
+    std::filesystem::remove(sample.pth_file, ec_remove);
+    const auto res{
+        cppxls::core::write_file_bytes(sample.pth_file, sample.vec_data)};
+    if (!res) {
+      std::println("fixture write failed: {}", res.error().str_message);
+      return false;
+    }
+  }
+  return true;
+}
+
+auto fn_xlsx_open_samples_remove(const XlsxOpenSamples& samples) -> void {
+  for (const XlsxOpenSample& sample : samples.arr_samples) {
+    std::error_code ec_remove{};
+    std::filesystem::remove(sample.pth_file, ec_remove);
+  }
+}
+
+[[nodiscard]] auto fn_xlsx_open_entry(
+    std::size_t st_entry, const XlsxOpenSample& sample,
+    cppxls::xls::OpenMode e_mode, std::string_view str_pw)
+    -> cppxls::core::Result<cppxls::xls::Workbook> {
+  if (st_entry == 0) {
+    return cppxls::xlsx::open_xlsx_file(sample.pth_file, e_mode, str_pw);
+  }
+  if (st_entry == 1) {
+    return cppxls::xlsx::open_xlsx_buffer(sample.vec_data, e_mode, str_pw);
+  }
+  return cppxls::xlsx::open_xlsx_owned(
+      std::vector<std::byte>{sample.vec_data}, e_mode, str_pw);
+}
+
+[[nodiscard]] auto fn_xlsx_open_default(std::size_t st_entry,
+                                        const XlsxOpenSample& sample,
+                                        bool b_with_mode)
+    -> cppxls::core::Result<cppxls::xls::Workbook> {
+  if (st_entry == 0) {
+    return b_with_mode
+               ? cppxls::xlsx::open_xlsx_file(
+                     sample.pth_file, cppxls::xls::OpenMode::eFull)
+               : cppxls::xlsx::open_xlsx_file(sample.pth_file);
+  }
+  if (st_entry == 1) {
+    return b_with_mode
+               ? cppxls::xlsx::open_xlsx_buffer(
+                     sample.vec_data, cppxls::xls::OpenMode::eFull)
+               : cppxls::xlsx::open_xlsx_buffer(sample.vec_data);
+  }
+  return b_with_mode
+             ? cppxls::xlsx::open_xlsx_owned(
+                   std::vector<std::byte>{sample.vec_data},
+                   cppxls::xls::OpenMode::eFull)
+             : cppxls::xlsx::open_xlsx_owned(
+                   std::vector<std::byte>{sample.vec_data});
+}
+
+[[nodiscard]] auto fn_xlsx_open_code(const auto& res)
+    -> cppxls::core::ErrorCode {
+  return res ? cppxls::core::ErrorCode::kOk : res.error().u1_code;
+}
+
+[[nodiscard]] auto fn_xlsx_open_code_is(std::string_view str_what,
+                                        cppxls::core::ErrorCode e_got,
+                                        cppxls::core::ErrorCode e_want)
+    -> bool {
+  if (e_got != e_want) {
+    std::println("{}: code {} want {}", str_what,
+                 cppxls::core::to_string(e_got),
+                 cppxls::core::to_string(e_want));
+    return false;
+  }
+  return true;
+}
+
+[[nodiscard]] auto fn_xlsx_open_check(
+    std::string_view str_what,
+    cppxls::core::Result<cppxls::xls::Workbook> res,
+    cppxls::core::ErrorCode e_want) -> bool {
+  if (!fn_xlsx_open_code_is(str_what, fn_xlsx_open_code(res), e_want)) {
+    return false;
+  }
+  if (!res) {
+    return true;
+  }
+  if (!res->b_xlsx || res->vec_sheets.size() != 1) {
+    std::println("{}: workbook shape wrong", str_what);
+    return false;
+  }
+  const auto res_ws{cppxls::xls::parse_worksheet(*res, 0)};
+  const cppxls::xls::Cell* p_a1{res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
+  const cppxls::xls::Cell* p_b1{res_ws ? sheet_cell(*res_ws, 0, 1) : nullptr};
+  if (p_a1 == nullptr || p_a1->fp8_value != 7.25 || p_b1 == nullptr ||
+      !p_b1->opt_str || *p_b1->opt_str != "enc") {
+    std::println("{}: cell content wrong", str_what);
+    return false;
+  }
+  return true;
+}
+
+[[nodiscard]] auto fn_seq_open_entry(std::size_t st_entry,
+                                     const XlsxOpenSample& sample,
+                                     std::string_view str_pw)
+    -> cppxls::core::Result<cppxls::xlsx::SeqStream> {
+  if (st_entry == 0) {
+    return cppxls::xlsx::seq_open_file(sample.pth_file, str_pw);
+  }
+  if (st_entry == 1) {
+    return cppxls::xlsx::seq_open_buffer(sample.vec_data, str_pw);
+  }
+  return cppxls::xlsx::seq_open_owned(
+      std::vector<std::byte>{sample.vec_data}, str_pw);
+}
+
+[[nodiscard]] auto fn_seq_open_check(
+    std::string_view str_what,
+    cppxls::core::Result<cppxls::xlsx::SeqStream> res,
+    cppxls::core::ErrorCode e_want) -> bool {
+  if (!fn_xlsx_open_code_is(str_what, fn_xlsx_open_code(res), e_want)) {
+    return false;
+  }
+  if (!res) {
+    return true;
+  }
+  const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res)};
+  if (!res_sheet || !*res_sheet || **res_sheet != "Sheet1") {
+    std::println("{}: seq sheet wrong", str_what);
+    return false;
+  }
+  const auto res_a1{cppxls::xlsx::seq_cell_next(*res)};
+  if (!res_a1 || !*res_a1 || (*res_a1)->u4_row != 0 ||
+      (*res_a1)->u4_col != 0 || (*res_a1)->fp8_value != 7.25) {
+    std::println("{}: seq cell A1 wrong", str_what);
+    return false;
+  }
+  const auto res_b1{cppxls::xlsx::seq_cell_next(*res)};
+  if (!res_b1 || !*res_b1 || (*res_b1)->u4_col != 1 ||
+      (*res_b1)->str_text != "enc") {
+    std::println("{}: seq cell B1 wrong", str_what);
+    return false;
+  }
+  return true;
+}
+
+auto case_xlsx_open_entries() -> int {
+  XlsxSpec spec{};
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\"><c r=\"A1\"><v>7.25</v></c>"
+      "<c r=\"B1\" t=\"inlineStr\"><is><t>enc</t></is></c></row></sheetData>";
+  const XlsxOpenSamples samples{fn_xlsx_open_samples_build(
+      make_xlsx(spec), "pw1", "pw2", "xlsx_open_entries")};
+  constexpr std::array<XlsxOpenCase, 8> karr_matrix{{
+      {.str_name = "no password",
+       .st_sample = 0,
+       .str_pw = "",
+       .e_want = cppxls::core::ErrorCode::kOk,
+       .b_default = true},
+      {.str_name = "password given",
+       .st_sample = 0,
+       .str_pw = "pw",
+       .e_want = cppxls::core::ErrorCode::kUnsupportedEncryption},
+      {.str_name = "correct password",
+       .st_sample = 1,
+       .str_pw = "pw1",
+       .e_want = cppxls::core::ErrorCode::kOk},
+      {.str_name = "wrong password",
+       .st_sample = 1,
+       .str_pw = "nope",
+       .e_want = cppxls::core::ErrorCode::kWrongPassword},
+      {.str_name = "no password",
+       .st_sample = 1,
+       .str_pw = "",
+       .e_want = cppxls::core::ErrorCode::kUnsupportedEncryption,
+       .b_default = true},
+      {.str_name = "correct password",
+       .st_sample = 2,
+       .str_pw = "pw2",
+       .e_want = cppxls::core::ErrorCode::kOk},
+      {.str_name = "wrong password",
+       .st_sample = 2,
+       .str_pw = "nope",
+       .e_want = cppxls::core::ErrorCode::kWrongPassword},
+      {.str_name = "no password",
+       .st_sample = 2,
+       .str_pw = "",
+       .e_want = cppxls::core::ErrorCode::kUnsupportedEncryption,
+       .b_default = true},
+  }};
+  if (!fn_xlsx_open_samples_write(samples)) {
+    fn_xlsx_open_samples_remove(samples);
+    return 1;
+  }
+  bool b_ok{true};
+  for (const XlsxOpenCase& row : karr_matrix) {
+    const XlsxOpenSample& sample{samples.arr_samples[row.st_sample]};
+    for (std::size_t st_entry{0};
+         st_entry < karr_xlsx_open_entries.size(); ++st_entry) {
+      const std::string str_what{std::format(
+          "{} entry {}: {}", sample.str_name,
+          karr_xlsx_open_entries[st_entry], row.str_name)};
+      b_ok = fn_xlsx_open_check(
+                 str_what,
+                 fn_xlsx_open_entry(st_entry, sample,
+                                    cppxls::xls::OpenMode::eFull, row.str_pw),
+                 row.e_want) &&
+             b_ok;
+      if (row.e_want == cppxls::core::ErrorCode::kOk) {
+        b_ok = fn_xlsx_open_check(
+                   str_what + " fast read",
+                   fn_xlsx_open_entry(st_entry, sample,
+                                      cppxls::xls::OpenMode::eFastRead,
+                                      row.str_pw),
+                   row.e_want) &&
+               b_ok;
+      }
+      if (!row.b_default) {
+        continue;
+      }
+      for (const bool b_with_mode : {true, false}) {
+        b_ok = fn_xlsx_open_check(
+                   std::format("{} [{}]", str_what,
+                               b_with_mode ? "password argument omitted"
+                                           : "mode and password omitted"),
+                   fn_xlsx_open_default(st_entry, sample, b_with_mode),
+                   row.e_want) &&
+               b_ok;
+      }
+    }
+  }
+  fn_xlsx_open_samples_remove(samples);
+  return b_ok ? 0 : 1;
+}
+
+auto case_xlsx_open_pw_utf8() -> int {
+  XlsxSpec spec{};
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\"><c r=\"A1\"><v>7.25</v></c>"
+      "<c r=\"B1\" t=\"inlineStr\"><is><t>enc</t></is></c></row></sheetData>";
+  const char kchr_pw[]{"pw \xE6\xB5\x8B\xE8\xAF\x95"};
+  const XlsxOpenSamples samples{fn_xlsx_open_samples_build(
+      make_xlsx(spec), kchr_pw, kchr_pw, "xlsx_open_pw_utf8")};
+  constexpr std::array<std::string_view, 5> karr_bad{
+      "\x80", "secret\xC0", "\xED\xA0\x80", "pw\xE4\xB8", "\xFF"};
+  const XlsxOpenSample missing{
+      .str_name = "missing",
+      .vec_data = {},
+      .str_pw = {},
+      .pth_file = "xlsx_open_pw_utf8_missing.tmp"};
+  std::error_code ec_remove{};
+  std::filesystem::remove(missing.pth_file, ec_remove);
+  if (!fn_xlsx_open_samples_write(samples)) {
+    fn_xlsx_open_samples_remove(samples);
+    return 1;
+  }
+  const auto fn_check{
+      [&](std::string_view str_what, std::size_t st_family,
+          std::size_t st_entry, const XlsxOpenSample& sample,
+          std::string_view str_pw, cppxls::core::ErrorCode e_want) -> bool {
+        if (st_family == 0) {
+          return fn_xlsx_open_check(
+              str_what,
+              fn_xlsx_open_entry(st_entry, sample,
+                                 cppxls::xls::OpenMode::eFull, str_pw),
+              e_want);
+        }
+        return fn_seq_open_check(
+            str_what, fn_seq_open_entry(st_entry, sample, str_pw), e_want);
+      }};
+  bool b_ok{true};
+  for (std::size_t st_bad{0}; st_bad < karr_bad.size(); ++st_bad) {
+    for (const XlsxOpenSample& sample : samples.arr_samples) {
+      for (std::size_t st_family{0};
+           st_family < karr_xlsx_open_families.size(); ++st_family) {
+        for (std::size_t st_entry{0};
+             st_entry < karr_xlsx_open_entries.size(); ++st_entry) {
+          b_ok = fn_check(
+                     std::format(
+                         "invalid utf8 password sample {} on {} {} entry {}",
+                         st_bad, sample.str_name,
+                         karr_xlsx_open_families[st_family],
+                         karr_xlsx_open_entries[st_entry]),
+                     st_family, st_entry, sample,
+                     std::string{karr_bad[st_bad]},
+                     cppxls::core::ErrorCode::kInvalid) &&
+                 b_ok;
+        }
+      }
+    }
+  }
+  for (std::size_t st_sample{1}; st_sample < samples.arr_samples.size();
+       ++st_sample) {
+    const XlsxOpenSample& sample{samples.arr_samples[st_sample]};
+    for (std::size_t st_family{0};
+         st_family < karr_xlsx_open_families.size(); ++st_family) {
+      for (std::size_t st_entry{0};
+           st_entry < karr_xlsx_open_entries.size(); ++st_entry) {
+        const std::string str_what{std::format(
+            "unicode password on {} {} entry {}", sample.str_name,
+            karr_xlsx_open_families[st_family],
+            karr_xlsx_open_entries[st_entry])};
+        b_ok = fn_check(str_what, st_family, st_entry, sample, kchr_pw,
+                        cppxls::core::ErrorCode::kOk) &&
+               b_ok;
+        b_ok = fn_check(str_what + " with ascii guess", st_family, st_entry,
+                        sample, "pw ",
+                        cppxls::core::ErrorCode::kWrongPassword) &&
+               b_ok;
+      }
+    }
+  }
+  for (std::size_t st_family{0}; st_family < karr_xlsx_open_families.size();
+       ++st_family) {
+    for (std::size_t st_entry{0}; st_entry < karr_xlsx_open_entries.size();
+         ++st_entry) {
+      b_ok = fn_check(
+                 std::format("unicode password on plain {} entry {}",
+                             karr_xlsx_open_families[st_family],
+                             karr_xlsx_open_entries[st_entry]),
+                 st_family, st_entry, samples.arr_samples[0], kchr_pw,
+                 cppxls::core::ErrorCode::kUnsupportedEncryption) &&
+             b_ok;
+    }
+    b_ok = fn_check(
+               std::format(
+                   "missing path with invalid utf8 password sample 0 on {} "
+                   "entry file",
+                   karr_xlsx_open_families[st_family]),
+               st_family, 0, missing, std::string{karr_bad[0]},
+               cppxls::core::ErrorCode::kInvalid) &&
+           b_ok;
+    b_ok = fn_check(
+               std::format(
+                   "missing path with a valid password on {} entry file",
+                   karr_xlsx_open_families[st_family]),
+               st_family, 0, missing, "pw", cppxls::core::ErrorCode::kOpen) &&
+           b_ok;
+    b_ok = fn_check(
+               std::format("missing path without password on {} entry file",
+                           karr_xlsx_open_families[st_family]),
+               st_family, 0, missing, "", cppxls::core::ErrorCode::kOpen) &&
+           b_ok;
+  }
+  fn_xlsx_open_samples_remove(samples);
+  return b_ok ? 0 : 1;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "xlsx_dup_lastwins") {
     return case_xlsx_dup_lastwins();
@@ -7333,6 +7732,12 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "crypt_read_pw_utf8") {
     return case_crypt_read_pw_utf8();
+  }
+  if (str_case == "xlsx_open_entries") {
+    return case_xlsx_open_entries();
+  }
+  if (str_case == "xlsx_open_pw_utf8") {
+    return case_xlsx_open_pw_utf8();
   }
   std::println("unknown case: {}", str_case);
   return 2;
