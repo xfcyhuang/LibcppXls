@@ -3167,7 +3167,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 177> karr_cases{
+constexpr std::array<std::string_view, 180> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3281,7 +3281,8 @@ constexpr std::array<std::string_view, 177> karr_cases{
     "xlsx_read_semantics",
     "biff5_codepage",
     "xls_sst_compressed_batch",
-    "xls_dims_mismatch", "formula_percent_depth"
+    "xls_dims_mismatch", "formula_percent_depth", "xlsx_write_zip_overflow",
+    "xlsx_write_eol_roundtrip", "xlsx_seq_part_missing"
 };
 
 auto case_crypt_vectors() -> int {
@@ -6959,6 +6960,39 @@ auto case_xlsx_write_invalid() -> int {
     std::println("bad utf8 name accepted");
     return 1;
   }
+  constexpr std::array<std::string_view, 7> karr_after_eol{
+      "\t\x80", "a\n\xC0\xAF", "\r\xED\xA0\x80", "\t\xF5", "x\t\ry\xE4\xB8",
+      "\n\x80", "a\tb\xFF"};
+  for (const std::string_view kstr_bad : karr_after_eol) {
+    wb_bad = wb_ok;
+    wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+    wb_bad.vec_sheets[0].vec_cells[0].str_text = std::string{kstr_bad};
+    if (!write_rejects(wb_bad)) {
+      std::print("invalid utf-8 after tab/newline/cr accepted:");
+      for (const char ch : kstr_bad) {
+        std::print(" {:02X}", static_cast<unsigned char>(ch));
+      }
+      std::println("");
+      return 1;
+    }
+  }
+  wb_bad = wb_ok;
+  wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wb_bad.vec_sheets[0].vec_cells[0].str_text =
+      "a\t\xE4\xB8\xAD\nb\r\xF0\x9F\x98\x80";
+  if (write_rejects(wb_bad)) {
+    std::println("valid utf-8 after tab/newline/cr rejected");
+    return 1;
+  }
+  cppxls::xlsx::WriteWorkbook wb_many;
+  wb_many.vec_sheets.resize(65001);
+  for (std::size_t st_i{0}; st_i < wb_many.vec_sheets.size(); ++st_i) {
+    wb_many.vec_sheets[st_i].str_name = std::format("S{}", st_i);
+  }
+  if (!write_rejects(wb_many)) {
+    std::println("too many sheets accepted");
+    return 1;
+  }
   return 0;
 }
 
@@ -7063,6 +7097,352 @@ auto case_xlsx_write_file() -> int {
     return 1;
   }
   return 0;
+}
+
+auto case_xlsx_write_zip_overflow() -> int {
+  constexpr std::uint32_t kU4Seed{0x9E3779B9};
+  const auto fn_items{[](std::size_t st_count, std::size_t st_size) {
+    std::vector<cppxls::xlsx::detail::ZipItem> vec_items;
+    std::uint32_t u4_state{kU4Seed};
+    for (std::size_t st_i{0}; st_i < st_count; ++st_i) {
+      std::string str_data;
+      for (std::size_t st_j{0}; st_j < st_size; ++st_j) {
+        u4_state = u4_state * 1664525u + 1013904223u;
+        str_data.push_back(static_cast<char>(0x20u + (u4_state >> 27) % 95u));
+      }
+      vec_items.push_back(cppxls::xlsx::detail::ZipItem{
+          std::format("e{}.bin", st_i), std::move(str_data)});
+    }
+    return vec_items;
+  }};
+  const auto fn_reject{
+      [&](std::size_t st_count, std::size_t st_size, std::uint64_t u8_max,
+          std::string_view str_msg) -> bool {
+        const auto res{cppxls::xlsx::detail::zip_pack(
+            fn_items(st_count, st_size), u8_max)};
+        if (res ||
+            res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+            res.error().str_message != str_msg) {
+          std::println("max {}: {} (want {})", u8_max,
+                       res ? std::string{"accepted"}
+                           : res.error().str_message,
+                       str_msg);
+          return false;
+        }
+        return true;
+      }};
+  const auto fn_accept{
+      [&](std::size_t st_count, std::size_t st_size, std::uint64_t u8_max)
+          -> bool {
+        const auto res{cppxls::xlsx::detail::zip_pack(
+            fn_items(st_count, st_size), u8_max)};
+        if (!res) {
+          std::println("max {}: rejected: {}", u8_max,
+                       res.error().str_message);
+          return false;
+        }
+        auto res_zip{
+            cppxls::xlsx::zip_open_owned(std::vector<std::byte>{*res})};
+        if (!res_zip || res_zip->vec_entries.size() != st_count) {
+          std::println("max {}: package not readable", u8_max);
+          return false;
+        }
+        for (const cppxls::xlsx::detail::ZipItem& item :
+             fn_items(st_count, st_size)) {
+          const auto res_read{
+              cppxls::xlsx::zip_read_named(*res_zip, item.str_name)};
+          if (!res_read) {
+            std::println("max {}: entry {} missing", u8_max, item.str_name);
+            return false;
+          }
+          const std::string str_got{
+              reinterpret_cast<const char*>(res_read->data()),
+              res_read->size()};
+          if (str_got != item.str_data) {
+            std::println("max {}: entry {} reads back wrong", u8_max,
+                         item.str_name);
+            return false;
+          }
+        }
+        return true;
+      }};
+  constexpr std::uint64_t kU8Real{0xFFFFFFFF};
+  bool b_ok{true};
+  b_ok = fn_accept(2, 200, kU8Real) && b_ok;
+  b_ok = fn_accept(1, 100, 200) && b_ok;
+  b_ok = fn_reject(1, 101, 100, "zip entry too large") && b_ok;
+  const auto res_base{cppxls::xlsx::zip_open_owned(
+      cppxls::xlsx::detail::zip_pack(fn_items(2, 20), kU8Real).value())};
+  if (!res_base || res_base->vec_entries.size() != 2) {
+    std::println("baseline package unreadable");
+    return 1;
+  }
+  const cppxls::xlsx::ZipEntry& entry_second{res_base->vec_entries[1]};
+  const std::uint64_t kU8Second{entry_second.u4_local_off};
+  const std::uint64_t kU8CentralOff{
+      entry_second.u4_local_off + 30 + entry_second.str_name.size() +
+      entry_second.u4_size_comp};
+  b_ok = fn_reject(2, 20, kU8Second - 1, "zip entry offset too large") &&
+         b_ok;
+  b_ok = fn_reject(2, 20, kU8Second, "zip directory too large") && b_ok;
+  b_ok = fn_reject(2, 20, kU8CentralOff - 1, "zip directory too large") &&
+         b_ok;
+  b_ok = fn_accept(2, 20, kU8CentralOff) && b_ok;
+  const auto res_empty{cppxls::xlsx::zip_open_owned(
+      cppxls::xlsx::detail::zip_pack(fn_items(3, 0), kU8Real).value())};
+  if (!res_empty || res_empty->vec_entries.size() != 3) {
+    std::println("baseline empty package unreadable");
+    return 1;
+  }
+  const cppxls::xlsx::ZipEntry& entry_last{res_empty->vec_entries[2]};
+  const std::uint64_t kU8EmptyCentralOff{
+      entry_last.u4_local_off + 30 + entry_last.str_name.size()};
+  const std::uint64_t kU8EmptyCentralSize{
+      3 * (46 + entry_last.str_name.size())};
+  b_ok = fn_reject(3, 0, kU8EmptyCentralOff, "zip directory too large") &&
+         b_ok;
+  b_ok = fn_accept(3, 0, kU8EmptyCentralSize) && b_ok;
+  return b_ok ? 0 : 1;
+}
+
+auto case_xlsx_write_eol_roundtrip() -> int {
+  constexpr std::array<std::string_view, 9> karr_text{
+      "a\rb", "a\r\nb", "a\nb", "a\tb", "\r", " \r ", "l1\r\nl2\nl3\rl4",
+      "<&\">\r'\t\n", "  x\r\n"};
+  cppxls::xlsx::WriteWorkbook wb_eol{};
+  cppxls::xlsx::WriteSheet sheet_eol{};
+  sheet_eol.str_name = "E";
+  for (std::size_t st_i{0}; st_i < karr_text.size(); ++st_i) {
+    sheet_eol.vec_cells.push_back(cppxls::xlsx::WriteCell{
+        .u4_row = 0,
+        .u4_col = static_cast<std::uint32_t>(st_i),
+        .e_kind = cppxls::xlsx::WriteKind::eText,
+        .str_text = std::string{karr_text[st_i]}});
+  }
+  wb_eol.vec_sheets = {std::move(sheet_eol)};
+  const auto res{cppxls::xlsx::write_workbook_bytes(wb_eol)};
+  if (!res) {
+    std::println("write failed: {}", res.error().str_message);
+    return 1;
+  }
+  auto res_zip{cppxls::xlsx::zip_open_owned(std::vector<std::byte>{*res})};
+  if (!res_zip) {
+    std::println("package re-open failed: {}", res_zip.error().str_message);
+    return 1;
+  }
+  const auto res_xml{
+      cppxls::xlsx::zip_read_named(*res_zip, "xl/worksheets/sheet1.xml")};
+  if (!res_xml) {
+    std::println("sheet part read failed: {}", res_xml.error().str_message);
+    return 1;
+  }
+  const std::string str_xml{
+      reinterpret_cast<const char*>(res_xml->data()), res_xml->size()};
+  std::size_t st_cr{0};
+  for (const std::string_view kstr_text : karr_text) {
+    st_cr += static_cast<std::size_t>(std::ranges::count(kstr_text, '\r'));
+  }
+  std::size_t st_ref{0};
+  for (std::size_t st_pos{str_xml.find("&#13;")};
+       st_pos != std::string::npos;
+       st_pos = str_xml.find("&#13;", st_pos + 5)) {
+    st_ref += 1;
+  }
+  const std::size_t st_raw{
+      static_cast<std::size_t>(std::ranges::count(str_xml, '\r'))};
+  bool b_ok{true};
+  if (st_raw != 0 || st_ref != st_cr) {
+    std::println("sheet xml raw cr {} reference {} want 0 and {}", st_raw,
+                 st_ref, st_cr);
+    b_ok = false;
+  }
+  const cppxls::xls::Workbook wb_back{open_xlsx_wb(*res)};
+  auto res_ws{cppxls::xls::parse_worksheet(wb_back, 0)};
+  if (!res_ws) {
+    std::println("parse failed: {}", res_ws.error().str_message);
+    return 1;
+  }
+  for (std::size_t st_i{0}; st_i < karr_text.size(); ++st_i) {
+    const cppxls::xls::Cell* p_cell{sheet_cell(*res_ws, 0, st_i)};
+    if (p_cell == nullptr || p_cell->opt_str != karr_text[st_i]) {
+      std::println("full pipeline cell {} wrong: [{}]", st_i,
+                   p_cell && p_cell->opt_str ? *p_cell->opt_str
+                                             : std::string{"<none>"});
+      b_ok = false;
+    }
+  }
+  auto res_seq{cppxls::xlsx::seq_open_owned(std::vector<std::byte>{*res}, {})};
+  if (!res_seq) {
+    std::println("seq open failed: {}", res_seq.error().str_message);
+    return 1;
+  }
+  const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res_seq)};
+  if (!res_sheet || !*res_sheet) {
+    std::println("seq sheet missing");
+    return 1;
+  }
+  for (std::size_t st_i{0}; st_i < karr_text.size(); ++st_i) {
+    const auto res_cell{cppxls::xlsx::seq_cell_next(*res_seq)};
+    if (!res_cell || !*res_cell ||
+        (*res_cell)->e_id != cppxls::xls::Record::kLabel ||
+        (*res_cell)->u4_row != 0 ||
+        (*res_cell)->u4_col != static_cast<std::uint32_t>(st_i) ||
+        (*res_cell)->str_text != karr_text[st_i]) {
+      std::println("seq cell {} wrong: [{}]", st_i,
+                   res_cell && *res_cell ? std::string{(*res_cell)->str_text}
+                                         : std::string{"<none>"});
+      b_ok = false;
+    }
+  }
+  return b_ok ? 0 : 1;
+}
+
+auto case_xlsx_seq_part_missing() -> int {
+  const auto fn_without{
+      [](const std::vector<std::byte>& vec_full, std::string_view kstr_drop)
+          -> std::vector<std::byte> {
+    auto res_zip{
+        cppxls::xlsx::zip_open_owned(std::vector<std::byte>{vec_full})};
+    if (!res_zip) {
+      return {};
+    }
+    std::vector<ZipSpec> vec_zip;
+    for (const cppxls::xlsx::ZipEntry& entry : res_zip->vec_entries) {
+      if (entry.str_name == kstr_drop) {
+        continue;
+      }
+      const auto res_bytes{cppxls::xlsx::zip_read(*res_zip, entry)};
+      if (!res_bytes) {
+        return {};
+      }
+      vec_zip.push_back(ZipSpec{
+          entry.str_name,
+          std::string{reinterpret_cast<const char*>(res_bytes->data()),
+                      res_bytes->size()},
+          0, false});
+    }
+    return make_zip(vec_zip);
+  }};
+  const auto fn_describe{
+      [](const auto& res_in) -> std::pair<bool, std::string> {
+    if (res_in) {
+      return {true, std::string{}};
+    }
+    return {false,
+            std::string{cppxls::core::to_string(res_in.error().u1_code)} +
+                " " + res_in.error().str_message};
+  }};
+  const std::string str_code{
+      cppxls::core::to_string(cppxls::core::ErrorCode::kStreamNotFound)};
+  const std::filesystem::path pth{"xlsx_seq_missing.tmp"};
+  bool b_ok{true};
+  const std::vector<std::byte> vec_full{make_xlsx(XlsxSpec{})};
+  for (const std::string_view kstr_drop : std::array<std::string_view, 3>{
+           "[Content_Types].xml", "xl/workbook.xml",
+           "xl/_rels/workbook.xml.rels"}) {
+    const std::vector<std::byte> vec_pkg{fn_without(vec_full, kstr_drop)};
+    const std::pair<bool, std::string> pair_want{
+        false, str_code + " xlsx: part not found: " + std::string{kstr_drop}};
+    const auto res_pipeline{cppxls::xlsx::open_xlsx_owned(
+        std::vector<std::byte>{vec_pkg}, cppxls::xls::OpenMode::eFull, {})};
+    const auto pair_pipeline{fn_describe(res_pipeline)};
+    if (pair_pipeline != pair_want) {
+      std::println("full pipeline drop [{}]: accepted {} got [{}]", kstr_drop,
+                   pair_pipeline.first, pair_pipeline.second);
+      b_ok = false;
+    }
+    const auto res_owned{
+        cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_pkg}, {})};
+    const auto res_buffer{cppxls::xlsx::seq_open_buffer(vec_pkg, {})};
+    if (const auto res_write{cppxls::core::write_file_bytes(pth, vec_pkg)};
+        !res_write) {
+      std::println("temp write failed: {}", res_write.error().str_message);
+      return 1;
+    }
+    const auto res_file{cppxls::xlsx::seq_open_file(pth, {})};
+    std::error_code ec_remove{};
+    std::filesystem::remove(pth, ec_remove);
+    for (const auto* p_res : std::array{&res_owned, &res_buffer, &res_file}) {
+      const std::pair<bool, std::string> pair_seq{fn_describe(*p_res)};
+      if (pair_seq != pair_want) {
+        std::println("seq drop [{}]: accepted {} got [{}]", kstr_drop,
+                     pair_seq.first, pair_seq.second);
+        b_ok = false;
+      }
+    }
+  }
+  XlsxSpec spec_sst;
+  spec_sst.str_sst = "<si><t>s0</t></si>";
+  spec_sst.str_sheet1 =
+      "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>"
+      "</sheetData>";
+  const std::vector<std::byte> vec_sst{
+      fn_without(make_xlsx(spec_sst), "xl/sharedStrings.xml")};
+  const auto res_sst_pipeline{cppxls::xlsx::open_xlsx_owned(
+      std::vector<std::byte>{vec_sst}, cppxls::xls::OpenMode::eFull, {})};
+  const auto res_sst_seq{
+      cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_sst}, {})};
+  const std::pair<bool, std::string> pair_sst_pipeline{
+      fn_describe(res_sst_pipeline)};
+  const std::pair<bool, std::string> pair_sst_seq{fn_describe(res_sst_seq)};
+  if (pair_sst_pipeline != pair_sst_seq || pair_sst_pipeline.first ||
+      pair_sst_pipeline.second !=
+          str_code + " xlsx: part not found: xl/sharedStrings.xml") {
+    std::println("sst part missing: [{}] vs [{}]", pair_sst_pipeline.second,
+                 pair_sst_seq.second);
+    b_ok = false;
+  }
+  const std::vector<std::byte> vec_sheet{
+      fn_without(vec_full, "xl/worksheets/sheet1.xml")};
+  const cppxls::xls::Workbook wb_sheet{open_xlsx_wb(vec_sheet)};
+  auto res_sheet_seq{
+      cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_sheet}, {})};
+  if (!res_sheet_seq) {
+    std::println("sheet part missing: seq open failed: {}",
+                 res_sheet_seq.error().str_message);
+    return 1;
+  }
+  auto res_sheet_ws{cppxls::xls::parse_worksheet(wb_sheet, 0)};
+  const std::pair<bool, std::string> pair_sheet_ws{
+      fn_describe(res_sheet_ws)};
+  const std::pair<bool, std::string> pair_sheet_seq{
+      fn_describe(cppxls::xlsx::seq_sheet_next(*res_sheet_seq))};
+  const std::string str_sheet_want{
+      str_code + " xlsx: part not found: xl/worksheets/sheet1.xml"};
+  if (pair_sheet_ws != pair_sheet_seq || pair_sheet_ws.first ||
+      pair_sheet_ws.second != str_sheet_want) {
+    std::println("sheet part missing: [{}] vs [{}]", pair_sheet_ws.second,
+                 pair_sheet_seq.second);
+    b_ok = false;
+  }
+  const std::vector<std::byte> vec_rels{fn_without(vec_full, "_rels/.rels")};
+  const cppxls::xls::Workbook wb_rels{open_xlsx_wb(vec_rels)};
+  auto res_rels_ws{cppxls::xls::parse_worksheet(wb_rels, 0)};
+  const cppxls::xls::Cell* p_rels{
+      res_rels_ws ? sheet_cell(*res_rels_ws, 0, 0) : nullptr};
+  if (p_rels == nullptr || p_rels->fp8_value != 1.0) {
+    std::println("root rels part missing: full pipeline sheet unreadable");
+    return 1;
+  }
+  auto res_rels_seq{
+      cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_rels}, {})};
+  if (!res_rels_seq) {
+    std::println("root rels part missing: seq open failed: {}",
+                 res_rels_seq.error().str_message);
+    return 1;
+  }
+  const auto res_rels_sheet{cppxls::xlsx::seq_sheet_next(*res_rels_seq)};
+  if (!res_rels_sheet || !*res_rels_sheet || **res_rels_sheet != "Sheet1") {
+    std::println("root rels part missing: seq sheet wrong");
+    return 1;
+  }
+  const auto res_rels_cell{cppxls::xlsx::seq_cell_next(*res_rels_seq)};
+  if (!res_rels_cell || !*res_rels_cell ||
+      (*res_rels_cell)->fp8_value != 1.0) {
+    std::println("root rels part missing: seq cell wrong");
+    return 1;
+  }
+  return b_ok ? 0 : 1;
 }
 
 auto case_write_row_limit() -> int {
@@ -10567,6 +10947,15 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "formula_percent_depth") {
     return case_formula_percent_depth();
+  }
+  if (str_case == "xlsx_write_zip_overflow") {
+    return case_xlsx_write_zip_overflow();
+  }
+  if (str_case == "xlsx_write_eol_roundtrip") {
+    return case_xlsx_write_eol_roundtrip();
+  }
+  if (str_case == "xlsx_seq_part_missing") {
+    return case_xlsx_seq_part_missing();
   }
   std::println("unknown case: {}", str_case);
   return 2;

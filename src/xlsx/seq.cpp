@@ -182,7 +182,7 @@ namespace {
 
 [[nodiscard]] auto fn_open_part(const ZipFile& zf, std::string_view str_part,
                                 std::vector<std::byte>& vec_store)
-    -> core::Result<std::optional<core::XmlCursor>> {
+    -> core::Result<core::XmlCursor> {
   const ZipEntry* p_entry{fn_zip_part(zf, str_part)};
   if (p_entry == nullptr) {
     return fn_fail(core::ErrorCode::kStreamNotFound,
@@ -408,11 +408,10 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   std::map<std::string, std::string> map_types;
   {
     auto res_cur{fn_open_part(zf, "[Content_Types].xml", stream.vec_part)};
-    if (!res_cur || !*res_cur) {
-      return fn_fail(core::ErrorCode::kParse,
-                     "xlsx: content types part missing");
+    if (!res_cur) {
+      return std::unexpected{res_cur.error()};
     }
-    if (const auto res_walk{fn_walk_types(**res_cur, map_types)};
+    if (const auto res_walk{fn_walk_types(*res_cur, map_types)};
         !res_walk) {
       return std::unexpected{res_walk.error()};
     }
@@ -420,13 +419,13 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   std::vector<std::string> vec_ids;
   {
     auto res_cur{fn_open_part(zf, "xl/workbook.xml", stream.vec_part)};
-    if (!res_cur || !*res_cur) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: workbook part missing");
+    if (!res_cur) {
+      return std::unexpected{res_cur.error()};
     }
-    if (const auto res_root{fn_root(**res_cur)}; !res_root) {
+    if (const auto res_root{fn_root(*res_cur)}; !res_root) {
       return std::unexpected{res_root.error()};
     }
-    if (const auto res_walk{fn_walk_sheets(**res_cur, stream, vec_ids)};
+    if (const auto res_walk{fn_walk_sheets(*res_cur, stream, vec_ids)};
         !res_walk) {
       return std::unexpected{res_walk.error()};
     }
@@ -435,13 +434,13 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   {
     auto res_cur{
         fn_open_part(zf, "xl/_rels/workbook.xml.rels", stream.vec_part)};
-    if (!res_cur || !*res_cur) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: rels part missing");
+    if (!res_cur) {
+      return std::unexpected{res_cur.error()};
     }
-    if (const auto res_root{fn_root(**res_cur)}; !res_root) {
+    if (const auto res_root{fn_root(*res_cur)}; !res_root) {
       return std::unexpected{res_root.error()};
     }
-    if (const auto res_walk{fn_walk_rels(**res_cur, map_rels)};
+    if (const auto res_walk{fn_walk_rels(*res_cur, map_rels)};
         !res_walk) {
       return std::unexpected{res_walk.error()};
     }
@@ -467,10 +466,10 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
       })};
   if (it_sst != map_types.end()) {
     auto res_cur{fn_open_part(zf, it_sst->first, stream.vec_part)};
-    if (!res_cur || !*res_cur) {
+    if (!res_cur) {
       return std::unexpected{res_cur.error()};
     }
-    if (const auto res_walk{fn_walk_sst(**res_cur, stream)}; !res_walk) {
+    if (const auto res_walk{fn_walk_sst(*res_cur, stream)}; !res_walk) {
       return std::unexpected{res_walk.error()};
     }
   }
@@ -673,13 +672,13 @@ auto seq_sheet_next(SeqStream& stream)
   auto res_cur{
       fn_open_part(*stream.sp_zf, stream.vec_sheet_parts[st_idx],
                    stream.vec_part)};
-  if (!res_cur || !*res_cur) {
+  if (!res_cur) {
     return std::unexpected{res_cur.error()};
   }
-  if (const auto res_root{fn_root(**res_cur)}; !res_root) {
+  if (const auto res_root{fn_root(*res_cur)}; !res_root) {
     return std::unexpected{res_root.error()};
   }
-  stream.opt_cur = std::move(**res_cur);
+  stream.opt_cur = std::move(*res_cur);
   stream.b_in_sheet = true;
   stream.b_sheet_done = false;
   stream.b_root_closed = false;

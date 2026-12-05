@@ -2,6 +2,7 @@
 
 #include "core/bytes.hpp"
 #include "core/fs.hpp"
+#include "core/text.hpp"
 
 #include <zlib.h>
 
@@ -33,6 +34,7 @@ constexpr std::size_t kStTextMax{32767};
 constexpr std::size_t kStSheetsMax{65000};
 constexpr std::uint16_t kU2DosTime{0};
 constexpr std::uint16_t kU2DosDate{0x2821};
+constexpr std::uint64_t kU8ZipFieldMax{0xFFFFFFFF};
 
 [[nodiscard]] auto fn_utf8_chars(std::string_view str) -> std::size_t {
   std::size_t st_chars{0};
@@ -68,46 +70,14 @@ constexpr std::uint16_t kU2DosDate{0x2821};
 }
 
 [[nodiscard]] auto fn_text_bad(std::string_view str) -> bool {
-  std::size_t st_i{0};
-  while (st_i < str.size()) {
-    const unsigned char u1_ch{static_cast<unsigned char>(str[st_i])};
-    if (u1_ch < 0x20) {
-      return u1_ch != 0x09 && u1_ch != 0x0A && u1_ch != 0x0D;
-    }
-    std::size_t st_len{1};
-    if (u1_ch >= 0xF5) {
+  if (!core::utf8_valid(str)) {
+    return true;
+  }
+  for (const char ch : str) {
+    const unsigned char u1_ch{static_cast<unsigned char>(ch)};
+    if (u1_ch < 0x20 && u1_ch != 0x09 && u1_ch != 0x0A && u1_ch != 0x0D) {
       return true;
     }
-    if (u1_ch >= 0xF0) {
-      st_len = 4;
-    } else if (u1_ch >= 0xE0) {
-      st_len = 3;
-    } else if (u1_ch >= 0x80) {
-      if (u1_ch < 0xC2) {
-        return true;
-      }
-      st_len = 2;
-    }
-    if (st_i + st_len > str.size()) {
-      return true;
-    }
-    for (std::size_t st_j{1}; st_j < st_len; ++st_j) {
-      const unsigned char u1_cont{
-          static_cast<unsigned char>(str[st_i + st_j])};
-      if ((u1_cont & 0xC0) != 0x80) {
-        return true;
-      }
-    }
-    const unsigned char u1_second{
-        st_len > 1 ? static_cast<unsigned char>(str[st_i + 1])
-                   : static_cast<unsigned char>(0)};
-    if ((u1_ch == 0xE0 && u1_second < 0xA0) ||
-        (u1_ch == 0xED && u1_second >= 0xA0) ||
-        (u1_ch == 0xF0 && u1_second < 0x90) ||
-        (u1_ch == 0xF4 && u1_second >= 0x90)) {
-      return true;
-    }
-    st_i += st_len;
   }
   return false;
 }
@@ -144,6 +114,9 @@ auto fn_escape_push(std::string& str_out, std::string_view str_in) -> void {
       break;
     case '\'':
       str_out += "&apos;";
+      break;
+    case '\r':
+      str_out += "&#13;";
       break;
     default:
       str_out += ch;
@@ -409,11 +382,6 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
   return str_out;
 }
 
-struct ZipPart {
-  std::string str_name;
-  std::string str_data;
-};
-
 struct ZipMeta {
   std::size_t st_off{0};
   std::uint16_t u2_method{0};
@@ -455,25 +423,40 @@ struct ZipMeta {
   return true;
 }
 
-[[nodiscard]] auto fn_zip_pack(std::vector<ZipPart> vec_parts)
+[[nodiscard]] auto fn_zip_fail(std::string_view str_msg)
+    -> core::Result<std::vector<std::byte>> {
+  return core::fail(core::ErrorCode::kInvalid, str_msg);
+}
+
+}
+
+namespace detail {
+
+auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
     -> core::Result<std::vector<std::byte>> {
   std::vector<ZipMeta> vec_meta;
-  vec_meta.reserve(vec_parts.size());
+  vec_meta.reserve(vec_items.size());
   core::OutBytes out;
-  for (const ZipPart& part : vec_parts) {
+  for (const ZipItem& item : vec_items) {
+    if (item.str_data.size() > u8_field_max) {
+      return fn_zip_fail("zip entry too large");
+    }
+    if (out.vec.size() > u8_field_max) {
+      return fn_zip_fail("zip entry offset too large");
+    }
     std::vector<std::byte> vec_deflated;
-    const bool b_deflated{fn_deflate(part.str_data, vec_deflated)};
+    const bool b_deflated{fn_deflate(item.str_data, vec_deflated)};
     std::span<const std::byte> sp_payload{
-        reinterpret_cast<const std::byte*>(part.str_data.data()),
-        part.str_data.size()};
+        reinterpret_cast<const std::byte*>(item.str_data.data()),
+        item.str_data.size()};
     if (b_deflated) {
       sp_payload = vec_deflated;
     }
     vec_meta.push_back(ZipMeta{out.vec.size(),
                                static_cast<std::uint16_t>(b_deflated ? 8 : 0),
-                               fn_crc(part.str_data),
+                               fn_crc(item.str_data),
                                static_cast<std::uint32_t>(sp_payload.size()),
-                               static_cast<std::uint32_t>(part.str_data.size())});
+                               static_cast<std::uint32_t>(item.str_data.size())});
     out.u4(0x04034B50)
         .u2(20)
         .u2(0)
@@ -483,14 +466,17 @@ struct ZipMeta {
         .u4(vec_meta.back().u4_crc)
         .u4(vec_meta.back().u4_comp)
         .u4(vec_meta.back().u4_uncomp)
-        .u2(static_cast<std::uint16_t>(part.str_name.size()))
+        .u2(static_cast<std::uint16_t>(item.str_name.size()))
         .u2(0);
-    out.raw(part.str_name);
+    out.raw(item.str_name);
     out.bytes(sp_payload);
   }
   const std::size_t st_central_off{out.vec.size()};
-  for (std::size_t st_i{0}; st_i < vec_parts.size(); ++st_i) {
-    const ZipPart& part{vec_parts[st_i]};
+  if (st_central_off > u8_field_max) {
+    return fn_zip_fail("zip directory too large");
+  }
+  for (std::size_t st_i{0}; st_i < vec_items.size(); ++st_i) {
+    const ZipItem& item{vec_items[st_i]};
     const ZipMeta& meta{vec_meta[st_i]};
     out.u4(0x02014B50)
         .u2(20)
@@ -502,21 +488,24 @@ struct ZipMeta {
         .u4(meta.u4_crc)
         .u4(meta.u4_comp)
         .u4(meta.u4_uncomp)
-        .u2(static_cast<std::uint16_t>(part.str_name.size()))
+        .u2(static_cast<std::uint16_t>(item.str_name.size()))
         .u2(0)
         .u2(0)
         .u2(0)
         .u2(0)
         .u4(0)
         .u4(static_cast<std::uint32_t>(meta.st_off));
-    out.raw(part.str_name);
+    out.raw(item.str_name);
   }
   const std::size_t st_central_size{out.vec.size() - st_central_off};
+  if (st_central_size > u8_field_max) {
+    return fn_zip_fail("zip directory too large");
+  }
   out.u4(0x06054B50)
       .u2(0)
       .u2(0)
-      .u2(static_cast<std::uint16_t>(vec_parts.size()))
-      .u2(static_cast<std::uint16_t>(vec_parts.size()))
+      .u2(static_cast<std::uint16_t>(vec_items.size()))
+      .u2(static_cast<std::uint16_t>(vec_items.size()))
       .u4(static_cast<std::uint32_t>(st_central_size))
       .u4(static_cast<std::uint32_t>(st_central_off))
       .u2(0);
@@ -530,16 +519,15 @@ auto write_workbook_bytes(const WriteWorkbook& wb)
   if (const auto res_v{fn_validate(wb)}; !res_v) {
     return std::unexpected{res_v.error()};
   }
-  std::vector<ZipPart> vec_parts;
+  std::vector<detail::ZipItem> vec_parts;
   vec_parts.reserve(wb.vec_sheets.size() + 5);
-  vec_parts.push_back(
-      ZipPart{"[Content_Types].xml",
-              fn_part_content_types(wb.vec_sheets.size())});
-  vec_parts.push_back(ZipPart{"_rels/.rels", fn_part_root_rels()});
-  vec_parts.push_back(ZipPart{"xl/workbook.xml", fn_part_workbook(wb)});
-  vec_parts.push_back(ZipPart{"xl/_rels/workbook.xml.rels",
-                              fn_part_wb_rels(wb.vec_sheets.size())});
-  vec_parts.push_back(ZipPart{"xl/styles.xml", fn_part_styles()});
+  vec_parts.push_back(detail::ZipItem{
+      "[Content_Types].xml", fn_part_content_types(wb.vec_sheets.size())});
+  vec_parts.push_back(detail::ZipItem{"_rels/.rels", fn_part_root_rels()});
+  vec_parts.push_back(detail::ZipItem{"xl/workbook.xml", fn_part_workbook(wb)});
+  vec_parts.push_back(detail::ZipItem{"xl/_rels/workbook.xml.rels",
+                                      fn_part_wb_rels(wb.vec_sheets.size())});
+  vec_parts.push_back(detail::ZipItem{"xl/styles.xml", fn_part_styles()});
   for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
     auto res_sheet{fn_part_sheet(wb.vec_sheets[st_i])};
     if (!res_sheet) {
@@ -548,10 +536,10 @@ auto write_workbook_bytes(const WriteWorkbook& wb)
     std::string str_name{"xl/worksheets/sheet"};
     fn_value_push(str_name, static_cast<std::uint32_t>(st_i + 1));
     str_name += ".xml";
-    vec_parts.push_back(
-        ZipPart{std::move(str_name), std::move(*res_sheet)});
+    vec_parts.push_back(detail::ZipItem{std::move(str_name),
+                                        std::move(*res_sheet)});
   }
-  return fn_zip_pack(std::move(vec_parts));
+  return detail::zip_pack(std::move(vec_parts), kU8ZipFieldMax);
 }
 
 auto write_workbook_file(const std::filesystem::path& pth_file,

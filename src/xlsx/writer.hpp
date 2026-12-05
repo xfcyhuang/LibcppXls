@@ -40,4 +40,17 @@ struct WriteWorkbook {
                                        const WriteWorkbook& wb)
     -> core::Result<void>;
 
+namespace detail {
+
+struct ZipItem {
+  std::string str_name{};
+  std::string str_data{};
+};
+
+[[nodiscard]] auto zip_pack(std::vector<ZipItem> vec_items,
+                            std::uint64_t u8_field_max)
+    -> core::Result<std::vector<std::byte>>;
+
+}
+
 }

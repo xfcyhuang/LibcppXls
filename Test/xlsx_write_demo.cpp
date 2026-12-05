@@ -30,6 +30,15 @@ auto main(int argc, char** argv) -> int {
                               .fp8_value = 1.0},
       cppxls::xlsx::WriteCell{.u4_row = 2, .u4_col = 1,
                               .e_kind = cppxls::xlsx::WriteKind::eBool},
+      cppxls::xlsx::WriteCell{
+          .u4_row = 0, .u4_col = 4, .e_kind = cppxls::xlsx::WriteKind::eText,
+          .str_text = std::string{"line1\r\nline2\tend"}},
+      cppxls::xlsx::WriteCell{
+          .u4_row = 1, .u4_col = 4, .e_kind = cppxls::xlsx::WriteKind::eText,
+          .str_text = std::string{"a\rb"}},
+      cppxls::xlsx::WriteCell{
+          .u4_row = 2, .u4_col = 4, .e_kind = cppxls::xlsx::WriteKind::eText,
+          .str_text = std::string{" \r "}},
       cppxls::xlsx::WriteCell{.u4_row = 6, .u4_col = 4,
                               .e_kind = cppxls::xlsx::WriteKind::eError,
                               .u1_errcode = 0x17}};

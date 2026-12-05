@@ -37,6 +37,9 @@ def main() -> int:
         assert ws["D2"].value == 123456789.25, ws["D2"].value
         assert ws["A3"].value is True, ws["A3"].value
         assert ws["B3"].value is False, ws["B3"].value
+        assert ws["E1"].value == "line1\r\nline2\tend", repr(ws["E1"].value)
+        assert ws["E2"].value == "a\rb", repr(ws["E2"].value)
+        assert ws["E3"].value == " \r ", repr(ws["E3"].value)
         assert ws["E7"].value == "#REF!", ws["E7"].value
         ws2 = wb["隐藏表"]
         assert ws2.sheet_state == "hidden", ws2.sheet_state
