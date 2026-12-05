@@ -106,6 +106,21 @@ auto zip_entries_bytes(const cppxls::xlsx::ZipFile& zf) -> std::size_t {
   return st_bytes;
 }
 
+auto workbook_cells(const cppxls::xls::Workbook& wb) -> std::size_t {
+  std::size_t st_cells{0};
+  for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
+    const auto res_ws{cppxls::xls::parse_worksheet(wb, st_i)};
+    if (!res_ws) {
+      std::println("full pipeline parse failed: {}", res_ws.error().str_message);
+      std::exit(1);
+    }
+    for (const cppxls::xls::RowData& row : res_ws->vec_rows) {
+      st_cells += row.vec_cells.size();
+    }
+  }
+  return st_cells;
+}
+
 auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
                        std::size_t st_rounds) -> XlsxTimes {
   XlsxTimes out;
@@ -180,6 +195,12 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
     return std::move(*res_wb);
   }()};
+  const std::size_t kst_full_cells{workbook_cells(wb)};
+  if (kst_full_cells != out.st_cells) {
+    std::println("xlsx full pipeline cells {} != {}", kst_full_cells,
+                 out.st_cells);
+    std::exit(1);
+  }
   out.fp_ms_sheets = best_of(st_rounds, [&](double* fp_sink) {
     std::size_t st_rows{0};
     for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
@@ -270,16 +291,16 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
                       std::size_t st_rounds) -> XlsTimes {
   XlsTimes out;
   out.st_cells = corpus_cells(e_shape, params).size();
-  const auto res_file{make_corpus_xls(e_shape, params)};
+  auto res_file{make_corpus_xls(e_shape, params)};
   if (!res_file) {
     std::println("corpus xls make failed: {}", res_file.error().str_message);
     std::exit(1);
   }
-  const std::vector<std::byte> vec_file{*res_file};
-  out.st_ole_bytes = vec_file.size();
+  CopyPool pool{std::move(*res_file), st_rounds};
+  out.st_ole_bytes = pool.vec_file.size();
 
   out.fp_ms_container = best_of(st_rounds, [&](double* fp_sink) {
-    const auto res_ole{cppxls::xls::open_ole_buffer(vec_file)};
+    const auto res_ole{cppxls::xls::open_ole_owned(pool.take())};
     if (!res_ole) {
       std::exit(1);
     }
@@ -292,8 +313,9 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
+  pool.refill(st_rounds);
   out.fp_ms_scan_pass = best_of(st_rounds, [&](double* fp_sink) {
-    const auto res_ole{cppxls::xls::open_ole_buffer(vec_file)};
+    const auto res_ole{cppxls::xls::open_ole_owned(pool.take())};
     if (!res_ole) {
       std::exit(1);
     }
@@ -307,8 +329,9 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
+  pool.refill(st_rounds);
   const auto fn_open_tick = [&](cppxls::xls::OpenMode e_mode, double* fp_sink) {
-    const auto res_wb{cppxls::xls::open_workbook_buffer(vec_file, e_mode)};
+    const auto res_wb{cppxls::xls::open_workbook_owned(pool.take(), e_mode)};
     if (!res_wb) {
       std::println("xls open failed: {}", res_wb.error().str_message);
       std::exit(1);
@@ -320,18 +343,26 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
   out.fp_ms_open_full = best_of(st_rounds, [&](double* fp_sink) {
     fn_open_tick(cppxls::xls::OpenMode::eFull, fp_sink);
   });
+
+  pool.refill(st_rounds);
   out.fp_ms_open_fast = best_of(st_rounds, [&](double* fp_sink) {
     fn_open_tick(cppxls::xls::OpenMode::eFastRead, fp_sink);
   });
 
   const cppxls::xls::Workbook wb{[&] {
-    const auto res_wb{
-        cppxls::xls::open_workbook_buffer(vec_file, cppxls::xls::OpenMode::eFull)};
+    const auto res_wb{cppxls::xls::open_workbook_owned(
+        std::vector<std::byte>{pool.vec_file}, cppxls::xls::OpenMode::eFull)};
     if (!res_wb) {
       std::exit(1);
     }
     return std::move(*res_wb);
   }()};
+  const std::size_t kst_full_cells{workbook_cells(wb)};
+  if (kst_full_cells != out.st_cells) {
+    std::println("xls full pipeline cells {} != {}", kst_full_cells,
+                 out.st_cells);
+    std::exit(1);
+  }
   out.fp_ms_sheets_full = best_of(st_rounds, [&](double* fp_sink) {
     std::size_t st_rows{0};
     for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {

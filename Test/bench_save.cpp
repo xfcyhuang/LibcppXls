@@ -5,6 +5,12 @@ import std;
 
 namespace {
 
+auto now_ms() -> double {
+  return std::chrono::duration<double, std::milli>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
 auto fixture(std::size_t kst_rows) -> cppxls::xls::WriteWorkbook {
   cppxls::xls::WriteWorkbook wb;
   cppxls::xls::WriteSheet sheet;
@@ -36,20 +42,28 @@ auto fixture(std::size_t kst_rows) -> cppxls::xls::WriteWorkbook {
 auto bench_mode(const cppxls::xls::WriteWorkbook& wb,
                 cppxls::xls::SaveMode e_mode, std::size_t st_rounds)
     -> double {
-  const auto tp_start{std::chrono::steady_clock::now()};
-  std::size_t st_bytes{0};
-  for (std::size_t st_r{0}; st_r < st_rounds; ++st_r) {
+  const auto fn_tick = [&] {
     const auto res{cppxls::xls::write_workbook_bytes(wb, e_mode)};
     if (!res) {
       std::println("error: {}", res.error().str_message);
       std::exit(1);
     }
-    st_bytes = res->size();
+    return res->size();
+  };
+  const std::size_t kst_bytes{fn_tick()};
+  double fp8_best{std::numeric_limits<double>::max()};
+  for (std::size_t st_r{0}; st_r < st_rounds; ++st_r) {
+    const double fp8_t0{now_ms()};
+    const std::size_t kst_round{fn_tick()};
+    const double fp8_t1{now_ms()};
+    if (kst_round != kst_bytes) {
+      std::println("error: bytes {} != {}", kst_round, kst_bytes);
+      std::exit(1);
+    }
+    fp8_best = std::min(fp8_best, fp8_t1 - fp8_t0);
   }
-  const auto tp_end{std::chrono::steady_clock::now()};
-  const std::chrono::duration<double> dur{tp_end - tp_start};
-  std::println("  bytes {}", st_bytes);
-  return dur.count() * 1000.0 / static_cast<double>(st_rounds);
+  std::println("  bytes {}", kst_bytes);
+  return fp8_best;
 }
 
 }
@@ -63,8 +77,8 @@ auto main(int argc, char** argv) -> int {
                                          std::max(1, std::atoi(argv[2])))
                                    : std::size_t{20}};
   const cppxls::xls::WriteWorkbook wb{fixture(kst_rows)};
-  std::println("rows {} cells {} rounds {}", kst_rows, wb.vec_sheets[0].vec_cells.size(),
-               kst_rounds);
+  std::println("rows {} cells {} rounds {} (min of N after 1 warmup)", kst_rows,
+               wb.vec_sheets[0].vec_cells.size(), kst_rounds);
   const auto res_full{cppxls::xls::write_workbook_bytes(wb)};
   const auto res_fast{cppxls::xls::write_workbook_bytes(
       wb, cppxls::xls::SaveMode::eFastWrite)};
@@ -82,8 +96,8 @@ auto main(int argc, char** argv) -> int {
                                    kst_rounds)};
   const double fp8_fast{bench_mode(wb, cppxls::xls::SaveMode::eFastWrite,
                                    kst_rounds)};
-  std::println("full {:.3f} ms/round", fp8_full);
-  std::println("fast {:.3f} ms/round", fp8_fast);
+  std::println("full {:.3f} ms", fp8_full);
+  std::println("fast {:.3f} ms", fp8_fast);
   if (fp8_fast > 0.0) {
     std::println("speedup {:.2f}x", fp8_full / fp8_fast);
   }

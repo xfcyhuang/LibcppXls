@@ -5172,169 +5172,178 @@ auto case_bench_corpus() -> int {
     }
   }
 
+  const std::array<CorpusScale, 2> karr_scales{CorpusScale::eS,
+                                                CorpusScale::eM};
   const std::array<CorpusShape, 4> karr_shapes{
       CorpusShape::eDense, CorpusShape::eSst, CorpusShape::eSparse,
       CorpusShape::eRich};
-  for (const CorpusShape e_shape : karr_shapes) {
-    const CorpusParams params{corpus_params(e_shape, CorpusScale::eS, true)};
-    const bool b_rich{e_shape == CorpusShape::eRich};
-    const std::vector<std::string> vec_sst{
-        params.st_unique > 0 ? corpus_strings(params, b_rich)
-                             : std::vector<std::string>{}};
-    const std::vector<cppxls::test::CorpusCell> vec_cells{
-        corpus_cells(e_shape, params)};
-    const auto fn_expect_text = [&](const cppxls::test::CorpusCell& cell) {
-      return vec_sst[cell.st_sst];
-    };
+  for (const CorpusScale e_scale : karr_scales) {
+    for (const CorpusShape e_shape : karr_shapes) {
+      const auto fn_tag = [&] {
+        return std::format("corpus {} {}", static_cast<int>(e_scale),
+                           static_cast<int>(e_shape));
+      };
+      const CorpusParams params{corpus_params(e_shape, e_scale, true)};
+      const bool b_rich{e_shape == CorpusShape::eRich};
+      const std::vector<std::string> vec_sst{
+          params.st_unique > 0 ? corpus_strings(params, b_rich)
+                               : std::vector<std::string>{}};
+      const std::vector<cppxls::test::CorpusCell> vec_cells{
+          corpus_cells(e_shape, params)};
+      const auto fn_expect_text = [&](const cppxls::test::CorpusCell& cell) {
+        return vec_sst[cell.st_sst];
+      };
 
-    const cppxls::xls::Workbook wb_x{
-        open_xlsx_wb(make_corpus_xlsx(e_shape, params))};
-    const auto res_x{cppxls::xls::parse_worksheet(wb_x, 0)};
-    if (!res_x) {
-      std::println("corpus {}: xlsx parse failed: {}", static_cast<int>(e_shape),
-                   res_x.error().str_message);
-      return 1;
-    }
-    std::size_t st_x_cells{0};
-    for (const cppxls::xls::RowData& row : res_x->vec_rows) {
-      st_x_cells += row.vec_cells.size();
-    }
-    if (st_x_cells != vec_cells.size() ||
-        res_x->vec_rows.size() != vec_cells.back().u4_row + 1) {
-      std::println("corpus {}: xlsx cells {} (want {}) rows {} (want {})",
-                   static_cast<int>(e_shape), st_x_cells, vec_cells.size(),
-                   res_x->vec_rows.size(), vec_cells.back().u4_row + 1);
-      return 1;
-    }
-    const auto& first{vec_cells.front()};
-    const auto& last{vec_cells.back()};
-    const cppxls::xls::Cell* p_x_first{
-        sheet_cell(*res_x, first.u4_row, first.u4_col)};
-    const cppxls::xls::Cell* p_x_last{sheet_cell(*res_x, last.u4_row,
-                                                 last.u4_col)};
-    if (p_x_first == nullptr || p_x_last == nullptr) {
-      std::println("corpus {}: xlsx first/last cell missing",
-                   static_cast<int>(e_shape));
-      return 1;
-    }
-    const std::string str_x_first{
-        cppxls::xls::cell_text(wb_x, *p_x_first).str_value};
-    const std::string str_x_last{
-        cppxls::xls::cell_text(wb_x, *p_x_last).str_value};
-    if (first.b_text) {
-      if (str_x_first != fn_expect_text(first) ||
-          str_x_last != fn_expect_text(last)) {
-        std::println("corpus {}: xlsx text wrong: [{}] [{}]",
-                     static_cast<int>(e_shape), str_x_first, str_x_last);
+      const cppxls::xls::Workbook wb_x{
+          open_xlsx_wb(make_corpus_xlsx(e_shape, params))};
+      const auto res_x{cppxls::xls::parse_worksheet(wb_x, 0)};
+      if (!res_x) {
+        std::println("{}: xlsx parse failed: {}", fn_tag(),
+                     res_x.error().str_message);
         return 1;
       }
-    } else if (p_x_first->fp8_value != first.fp8_value ||
-               p_x_last->fp8_value != last.fp8_value) {
-      std::println("corpus {}: xlsx value wrong: {} {}",
-                   static_cast<int>(e_shape), p_x_first->fp8_value,
-                   p_x_last->fp8_value);
-      return 1;
-    }
-
-    const std::vector<std::byte> vec_xlsx{make_corpus_xlsx(e_shape, params)};
-    auto res_seq{cppxls::xlsx::seq_open_buffer(vec_xlsx, {})};
-    if (!res_seq) {
-      std::println("corpus {}: seq open failed: {}",
-                   static_cast<int>(e_shape), res_seq.error().str_message);
-      return 1;
-    }
-    std::size_t st_seq_cells{0};
-    std::string str_seq_first;
-    std::string str_seq_last;
-    double fp8_seq_first{0.0};
-    double fp8_seq_last{0.0};
-    while (true) {
-      const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res_seq)};
-      if (!res_sheet || !res_sheet->has_value()) {
-        break;
+      std::size_t st_x_cells{0};
+      for (const cppxls::xls::RowData& row : res_x->vec_rows) {
+        st_x_cells += row.vec_cells.size();
       }
+      if (st_x_cells != vec_cells.size() ||
+          res_x->vec_rows.size() != vec_cells.back().u4_row + 1) {
+        std::println("{}: xlsx cells {} (want {}) rows {} (want {})",
+                     fn_tag(), st_x_cells, vec_cells.size(),
+                     res_x->vec_rows.size(), vec_cells.back().u4_row + 1);
+        return 1;
+      }
+      const auto& first{vec_cells.front()};
+      const auto& last{vec_cells.back()};
+      const cppxls::xls::Cell* p_x_first{
+          sheet_cell(*res_x, first.u4_row, first.u4_col)};
+      const cppxls::xls::Cell* p_x_last{sheet_cell(*res_x, last.u4_row,
+                                                   last.u4_col)};
+      if (p_x_first == nullptr || p_x_last == nullptr) {
+        std::println("{}: xlsx first/last cell missing", fn_tag());
+        return 1;
+      }
+      const std::string str_x_first{
+          cppxls::xls::cell_text(wb_x, *p_x_first).str_value};
+      const std::string str_x_last{
+          cppxls::xls::cell_text(wb_x, *p_x_last).str_value};
+      if (first.b_text) {
+        if (str_x_first != fn_expect_text(first) ||
+            str_x_last != fn_expect_text(last)) {
+          std::println("{}: xlsx text wrong: [{}] [{}]",
+                       fn_tag(), str_x_first, str_x_last);
+          return 1;
+        }
+      } else if (p_x_first->fp8_value != first.fp8_value ||
+                 p_x_last->fp8_value != last.fp8_value) {
+        std::println("{}: xlsx value wrong: {} {}",
+                     fn_tag(), p_x_first->fp8_value,
+                     p_x_last->fp8_value);
+        return 1;
+      }
+
+      const std::vector<std::byte> vec_xlsx{make_corpus_xlsx(e_shape, params)};
+      auto res_seq{cppxls::xlsx::seq_open_buffer(vec_xlsx, {})};
+      if (!res_seq) {
+        std::println("{}: seq open failed: {}",
+                     fn_tag(), res_seq.error().str_message);
+        return 1;
+      }
+      std::size_t st_seq_cells{0};
+      std::string str_seq_first;
+      std::string str_seq_last;
+      double fp8_seq_first{0.0};
+      double fp8_seq_last{0.0};
       while (true) {
-        const auto res_cell{cppxls::xlsx::seq_cell_next(*res_seq)};
-        if (!res_cell || !res_cell->has_value()) {
+        const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res_seq)};
+        if (!res_sheet || !res_sheet->has_value()) {
           break;
         }
-        const cppxls::xlsx::SeqCell& seq_cell{**res_cell};
-        if (st_seq_cells == 0) {
-          str_seq_first = std::string{seq_cell.str_text};
-          fp8_seq_first = seq_cell.fp8_value;
+        while (true) {
+          const auto res_cell{cppxls::xlsx::seq_cell_next(*res_seq)};
+          if (!res_cell || !res_cell->has_value()) {
+            break;
+          }
+          const cppxls::xlsx::SeqCell& seq_cell{**res_cell};
+          if (st_seq_cells == 0) {
+            str_seq_first = std::string{seq_cell.str_text};
+            fp8_seq_first = seq_cell.fp8_value;
+          }
+          str_seq_last = std::string{seq_cell.str_text};
+          fp8_seq_last = seq_cell.fp8_value;
+          ++st_seq_cells;
         }
-        str_seq_last = std::string{seq_cell.str_text};
-        fp8_seq_last = seq_cell.fp8_value;
-        ++st_seq_cells;
       }
-    }
-    if (st_seq_cells != vec_cells.size()) {
-      std::println("corpus {}: seq cells {} (want {})",
-                   static_cast<int>(e_shape), st_seq_cells, vec_cells.size());
-      return 1;
-    }
-    if ((first.b_text &&
-         (str_seq_first != fn_expect_text(first) ||
-          str_seq_last != fn_expect_text(last))) ||
-        (!first.b_text &&
-         (fp8_seq_first != first.fp8_value || fp8_seq_last != last.fp8_value))) {
-      std::println("corpus {}: seq first/last mismatch: [{}] (want {}) v={} (want {})",
-                   static_cast<int>(e_shape), str_seq_first,
-                   first.b_text ? fn_expect_text(first) : std::string{"-"},
-                   fp8_seq_first, first.fp8_value);
-      return 1;
-    }
+      if (st_seq_cells != vec_cells.size()) {
+        std::println("{}: seq cells {} (want {})",
+                     fn_tag(), st_seq_cells, vec_cells.size());
+        return 1;
+      }
+      if ((first.b_text &&
+           (str_seq_first != fn_expect_text(first) ||
+            str_seq_last != fn_expect_text(last))) ||
+          (!first.b_text &&
+           (fp8_seq_first != first.fp8_value || fp8_seq_last != last.fp8_value))) {
+        std::println("{}: seq first/last mismatch: [{}] (want {}) v={} (want {})",
+                     fn_tag(), str_seq_first,
+                     first.b_text ? fn_expect_text(first) : std::string{"-"},
+                     fp8_seq_first, first.fp8_value);
+        return 1;
+      }
 
-    const CorpusParams params_xls{corpus_params(e_shape, CorpusScale::eS,
-                                                false)};
-    const auto res_xls{make_corpus_xls(e_shape, params_xls)};
-    if (!res_xls) {
-      std::println("corpus {}: xls make failed: {}",
-                   static_cast<int>(e_shape), res_xls.error().str_message);
-      return 1;
-    }
-    const auto res_wb_xls{
-        cppxls::xls::open_workbook_buffer(*res_xls,
-                                          cppxls::xls::OpenMode::eFull)};
-    if (!res_wb_xls) {
-      std::println("corpus {}: xls open failed: {}",
-                   static_cast<int>(e_shape), res_wb_xls.error().str_message);
-      return 1;
-    }
-    const auto res_ws_xls{cppxls::xls::parse_worksheet(*res_wb_xls, 0)};
-    if (!res_ws_xls) {
-      std::println("corpus {}: xls parse failed: {}",
-                   static_cast<int>(e_shape), res_ws_xls.error().str_message);
-      return 1;
-    }
-    std::size_t st_xls_cells{0};
-    for (const cppxls::xls::RowData& row : res_ws_xls->vec_rows) {
-      st_xls_cells += row.vec_cells.size();
-    }
-    const cppxls::xls::Cell* p_xls_first{
-        sheet_cell(*res_ws_xls, first.u4_row, first.u4_col)};
-    const cppxls::xls::Cell* p_xls_last{
-        sheet_cell(*res_ws_xls, last.u4_row, last.u4_col)};
-    if (st_xls_cells != vec_cells.size() || p_xls_first == nullptr ||
-        p_xls_last == nullptr) {
-      std::println("corpus {}: xls cells {} (want {})",
-                   static_cast<int>(e_shape), st_xls_cells, vec_cells.size());
-      return 1;
-    }
-    const std::string str_xls_first{
-        cppxls::xls::cell_text(*res_wb_xls, *p_xls_first).str_value};
-    const std::string str_xls_last{
-        cppxls::xls::cell_text(*res_wb_xls, *p_xls_last).str_value};
-    if (str_xls_first != str_x_first || str_xls_last != str_x_last) {
-      std::println("corpus {}: cross-format mismatch: [{}] vs [{}]",
-                   static_cast<int>(e_shape), str_xls_first, str_x_first);
-      return 1;
-    }
-    if (!fn_corpus_sst_shape(params_xls, b_rich, vec_cells.size(), vec_sst,
-                             *res_xls)) {
-      std::println("corpus {}: xls sst shape wrong",
-                   static_cast<int>(e_shape));
-      return 1;
+      const CorpusParams params_xls{corpus_params(e_shape, e_scale, false)};
+      const std::vector<cppxls::test::CorpusCell> vec_cells_xls{
+          corpus_cells(e_shape, params_xls)};
+      const auto res_xls{make_corpus_xls(e_shape, params_xls)};
+      if (!res_xls) {
+        std::println("{}: xls make failed: {}",
+                     fn_tag(), res_xls.error().str_message);
+        return 1;
+      }
+      const auto res_wb_xls{
+          cppxls::xls::open_workbook_buffer(*res_xls,
+                                            cppxls::xls::OpenMode::eFull)};
+      if (!res_wb_xls) {
+        std::println("{}: xls open failed: {}",
+                     fn_tag(), res_wb_xls.error().str_message);
+        return 1;
+      }
+      const auto res_ws_xls{cppxls::xls::parse_worksheet(*res_wb_xls, 0)};
+      if (!res_ws_xls) {
+        std::println("{}: xls parse failed: {}",
+                     fn_tag(), res_ws_xls.error().str_message);
+        return 1;
+      }
+      std::size_t st_xls_cells{0};
+      for (const cppxls::xls::RowData& row : res_ws_xls->vec_rows) {
+        st_xls_cells += row.vec_cells.size();
+      }
+      const cppxls::xls::Cell* p_xls_first{
+          sheet_cell(*res_ws_xls, vec_cells_xls.front().u4_row,
+                     vec_cells_xls.front().u4_col)};
+      const cppxls::xls::Cell* p_xls_last{
+          sheet_cell(*res_ws_xls, vec_cells_xls.back().u4_row,
+                     vec_cells_xls.back().u4_col)};
+      if (st_xls_cells != vec_cells.size() || p_xls_first == nullptr ||
+          p_xls_last == nullptr) {
+        std::println("{}: xls cells {} (want {})",
+                     fn_tag(), st_xls_cells, vec_cells.size());
+        return 1;
+      }
+      const std::string str_xls_first{
+          cppxls::xls::cell_text(*res_wb_xls, *p_xls_first).str_value};
+      const std::string str_xls_last{
+          cppxls::xls::cell_text(*res_wb_xls, *p_xls_last).str_value};
+      if (str_xls_first != str_x_first || str_xls_last != str_x_last) {
+        std::println("{}: cross-format mismatch: [{}] vs [{}]",
+                     fn_tag(), str_xls_first, str_x_first);
+        return 1;
+      }
+      if (!fn_corpus_sst_shape(params_xls, b_rich, vec_cells.size(), vec_sst,
+                               *res_xls)) {
+        std::println("{}: xls sst shape wrong", fn_tag());
+        return 1;
+      }
     }
   }
   return 0;
