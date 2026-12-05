@@ -51,6 +51,9 @@ namespace {
 
 [[nodiscard]] auto fn_read_text(core::XmlCursor& cur)
     -> core::Result<std::string> {
+  if (core::xml_depth(cur) >= core::kiXmlDepthMax) {
+    return fn_fail(core::ErrorCode::kParse, "xlsx: xml nesting too deep");
+  }
   std::string str_out;
   if (core::xml_empty(cur)) {
     return str_out;

@@ -53,6 +53,8 @@ struct XmlCursor {
                                  std::string_view str_name)
     -> std::optional<std::string_view>;
 
+inline constexpr int kiXmlDepthMax{256};
+
 [[nodiscard]] auto xml_depth(const XmlCursor& cur) -> int;
 
 [[nodiscard]] auto xml_empty(const XmlCursor& cur) -> bool;

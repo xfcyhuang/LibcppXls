@@ -6,8 +6,6 @@ namespace {
 
 constexpr std::size_t kStNameMax{1024};
 
-constexpr int kiDepthMax{1000000};
-
 auto fn_is_ws(char ch) -> bool {
   return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
 }
@@ -424,7 +422,7 @@ auto xml_next(XmlCursor& cur) -> Result<XmlKind> {
   cur.str_name = fn_local_of(str_raw);
   cur.i_depth_event = cur.i_depth;
   cur.i_depth += 1;
-  if (cur.i_depth > kiDepthMax) {
+  if (cur.i_depth > kiXmlDepthMax) {
     return fn_fail_scan(cur, kst_name);
   }
   cur.b_saw_root = true;

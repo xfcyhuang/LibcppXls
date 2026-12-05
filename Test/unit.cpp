@@ -2916,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 169> karr_cases{
+constexpr std::array<std::string_view, 170> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3023,7 +3023,8 @@ constexpr std::array<std::string_view, 169> karr_cases{
     "write_formula_utf8",
     "crypt_read_pw_utf8",
     "xlsx_open_entries",
-    "xlsx_open_pw_utf8"
+    "xlsx_open_pw_utf8",
+    "xml_depth_limit"
 };
 
 auto case_crypt_vectors() -> int {
@@ -7229,6 +7230,200 @@ auto case_xlsx_open_pw_utf8() -> int {
   return b_ok ? 0 : 1;
 }
 
+struct NestingProbe {
+  cppxls::core::ErrorCode e_code{cppxls::core::ErrorCode::kOk};
+  std::string str_text{};
+};
+
+constexpr std::size_t kStSstTextDepth{3};
+constexpr std::size_t kStSheetIsDepth{5};
+constexpr std::size_t kStNestingDeep{4096};
+
+[[nodiscard]] auto fn_nesting_text(std::size_t st_wrap) -> std::string {
+  std::string str_out{"a"};
+  str_out.reserve(st_wrap * 7 + 1);
+  for (std::size_t st_i{0}; st_i < st_wrap; ++st_i) {
+    str_out += "<x>";
+  }
+  str_out += "b";
+  for (std::size_t st_i{0}; st_i < st_wrap; ++st_i) {
+    str_out += "</x>";
+  }
+  return str_out;
+}
+
+[[nodiscard]] auto fn_nesting_spec_sst(std::size_t st_depth) -> XlsxSpec {
+  XlsxSpec spec{};
+  spec.str_sst =
+      "<si><t>" + fn_nesting_text(st_depth - kStSstTextDepth) + "</t></si>";
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row></sheetData>";
+  return spec;
+}
+
+[[nodiscard]] auto fn_nesting_spec_sheet(std::size_t st_depth) -> XlsxSpec {
+  XlsxSpec spec{};
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is>" +
+      fn_nesting_text(st_depth - kStSheetIsDepth) + "</is></c></row></sheetData>";
+  return spec;
+}
+
+[[nodiscard]] auto fn_nesting_spec_sheet_skipped(std::size_t st_depth)
+    -> XlsxSpec {
+  XlsxSpec spec{};
+  spec.str_sheet1 =
+      "<sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><junk>" +
+      fn_nesting_text(st_depth - kStSheetIsDepth) +
+      "</junk><is><t>ab</t></is></c></row></sheetData>";
+  return spec;
+}
+
+[[nodiscard]] auto fn_nesting_probe_scan(std::size_t st_depth)
+    -> NestingProbe {
+  NestingProbe probe{};
+  const std::string str_xml{"<r>" + fn_nesting_text(st_depth - 1) + "</r>"};
+  std::vector<std::byte> vec_part{};
+  for (const char ch : str_xml) {
+    vec_part.push_back(static_cast<std::byte>(ch));
+  }
+  auto res_cur{cppxls::core::xml_open(vec_part)};
+  if (!res_cur) {
+    probe.e_code = res_cur.error().u1_code;
+    return probe;
+  }
+  while (true) {
+    const auto res_kind{cppxls::core::xml_next(*res_cur)};
+    if (!res_kind) {
+      probe.e_code = res_kind.error().u1_code;
+      return probe;
+    }
+    if (*res_kind == cppxls::core::XmlKind::eEnd) {
+      return probe;
+    }
+    if (*res_kind == cppxls::core::XmlKind::eText) {
+      probe.str_text.append(cppxls::core::xml_value(*res_cur));
+    }
+  }
+}
+
+[[nodiscard]] auto fn_nesting_probe_full(const XlsxSpec& spec,
+                                         cppxls::xls::OpenMode e_mode)
+    -> NestingProbe {
+  NestingProbe probe{};
+  auto res{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec), e_mode)};
+  if (!res) {
+    probe.e_code = res.error().u1_code;
+    return probe;
+  }
+  const auto res_ws{cppxls::xls::parse_worksheet(*res, 0)};
+  if (!res_ws) {
+    probe.e_code = res_ws.error().u1_code;
+    return probe;
+  }
+  const cppxls::xls::Cell* p_a1{sheet_cell(*res_ws, 0, 0)};
+  if (p_a1 != nullptr) {
+    probe.str_text = cppxls::xls::cell_text(*res, *p_a1).str_value;
+  }
+  return probe;
+}
+
+[[nodiscard]] auto fn_nesting_probe_seq(const XlsxSpec& spec)
+    -> NestingProbe {
+  NestingProbe probe{};
+  auto res{cppxls::xlsx::seq_open_owned(make_xlsx(spec), {})};
+  if (!res) {
+    probe.e_code = res.error().u1_code;
+    return probe;
+  }
+  const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res)};
+  if (!res_sheet) {
+    probe.e_code = res_sheet.error().u1_code;
+    return probe;
+  }
+  if (*res_sheet) {
+    const auto res_cell{cppxls::xlsx::seq_cell_next(*res)};
+    if (!res_cell) {
+      probe.e_code = res_cell.error().u1_code;
+      return probe;
+    }
+    if (*res_cell) {
+      probe.str_text.assign((*res_cell)->str_text);
+    }
+  }
+  return probe;
+}
+
+[[nodiscard]] auto fn_nesting_check(std::string_view str_what,
+                                    const NestingProbe& probe,
+                                    cppxls::core::ErrorCode e_want) -> bool {
+  if (probe.e_code != e_want) {
+    std::println(std::cerr, "{}: code {} want {}", str_what,
+                 cppxls::core::to_string(probe.e_code),
+                 cppxls::core::to_string(e_want));
+    return false;
+  }
+  if (probe.e_code == cppxls::core::ErrorCode::kOk &&
+      probe.str_text != "ab") {
+    std::println(std::cerr, "{}: text wrong: [{}]", str_what, probe.str_text);
+    return false;
+  }
+  return true;
+}
+
+auto case_xml_depth_limit() -> int {
+  constexpr std::array<std::size_t, 3> karr_depth{256, 257, kStNestingDeep};
+  constexpr std::array<cppxls::core::ErrorCode, 3> karr_want{
+      cppxls::core::ErrorCode::kOk, cppxls::core::ErrorCode::kParse,
+      cppxls::core::ErrorCode::kParse};
+  constexpr std::array<cppxls::xls::OpenMode, 2> karr_modes{
+      cppxls::xls::OpenMode::eFull, cppxls::xls::OpenMode::eFastRead};
+  bool b_ok{true};
+  for (std::size_t st_d{0}; st_d < karr_depth.size(); ++st_d) {
+    const std::size_t kst_depth{karr_depth[st_d]};
+    const cppxls::core::ErrorCode ke_want{karr_want[st_d]};
+    b_ok = fn_nesting_check(std::format("scanner depth {}", kst_depth),
+                            fn_nesting_probe_scan(kst_depth), ke_want) &&
+           b_ok;
+    for (const cppxls::xls::OpenMode e_mode : karr_modes) {
+      const std::string_view kstr_mode{
+          e_mode == cppxls::xls::OpenMode::eFull ? "full" : "fast"};
+      b_ok = fn_nesting_check(
+                 std::format("full sst depth {} mode {}", kst_depth, kstr_mode),
+                 fn_nesting_probe_full(fn_nesting_spec_sst(kst_depth), e_mode),
+                 ke_want) &&
+             b_ok;
+    }
+    b_ok = fn_nesting_check(
+               std::format("full sheet depth {}", kst_depth),
+               fn_nesting_probe_full(fn_nesting_spec_sheet(kst_depth),
+                                     cppxls::xls::OpenMode::eFull),
+               ke_want) &&
+           b_ok;
+    b_ok = fn_nesting_check(
+               std::format("full sheet skipped subtree depth {}", kst_depth),
+               fn_nesting_probe_full(fn_nesting_spec_sheet_skipped(kst_depth),
+                                     cppxls::xls::OpenMode::eFull),
+               ke_want) &&
+           b_ok;
+    b_ok = fn_nesting_check(std::format("seq sst depth {}", kst_depth),
+                            fn_nesting_probe_seq(fn_nesting_spec_sst(kst_depth)),
+                            ke_want) &&
+           b_ok;
+    b_ok = fn_nesting_check(
+               std::format("seq sheet depth {}", kst_depth),
+               fn_nesting_probe_seq(fn_nesting_spec_sheet(kst_depth)),
+               ke_want) &&
+           b_ok;
+    b_ok = fn_nesting_check(
+               std::format("seq sheet skipped subtree depth {}", kst_depth),
+               fn_nesting_probe_seq(fn_nesting_spec_sheet_skipped(kst_depth)),
+               ke_want) &&
+           b_ok;
+  }
+  return b_ok ? 0 : 1;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "xlsx_dup_lastwins") {
     return case_xlsx_dup_lastwins();
@@ -7738,6 +7933,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xlsx_open_pw_utf8") {
     return case_xlsx_open_pw_utf8();
+  }
+  if (str_case == "xml_depth_limit") {
+    return case_xml_depth_limit();
   }
   std::println("unknown case: {}", str_case);
   return 2;
