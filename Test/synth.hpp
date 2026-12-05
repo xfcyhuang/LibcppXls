@@ -5,6 +5,7 @@ import std;
 #include <zlib.h>
 
 #include "core/error.hpp"
+#include "core/text.hpp"
 #include "xls/cfb.hpp"
 
 namespace cppxls::test {
@@ -832,6 +833,38 @@ auto make_corpus_xlsx(CorpusShape e_shape, const CorpusParams& params)
   return make_xlsx(spec);
 }
 
+auto corpus_xl_entry(const std::string& str_s, std::size_t st_runs)
+    -> std::vector<std::byte> {
+  const std::u16string str16_s{cppxls::core::encode_utf16(str_s)};
+  bool b_latin1{true};
+  for (const char16_t u2_ch : str16_s) {
+    b_latin1 = b_latin1 && u2_ch <= 0xFF;
+  }
+  const bool b_rich{st_runs > 0};
+  ByteBuilder bb_entry;
+  bb_entry
+      .u2(static_cast<std::uint16_t>(str16_s.size()))
+      .u1(static_cast<std::uint8_t>(b_rich ? 0x08 : 0x00) |
+          static_cast<std::uint8_t>(b_latin1 ? 0x00 : 0x01));
+  if (b_rich) {
+    bb_entry.u2(static_cast<std::uint16_t>(st_runs));
+  }
+  if (b_latin1) {
+    for (const char16_t u2_ch : str16_s) {
+      bb_entry.u1(static_cast<std::uint8_t>(u2_ch));
+    }
+  } else {
+    bb_entry.utf16(str16_s);
+  }
+  if (b_rich) {
+    const std::size_t kst_run_len{str16_s.size() / st_runs};
+    for (std::size_t st_r{0}; st_r < st_runs; ++st_r) {
+      bb_entry.u2(static_cast<std::uint16_t>(st_r * kst_run_len)).u2(1);
+    }
+  }
+  return bb_entry.take();
+}
+
 // BIFF8：SST 记录链（0x00FC 首记录 + 0x003C 续，整串切分不跨记录）+
 // LABELSST/NUMBER 单格；经 build_cfb 打包（大流 FAT/DIFAT 由库侧处理）
 auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
@@ -850,30 +883,16 @@ auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
         .u4(static_cast<std::uint32_t>(vec_sst.size()));
     const std::size_t kst_first_cap{kStRecBodyMax - 8};
     for (std::size_t st_i{0}; st_i < vec_sst.size(); ++st_i) {
-      ByteBuilder entry;
-      const std::string& str_s{vec_sst[st_i]};
-      entry.u2(static_cast<std::uint16_t>(str_s.size()));
-      entry.u1(b_rich ? 0x09 : 0x01);
-      if (b_rich) {
-        entry.u2(static_cast<std::uint16_t>(params.st_runs));
-      }
-      for (const char ch : str_s) {
-        entry.u2(static_cast<std::uint16_t>(ch));
-      }
-      if (b_rich) {
-        const std::size_t kst_run_len{str_s.size() / params.st_runs};
-        for (std::size_t st_r{0}; st_r < params.st_runs; ++st_r) {
-          entry.u2(static_cast<std::uint16_t>(st_r * kst_run_len)).u2(1);
-        }
-      }
+      const std::vector<std::byte> vec_entry{
+          corpus_xl_entry(vec_sst[st_i], b_rich ? params.st_runs : 0)};
       const std::size_t kst_cap{vec_sst_recs.empty() ? kst_first_cap
                                                      : kStRecBodyMax};
-      if (body.vec.size() + entry.vec.size() > kst_cap) {
+      if (body.vec.size() + vec_entry.size() > kst_cap) {
         vec_sst_recs.push_back(
             rec(vec_sst_recs.empty() ? 0x00FC : 0x003C, body.take()));
         body = ByteBuilder{};
       }
-      body.raw(entry.vec);
+      body.raw(vec_entry);
     }
     if (!body.vec.empty()) {
       vec_sst_recs.push_back(

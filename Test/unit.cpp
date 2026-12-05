@@ -3167,7 +3167,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 174> karr_cases{
+constexpr std::array<std::string_view, 175> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3279,7 +3279,8 @@ constexpr std::array<std::string_view, 174> karr_cases{
     "xml_scan_conformance",
     "xml_scan_surface",
     "xlsx_read_semantics",
-    "biff5_codepage"
+    "biff5_codepage",
+    "xls_sst_compressed_batch"
 };
 
 auto case_crypt_vectors() -> int {
@@ -4448,6 +4449,532 @@ auto case_xlsx_unsorted_grid() -> int {
   return 0;
 }
 
+constexpr std::size_t kStNoCut{static_cast<std::size_t>(-1)};
+constexpr std::size_t kStSstRecMax{8224};
+
+struct XlSeg {
+  std::size_t st_chars{0};
+  bool b_wide{false};
+  bool b_flag_only{false};
+};
+
+struct XlEntry {
+  std::vector<std::byte> vec_raw{};
+  bool b_wide_head{false};
+  std::vector<XlSeg> vec_segs{};
+  std::size_t st_runs{0};
+  std::size_t st_ext{0};
+  std::size_t st_tail_cut{kStNoCut};
+};
+
+auto fn_str_bytes(std::string_view str_raw) -> std::vector<std::byte> {
+  std::vector<std::byte> vec_out;
+  for (const char ch : str_raw) {
+    vec_out.push_back(static_cast<std::byte>(ch));
+  }
+  return vec_out;
+}
+
+auto fn_xl_put_chars(ByteBuilder& bb_out, std::span<const std::byte> sp_raw,
+                     bool b_wide) -> void {
+  for (const std::byte byte_ch : sp_raw) {
+    if (b_wide) {
+      bb_out.u2(static_cast<std::uint16_t>(byte_ch));
+    } else {
+      bb_out.u1(static_cast<std::uint8_t>(byte_ch));
+    }
+  }
+}
+
+auto fn_xl_sst_chain(const std::vector<XlEntry>& vec_entries)
+    -> std::vector<std::vector<std::byte>> {
+  std::vector<std::vector<std::byte>> vec_bodies;
+  ByteBuilder bb_cur;
+  bb_cur.u4(static_cast<std::uint32_t>(vec_entries.size()))
+      .u4(static_cast<std::uint32_t>(vec_entries.size()));
+  for (const XlEntry& entry_in : vec_entries) {
+    std::size_t st_rest{0};
+    for (const XlSeg& seg_in : entry_in.vec_segs) {
+      st_rest += seg_in.st_chars;
+    }
+    const std::size_t kst_head{entry_in.vec_raw.size() - st_rest};
+    const std::size_t kst_head_bytes{
+        kst_head * (entry_in.b_wide_head ? 2 : 1) + 9};
+    if (bb_cur.vec.size() + kst_head_bytes > kStSstRecMax) {
+      vec_bodies.push_back(bb_cur.take());
+      bb_cur = ByteBuilder{};
+    }
+    bb_cur.u2(static_cast<std::uint16_t>(entry_in.vec_raw.size()))
+        .u1(static_cast<std::uint8_t>(entry_in.b_wide_head ? 0x01 : 0x00) |
+            static_cast<std::uint8_t>(entry_in.st_runs > 0 ? 0x08 : 0x00) |
+            static_cast<std::uint8_t>(entry_in.st_ext > 0 ? 0x04 : 0x00));
+    if (entry_in.st_runs > 0) {
+      bb_cur.u2(static_cast<std::uint16_t>(entry_in.st_runs));
+    }
+    if (entry_in.st_ext > 0) {
+      bb_cur.u4(static_cast<std::uint32_t>(entry_in.st_ext));
+    }
+    fn_xl_put_chars(bb_cur, std::span{entry_in.vec_raw}.first(kst_head),
+                    entry_in.b_wide_head);
+    std::size_t st_off{kst_head};
+    for (const XlSeg& seg_in : entry_in.vec_segs) {
+      if (!bb_cur.vec.empty()) {
+        vec_bodies.push_back(bb_cur.take());
+        bb_cur = ByteBuilder{};
+      }
+      bb_cur.u1(seg_in.b_wide ? 0x01 : 0x00);
+      if (!seg_in.b_flag_only) {
+        fn_xl_put_chars(
+            bb_cur, std::span{entry_in.vec_raw}.subspan(st_off, seg_in.st_chars),
+            seg_in.b_wide);
+        st_off += seg_in.st_chars;
+      }
+    }
+    ByteBuilder bb_tail;
+    if (entry_in.st_runs > 0) {
+      const std::size_t kst_run_len{entry_in.vec_raw.size() / entry_in.st_runs};
+      for (std::size_t st_r{0}; st_r < entry_in.st_runs; ++st_r) {
+        bb_tail.u2(static_cast<std::uint16_t>(st_r * kst_run_len)).u2(1);
+      }
+    }
+    for (std::size_t st_i{0}; st_i < entry_in.st_ext; ++st_i) {
+      bb_tail.u1(static_cast<std::uint8_t>(0x5A + st_i));
+    }
+    const std::size_t kst_keep{
+        entry_in.st_tail_cut == kStNoCut
+            ? bb_tail.vec.size()
+            : std::min(entry_in.st_tail_cut, bb_tail.vec.size())};
+    bb_cur.vec.insert(bb_cur.vec.end(), bb_tail.vec.begin(),
+                      bb_tail.vec.begin() + kst_keep);
+    if (kst_keep < bb_tail.vec.size()) {
+      vec_bodies.push_back(bb_cur.take());
+      bb_cur = ByteBuilder{};
+      bb_cur.vec.assign(bb_tail.vec.begin() + kst_keep, bb_tail.vec.end());
+    }
+  }
+  vec_bodies.push_back(bb_cur.take());
+  std::vector<std::vector<std::byte>> vec_recs;
+  vec_recs.push_back(rec(0x00FC, std::move(vec_bodies.front())));
+  for (std::size_t st_i{1}; st_i < vec_bodies.size(); ++st_i) {
+    vec_recs.push_back(rec(0x003C, std::move(vec_bodies[st_i])));
+  }
+  return vec_recs;
+}
+
+auto fn_xl_open_sst(const std::vector<XlEntry>& vec_entries)
+    -> std::optional<std::vector<std::string>> {
+  std::vector<std::vector<std::byte>> vec_parts;
+  vec_parts.push_back(bof_globals());
+  vec_parts.push_back(boundsheet(0));
+  for (const std::vector<std::byte>& vec_r : fn_xl_sst_chain(vec_entries)) {
+    vec_parts.push_back(vec_r);
+  }
+  vec_parts.push_back(eof_rec());
+  auto res{cppxls::xls::open_workbook_buffer(
+      make_ole(join(std::move(vec_parts)), default_spec()))};
+  if (!res) {
+    std::println("compressed sst open failed: {}", res.error().str_message);
+    return std::nullopt;
+  }
+  return std::move(res->vec_sst);
+}
+
+auto fn_xl_hex(const std::string& str_v) -> std::string {
+  constexpr std::string_view kstr_digits{"0123456789ABCDEF"};
+  std::string str_out;
+  for (const char ch : str_v) {
+    const std::uint8_t ku1_b{static_cast<std::uint8_t>(ch)};
+    str_out += kstr_digits[ku1_b >> 4];
+    str_out += kstr_digits[ku1_b & 0x0F];
+  }
+  return str_out;
+}
+
+auto fn_xl_sst_read_back(std::string_view str_tag,
+                         const std::vector<XlEntry>& vec_entries)
+    -> std::optional<std::vector<std::string>> {
+  std::optional<std::vector<std::string>> opt_got{
+      fn_xl_open_sst(vec_entries)};
+  if (!opt_got || opt_got->size() != vec_entries.size()) {
+    std::println("compressed sst {}: size {} want {}", str_tag,
+                 opt_got ? opt_got->size() : std::size_t{0},
+                 vec_entries.size());
+    return std::nullopt;
+  }
+  for (std::size_t st_i{0}; st_i < vec_entries.size(); ++st_i) {
+    const std::string str_want{
+        cppxls::core::decode_latin1_span(vec_entries[st_i].vec_raw)};
+    if ((*opt_got)[st_i] != str_want) {
+      std::println("compressed sst {}: entry {} got [{}] want [{}]", str_tag,
+                   st_i, fn_xl_hex((*opt_got)[st_i]), fn_xl_hex(str_want));
+      return std::nullopt;
+    }
+  }
+  return opt_got;
+}
+
+auto case_xls_sst_compressed_batch() -> int {
+  const auto fn_segs = [](std::initializer_list<std::string_view> vec_parts,
+                          std::initializer_list<bool> vec_wide) {
+    XlEntry entry_out;
+    std::size_t st_i{0};
+    for (const std::string_view str_p : vec_parts) {
+      const std::vector<std::byte> vec_p{fn_str_bytes(str_p)};
+      if (st_i == 0) {
+        entry_out.b_wide_head = vec_wide.begin()[0];
+      } else {
+        XlSeg seg_out;
+        seg_out.st_chars = vec_p.size();
+        seg_out.b_wide = vec_wide.begin()[st_i];
+        entry_out.vec_segs.push_back(seg_out);
+      }
+      entry_out.vec_raw.insert(entry_out.vec_raw.end(), vec_p.begin(),
+                               vec_p.end());
+      ++st_i;
+    }
+    return entry_out;
+  };
+
+  std::string str_all;
+  for (std::uint32_t u4_b{0}; u4_b < 256; ++u4_b) {
+    str_all.push_back(static_cast<char>(u4_b));
+  }
+  std::string str_long(4096, 'x');
+  str_long += "\xE9";
+  str_long.append(4096, 'y');
+  const std::string str_latin(4096, static_cast<char>(0xA5));
+  const std::array<std::string, 22> karr_raw{
+      std::string{""},
+      std::string{"A"},
+      std::string{"Hello, world!"},
+      std::string{"\xE9" "abc"},
+      std::string{"abc\xE9"},
+      std::string{"a\x7F" "b"},
+      std::string{"\x80" "abc"},
+      std::string{"abc\x80"},
+      std::string{"\xFF"},
+      std::string{"abc\xFF"},
+      std::string{"a\xE9" "b\xFC" "c"},
+      std::string{"\xE9" "a\xE9" "a\xE9" "a"},
+      std::string{"\xA5"},
+      std::string{"x\x7F\x80y"},
+      std::string{"\x80\x7F"},
+      std::string{"\x7F\x80"},
+      std::string{"a\0b", 3},
+      std::string{"\0", 1},
+      std::string{str_all},
+      std::string{" leading and trailing "},
+      std::string{"0123456789"},
+      std::string{"ab\xC3\xA9"}};
+  const std::array<std::string_view, 16> karr_fixed{
+      "",
+      "A",
+      "Hello, world!",
+      "\xC3\xA9" "abc",
+      "abc\xC3\xA9",
+      "a\x7F" "b",
+      "\xC2\x80" "abc",
+      "abc\xC2\x80",
+      "\xC3\xBF",
+      "abc\xC3\xBF",
+      "a\xC3\xA9" "b\xC3\xBC" "c",
+      "\xC3\xA9" "a\xC3\xA9" "a\xC3\xA9" "a",
+      "\xC2\xA5",
+      "x\x7F\xC2\x80y",
+      "\xC2\x80\x7F",
+      "\x7F\xC2\x80"};
+  std::vector<XlEntry> vec_entries;
+  for (const std::string& str_raw : karr_raw) {
+    XlEntry entry_out;
+    entry_out.vec_raw = fn_str_bytes(str_raw);
+    vec_entries.push_back(entry_out);
+    XlEntry entry_wide{entry_out};
+    entry_wide.b_wide_head = true;
+    vec_entries.push_back(std::move(entry_wide));
+  }
+  {
+    XlEntry entry_out;
+    entry_out.vec_raw = fn_str_bytes(str_long);
+    XlSeg seg_out;
+    seg_out.st_chars = str_long.size() - 4000;
+    entry_out.vec_segs.push_back(seg_out);
+    vec_entries.push_back(std::move(entry_out));
+    XlEntry entry_latin;
+    entry_latin.vec_raw = fn_str_bytes(str_latin);
+    vec_entries.push_back(std::move(entry_latin));
+  }
+  const std::optional<std::vector<std::string>> opt_edge{
+      fn_xl_sst_read_back("edge set", vec_entries)};
+  if (!opt_edge) {
+    return 1;
+  }
+  for (std::size_t st_i{0}; st_i < karr_fixed.size(); ++st_i) {
+    if ((*opt_edge)[st_i * 2] != karr_fixed[st_i] ||
+        (*opt_edge)[st_i * 2 + 1] != karr_fixed[st_i]) {
+      std::println("compressed sst fixed {}: got [{}] [{}] want [{}]", st_i,
+                   fn_xl_hex((*opt_edge)[st_i * 2]),
+                   fn_xl_hex((*opt_edge)[st_i * 2 + 1]),
+                   fn_xl_hex(std::string{karr_fixed[st_i]}));
+      return 1;
+    }
+  }
+  if ((*opt_edge)[16 * 2] != std::string{"a\0b", 3} ||
+      (*opt_edge)[17 * 2] != std::string{"\0", 1}) {
+    std::println("compressed sst embedded nul: got [{}] [{}]",
+                 fn_xl_hex((*opt_edge)[16 * 2]), fn_xl_hex((*opt_edge)[17 * 2]));
+    return 1;
+  }
+  {
+    const std::string& str_got{(*opt_edge)[18 * 2]};
+    const std::size_t kst_wide{(*opt_edge)[18 * 2 + 1].size()};
+    std::size_t st_bytes{0};
+    for (std::uint32_t u4_b{0}; u4_b < 256; ++u4_b) {
+      st_bytes += u4_b < 0x80 ? 1u : 2u;
+    }
+    if (str_got.size() != st_bytes || kst_wide != st_bytes ||
+        str_got[0] != '\0' || str_got[0x7F] != '\x7F' ||
+        str_got.substr(0x80, 2) != "\xC2\x80" ||
+        str_got.substr(st_bytes - 2) != "\xC3\xBF") {
+      std::println("compressed sst all bytes: size {} want {}",
+                   str_got.size(), st_bytes);
+      return 1;
+    }
+    const std::size_t kst_long{vec_entries.size() - 2};
+    const std::size_t kst_latin{vec_entries.size() - 1};
+    if ((*opt_edge)[kst_long].size() != str_long.size() + 1 ||
+        (*opt_edge)[kst_latin].size() != str_latin.size() * 2) {
+      std::println("compressed sst long: sizes {} {}",
+                   (*opt_edge)[kst_long].size(), (*opt_edge)[kst_latin].size());
+      return 1;
+    }
+  }
+
+  std::vector<XlEntry> vec_split;
+  vec_split.push_back(
+      fn_segs({"ABCD", "EFGH\xE9" "IJ", "KL"}, {false, false, false}));
+  vec_split.push_back(fn_segs({"AB", "CD\xE9", "EF"}, {false, true, false}));
+  vec_split.push_back(fn_segs({"\xE9" "A", "B\xFF" "C"}, {true, false}));
+  vec_split.push_back(
+      fn_segs({"AB", "\x80" "CD\x7F", "EF"}, {false, false, false}));
+  vec_split.push_back(fn_segs({"AB", "EF\x80"}, {true, true}));
+  vec_split.push_back(fn_segs({"AB", "\xFF\x80\x7F"}, {false, false}));
+  vec_split.push_back(fn_segs({"AB", "\x7F\x80"}, {false, false}));
+  vec_split.push_back(fn_segs({"\xE9\xFF", "AB"}, {false, false}));
+  vec_split.push_back(fn_segs({"\xE9" "A\xFC", "B\x80"}, {false, false}));
+  vec_split.push_back(
+      fn_segs({"A", "\xE9", "B", "\xFF", "\x7F", "\x80"},
+              {false, true, false, true, false, true}));
+  vec_split.push_back(fn_segs({"", "AB\xE9"}, {false, false}));
+  {
+    XlSeg seg_only;
+    seg_only.b_flag_only = true;
+    seg_only.b_wide = true;
+    vec_split[0].vec_segs.insert(vec_split[0].vec_segs.begin(), seg_only);
+    vec_split[3].vec_segs.insert(vec_split[3].vec_segs.begin() + 1, seg_only);
+  }
+  {
+    XlEntry entry_out;
+    entry_out.vec_raw = fn_str_bytes("a\xE9" "b\xFF" "c");
+    entry_out.st_runs = 3;
+    vec_split.push_back(std::move(entry_out));
+  }
+  {
+    XlEntry entry_out{fn_segs({"AB\xE9" "CD", "EF\xFF"}, {false, false})};
+    entry_out.st_runs = 4;
+    entry_out.st_tail_cut = 5;
+    vec_split.push_back(std::move(entry_out));
+  }
+  {
+    XlEntry entry_out;
+    entry_out.vec_raw = fn_str_bytes("AB\xE9");
+    entry_out.st_ext = 6;
+    entry_out.b_wide_head = true;
+    vec_split.push_back(std::move(entry_out));
+  }
+  {
+    XlEntry entry_out{fn_segs({"AB", "\x80" "CD"}, {false, false})};
+    entry_out.st_runs = 2;
+    entry_out.st_ext = 9;
+    entry_out.st_tail_cut = 3;
+    vec_split.push_back(std::move(entry_out));
+  }
+  {
+    XlEntry entry_out;
+    entry_out.vec_raw = fn_str_bytes("");
+    entry_out.st_runs = 2;
+    vec_split.push_back(std::move(entry_out));
+    XlEntry entry_ext;
+    entry_ext.vec_raw = fn_str_bytes("\xFF");
+    entry_ext.st_ext = 1;
+    entry_ext.st_tail_cut = 0;
+    vec_split.push_back(std::move(entry_ext));
+  }
+  {
+    std::string str_a(4000, 'x');
+    std::string str_b(4000, 'y');
+    str_b.front() = '\xE9';
+    const std::string str_c(3000, 'z');
+    vec_split.push_back(fn_segs({str_a, str_b, str_c}, {false, false, true}));
+  }
+  if (!fn_xl_sst_read_back("split records", vec_split)) {
+    return 1;
+  }
+
+  std::uint32_t u4_state{0x12345678u};
+  const auto fn_next{[&u4_state]() {
+    u4_state = u4_state * 1664525u + 1013904223u;
+    return u4_state >> 8;
+  }};
+  const auto fn_below{[&fn_next](std::uint32_t u4_n) {
+    return static_cast<std::size_t>(fn_next() % u4_n);
+  }};
+  std::vector<XlEntry> vec_batch;
+  std::size_t st_batch_bytes{0};
+  std::size_t st_batches{0};
+  std::size_t st_bodies{0};
+  std::size_t st_spanned{0};
+  constexpr std::array<std::uint8_t, 10> karr_edge{0x00, 0x01, 0x7E, 0x7F, 0x80,
+                                                   0x81, 0xFE, 0xFF, 'A', 'a'};
+  for (std::size_t st_n{0}; st_n < 600; ++st_n) {
+    XlEntry entry_out;
+    std::size_t st_len{fn_below(301)};
+    if (fn_below(16) == 0) {
+      st_len = 1000 + fn_below(2001);
+    }
+    const std::uint32_t ku4_mode{static_cast<std::uint32_t>(fn_below(5))};
+    for (std::size_t st_i{0}; st_i < st_len; ++st_i) {
+      const std::uint32_t ku4_r{fn_next()};
+      std::uint8_t u1_b{static_cast<std::uint8_t>(ku4_r >> 16)};
+      if (ku4_mode == 1 && (ku4_r & 0x07u) != 0) {
+        u1_b = static_cast<std::uint8_t>(' ' + ((ku4_r >> 20) & 0x5Fu));
+      } else if (ku4_mode == 2) {
+        u1_b = karr_edge[(ku4_r >> 20) % karr_edge.size()];
+      } else if (ku4_mode == 3) {
+        u1_b = static_cast<std::uint8_t>(' ' + (ku4_r % 0x5Fu));
+      } else if (ku4_mode == 4) {
+        u1_b = static_cast<std::uint8_t>(0x80u + (ku4_r % 0x80u));
+      }
+      entry_out.vec_raw.push_back(std::byte{u1_b});
+    }
+    entry_out.b_wide_head = fn_below(2) != 0;
+    std::vector<std::size_t> vec_cuts;
+    const std::size_t kst_cuts{fn_below(4)};
+    for (std::size_t st_c{0}; st_c < kst_cuts && entry_out.vec_raw.size() > 1;
+         ++st_c) {
+      vec_cuts.push_back(1 + fn_below(entry_out.vec_raw.size() - 1));
+    }
+    std::sort(vec_cuts.begin(), vec_cuts.end());
+    vec_cuts.erase(std::unique(vec_cuts.begin(), vec_cuts.end()),
+                   vec_cuts.end());
+    std::size_t st_prev{0};
+    for (const std::size_t kst_cut : vec_cuts) {
+      if (fn_below(8) == 0) {
+        XlSeg seg_only;
+        seg_only.b_flag_only = true;
+        seg_only.b_wide = fn_below(2) != 0;
+        entry_out.vec_segs.push_back(seg_only);
+      }
+      XlSeg seg_out;
+      seg_out.st_chars = kst_cut - st_prev;
+      seg_out.b_wide = fn_below(2) != 0;
+      entry_out.vec_segs.push_back(seg_out);
+      st_prev = kst_cut;
+    }
+    entry_out.st_runs = fn_below(6) == 0 ? 0 : 1 + fn_below(5);
+    entry_out.st_ext = fn_below(6) == 0 ? 0 : 1 + fn_below(24);
+    const std::size_t kst_tail{entry_out.st_runs * 4 + entry_out.st_ext};
+    entry_out.st_tail_cut =
+        fn_below(3) != 0 || kst_tail == 0 ? kStNoCut : fn_below(kst_tail);
+    st_batch_bytes += entry_out.vec_raw.size() * 3 + 64;
+    st_spanned += entry_out.vec_segs.empty() ? 0 : 1;
+    vec_batch.push_back(std::move(entry_out));
+    if (st_batch_bytes >= 16000) {
+      ++st_batches;
+      st_bodies += fn_xl_sst_chain(vec_batch).size();
+      if (!fn_xl_sst_read_back("random", vec_batch)) {
+        return 1;
+      }
+      vec_batch.clear();
+      st_batch_bytes = 0;
+    }
+  }
+  if (!vec_batch.empty()) {
+    ++st_batches;
+    st_bodies += fn_xl_sst_chain(vec_batch).size();
+    if (!fn_xl_sst_read_back("random", vec_batch)) {
+      return 1;
+    }
+  }
+  if (st_batches < 2 || st_bodies < 400 || st_spanned < 150) {
+    std::println("compressed sst random: batches {} bodies {} spanned {}",
+                 st_batches, st_bodies, st_spanned);
+    return 1;
+  }
+
+  {
+    const auto fn_cell_text = [](std::vector<std::byte> vec_sheet)
+        -> std::optional<std::string> {
+      const cppxls::xls::Workbook wb{
+          open_wb(make_ole(globals_then(std::move(vec_sheet)),
+                           default_spec()))};
+      auto res{cppxls::xls::parse_worksheet(wb, 0)};
+      if (!res) {
+        std::println("compressed cell continue: parse failed: {}",
+                     res.error().str_message);
+        return std::nullopt;
+      }
+      const cppxls::xls::Cell* p{sheet_cell(*res, 0, 0)};
+      if (p == nullptr || !p->opt_str) {
+        return std::nullopt;
+      }
+      return *p->opt_str;
+    };
+    ByteBuilder bb_label;
+    bb_label.u2(0).u2(0).u2(0).u2(9).u1(0x00).raw("AB\xE9" "CD");
+    ByteBuilder bb_cont;
+    bb_cont.u1(0x00).raw("\x80" "EF\xFF");
+    ByteBuilder bb_label_wide;
+    bb_label_wide.u2(0).u2(0).u2(0).u2(8).u1(0x00).raw("\xE9" "AB");
+    ByteBuilder bb_cont_wide;
+    bb_cont_wide.u1(0x01).u2('C').u2(0x00E9).u2('D').u2(0x00FF).u2('E');
+    ByteBuilder bb_formula;
+    bb_formula.u2(0).u2(0).u2(0);
+    for (std::size_t st_i{0}; st_i < 6; ++st_i) {
+      bb_formula.u1(0);
+    }
+    bb_formula.u1(0xFF).u1(0xFF).u2(0).u4(0).u2(0);
+    ByteBuilder bb_str8;
+    bb_str8.u2(8).u1(0x00).raw("\x7F" "ab\x80");
+    ByteBuilder bb_cont8;
+    bb_cont8.u1(0x00).raw("\xFF" "cd\xA5");
+    const std::optional<std::string> opt_label{fn_cell_text(join(
+        {bof_sheet(), rec(0x0204, bb_label.take()), rec(0x003C, bb_cont.take()),
+         eof_rec()}))};
+    const std::optional<std::string> opt_label_wide{fn_cell_text(join(
+        {bof_sheet(), rec(0x0204, bb_label_wide.take()),
+         rec(0x003C, bb_cont_wide.take()), eof_rec()}))};
+    const std::optional<std::string> opt_str{fn_cell_text(join(
+        {bof_sheet(), rec(0x0006, bb_formula.take()), rec(0x0207, bb_str8.take()),
+         rec(0x003C, bb_cont8.take()), eof_rec()}))};
+    const std::string str_want{cppxls::core::decode_latin1_span(
+        fn_str_bytes("AB\xE9" "CD\x80" "EF\xFF"))};
+    const std::string str_want_wide{cppxls::core::decode_latin1_span(
+        fn_str_bytes("\xE9" "ABC\xE9" "D\xFF" "E"))};
+    const std::string str_want8{cppxls::core::decode_latin1_span(
+        fn_str_bytes("\x7F" "ab\x80\xFF" "cd\xA5"))};
+    if (!opt_label || *opt_label != str_want || !opt_label_wide ||
+        *opt_label_wide != str_want_wide || !opt_str || *opt_str != str_want8) {
+      std::println(
+          "compressed cell continue: got [{}] [{}] [{}] want [{}] [{}] [{}]",
+          opt_label ? fn_xl_hex(*opt_label) : std::string{"missing"},
+          opt_label_wide ? fn_xl_hex(*opt_label_wide) : std::string{"missing"},
+          opt_str ? fn_xl_hex(*opt_str) : std::string{"missing"},
+          fn_xl_hex(str_want), fn_xl_hex(str_want_wide), fn_xl_hex(str_want8));
+      return 1;
+    }
+  }
+  return 0;
+}
 auto case_xls_sst_mixed_ascii() -> int {
   ByteBuilder sst;
   sst.u4(4).u4(4);
@@ -4477,6 +5004,134 @@ auto case_xls_sst_mixed_ascii() -> int {
   return 0;
 }
 
+auto fn_u2_le(std::span<const std::byte> sp_in, std::size_t st_pos)
+    -> std::uint16_t {
+  return static_cast<std::uint16_t>(
+      static_cast<std::uint16_t>(sp_in[st_pos]) |
+      (static_cast<std::uint16_t>(sp_in[st_pos + 1]) << 8));
+}
+
+auto fn_corpus_sst_shape(const cppxls::test::CorpusParams& params_xls,
+                         bool b_rich, std::size_t st_refs,
+                         const std::vector<std::string>& vec_sst,
+                         const std::vector<std::byte>& vec_ole) -> bool {
+  constexpr std::size_t kStRecBodyMax{8224};
+  auto res_ole{cppxls::xls::open_ole_buffer(vec_ole)};
+  if (!res_ole) {
+    std::println("corpus sst shape: ole open failed: {}",
+                 res_ole.error().str_message);
+    return false;
+  }
+  auto res_stream{cppxls::xls::ole_read_workbook_stream(*res_ole)};
+  if (!res_stream) {
+    std::println("corpus sst shape: stream failed: {}",
+                 res_stream.error().str_message);
+    return false;
+  }
+  const std::span<const std::byte> sp_stream{*res_stream};
+  std::vector<std::byte> vec_flat;
+  std::size_t st_pos{0};
+  std::size_t st_recs{0};
+  std::size_t st_max_body{0};
+  bool b_chain{false};
+  while (st_pos + 4 <= sp_stream.size()) {
+    const std::uint16_t ku2_id{fn_u2_le(sp_stream, st_pos)};
+    const std::uint16_t ku2_len{fn_u2_le(sp_stream, st_pos + 2)};
+    st_pos += 4;
+    if (st_pos + ku2_len > sp_stream.size()) {
+      break;
+    }
+    if (ku2_id == 0x00FC || (b_chain && ku2_id == 0x003C)) {
+      b_chain = true;
+      ++st_recs;
+      st_max_body = std::max(st_max_body, static_cast<std::size_t>(ku2_len));
+      vec_flat.insert(vec_flat.end(), sp_stream.begin() + st_pos,
+                      sp_stream.begin() + st_pos + ku2_len);
+    } else {
+      b_chain = false;
+    }
+    st_pos += ku2_len;
+  }
+  if (vec_sst.empty()) {
+    if (st_recs != 0) {
+      std::println("corpus sst shape: unexpected sst records {}", st_recs);
+      return false;
+    }
+    return true;
+  }
+  if (st_recs < 2 || st_max_body > kStRecBodyMax) {
+    std::println("corpus sst shape: records {} max body {}", st_recs,
+                 st_max_body);
+    return false;
+  }
+  const std::span<const std::byte> sp_flat{vec_flat};
+  const std::uint32_t ku4_total{
+      static_cast<std::uint32_t>(fn_u2_le(sp_flat, 0)) |
+      (static_cast<std::uint32_t>(fn_u2_le(sp_flat, 2)) << 16)};
+  const std::uint32_t ku4_unique{
+      static_cast<std::uint32_t>(fn_u2_le(sp_flat, 4)) |
+      (static_cast<std::uint32_t>(fn_u2_le(sp_flat, 6)) << 16)};
+  if (ku4_total != st_refs || ku4_unique != vec_sst.size()) {
+    std::println("corpus sst shape: total {} unique {} want {} {}", ku4_total,
+                 ku4_unique, st_refs, vec_sst.size());
+    return false;
+  }
+  std::size_t st_off{8};
+  for (std::size_t st_i{0}; st_i < vec_sst.size(); ++st_i) {
+    if (st_off + 3 > sp_flat.size()) {
+      std::println("corpus sst shape: entry {} header truncated", st_i);
+      return false;
+    }
+    const std::uint16_t ku2_cch{fn_u2_le(sp_flat, st_off)};
+    const std::uint8_t ku1_flags{static_cast<std::uint8_t>(sp_flat[st_off + 2])};
+    st_off += 3;
+    if ((ku1_flags & 0x05) != 0 || ((ku1_flags & 0x08) != 0) != b_rich) {
+      std::println("corpus sst shape: entry {} flags {:#x} want compressed",
+                   st_i, static_cast<unsigned>(ku1_flags));
+      return false;
+    }
+    if (b_rich) {
+      if (st_off + 2 > sp_flat.size() ||
+          fn_u2_le(sp_flat, st_off) != params_xls.st_runs) {
+        std::println("corpus sst shape: entry {} runs mismatch", st_i);
+        return false;
+      }
+      st_off += 2;
+    }
+    if (ku2_cch != vec_sst[st_i].size() ||
+        st_off + ku2_cch > sp_flat.size()) {
+      std::println("corpus sst shape: entry {} cch {} want {}", st_i, ku2_cch,
+                   vec_sst[st_i].size());
+      return false;
+    }
+    for (std::size_t st_c{0}; st_c < ku2_cch; ++st_c) {
+      if (sp_flat[st_off + st_c] !=
+          static_cast<std::byte>(vec_sst[st_i][st_c])) {
+        std::println("corpus sst shape: entry {} char {} mismatch", st_i, st_c);
+        return false;
+      }
+    }
+    st_off += ku2_cch;
+    if (b_rich) {
+      const std::size_t kst_run_len{vec_sst[st_i].size() / params_xls.st_runs};
+      for (std::size_t st_r{0}; st_r < params_xls.st_runs; ++st_r) {
+        if (st_off + 4 > sp_flat.size() ||
+            fn_u2_le(sp_flat, st_off) != st_r * kst_run_len ||
+            fn_u2_le(sp_flat, st_off + 2) != 1) {
+          std::println("corpus sst shape: entry {} run {} mismatch", st_i, st_r);
+          return false;
+        }
+        st_off += 4;
+      }
+    }
+  }
+  if (st_off != sp_flat.size()) {
+    std::println("corpus sst shape: trailing {} bytes", sp_flat.size() - st_off);
+    return false;
+  }
+  return true;
+}
+
 auto case_bench_corpus() -> int {
   using cppxls::test::CorpusParams;
   using cppxls::test::CorpusScale;
@@ -4487,6 +5142,34 @@ auto case_bench_corpus() -> int {
   using cppxls::test::corpus_strings;
   using cppxls::test::make_corpus_xls;
   using cppxls::test::make_corpus_xlsx;
+
+  {
+    using cppxls::test::corpus_xl_entry;
+    const auto fn_bytes = [](std::initializer_list<std::uint8_t> vec_v) {
+      std::vector<std::byte> vec_out;
+      for (const std::uint8_t u1_v : vec_v) {
+        vec_out.push_back(std::byte{u1_v});
+      }
+      return vec_out;
+    };
+    const std::vector<std::byte> vec_cjk{
+        corpus_xl_entry("\xE4\xB8\xAD\xC2\xA5", 0)};
+    const std::vector<std::byte> vec_mixed{
+        corpus_xl_entry("a\xC3\xA9\xE4\xB8\xAD", 2)};
+    const auto fn_hex_of = [](const std::vector<std::byte>& vec_v) {
+      return fn_xl_hex(std::string{
+          reinterpret_cast<const char*>(vec_v.data()), vec_v.size()});
+    };
+    if (vec_cjk != fn_bytes({0x02, 0x00, 0x01, 0x2D, 0x4E, 0xA5, 0x00}) ||
+        vec_mixed !=
+            fn_bytes({0x03, 0x00, 0x09, 0x02, 0x00, 0x61, 0x00, 0xE9, 0x00,
+                      0x2D, 0x4E, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01,
+                      0x00})) {
+      std::println("corpus xl entry: non latin-1 fallback wrong: [{}] [{}]",
+                   fn_hex_of(vec_cjk), fn_hex_of(vec_mixed));
+      return 1;
+    }
+  }
 
   const std::array<CorpusShape, 4> karr_shapes{
       CorpusShape::eDense, CorpusShape::eSst, CorpusShape::eSparse,
@@ -4644,6 +5327,12 @@ auto case_bench_corpus() -> int {
     if (str_xls_first != str_x_first || str_xls_last != str_x_last) {
       std::println("corpus {}: cross-format mismatch: [{}] vs [{}]",
                    static_cast<int>(e_shape), str_xls_first, str_x_first);
+      return 1;
+    }
+    if (!fn_corpus_sst_shape(params_xls, b_rich, vec_cells.size(), vec_sst,
+                             *res_xls)) {
+      std::println("corpus {}: xls sst shape wrong",
+                   static_cast<int>(e_shape));
       return 1;
     }
   }
@@ -9468,6 +10157,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "biff5_codepage") {
     return case_biff5_codepage();
+  }
+  if (str_case == "xls_sst_compressed_batch") {
+    return case_xls_sst_compressed_batch();
   }
   std::println("unknown case: {}", str_case);
   return 2;

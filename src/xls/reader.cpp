@@ -203,8 +203,25 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
     if (!src.b_unicode) {
       const std::size_t kst_take{
           std::min(kst_avail, static_cast<std::size_t>(u4_left))};
-      for (const std::byte byte_ch : src.sp_cur.subspan(src.st_pos, kst_take)) {
-        core::latin1_push(str_out, static_cast<std::uint8_t>(byte_ch));
+      const std::span<const std::byte> ksp_seg{
+          src.sp_cur.subspan(src.st_pos, kst_take)};
+      std::size_t st_done{0};
+      while (st_done < kst_take) {
+        std::size_t st_run{st_done};
+        while (st_run < kst_take && ksp_seg[st_run] < std::byte{0x80}) {
+          ++st_run;
+        }
+        if (st_run > st_done) {
+          str_out.append(
+              reinterpret_cast<const char*>(ksp_seg.data() + st_done),
+              st_run - st_done);
+          st_done = st_run;
+        }
+        if (st_done < kst_take) [[unlikely]] {
+          core::latin1_push(str_out,
+                            static_cast<std::uint8_t>(ksp_seg[st_done]));
+          st_done += 1;
+        }
       }
       src.st_pos += kst_take;
       u4_left -= static_cast<std::uint32_t>(kst_take);
