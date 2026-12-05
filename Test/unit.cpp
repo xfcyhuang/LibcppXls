@@ -3167,7 +3167,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 176> karr_cases{
+constexpr std::array<std::string_view, 177> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3281,7 +3281,7 @@ constexpr std::array<std::string_view, 176> karr_cases{
     "xlsx_read_semantics",
     "biff5_codepage",
     "xls_sst_compressed_batch",
-    "xls_dims_mismatch"
+    "xls_dims_mismatch", "formula_percent_depth"
 };
 
 auto case_crypt_vectors() -> int {
@@ -3616,7 +3616,231 @@ auto case_formula_long_chain() -> int {
     std::println("rejected wide chain: {}", res_ok.error().str_message);
     return 1;
   }
+  struct ChainForm {
+    std::string_view str_name{};
+    std::string_view str_head{};
+    std::string_view str_unit{};
+    std::string_view str_tail{};
+  };
+  constexpr std::array<ChainForm, 7> karr_chain{{
+      {"concat", "", "1&", "1"},
+      {"product", "", "1*", "1"},
+      {"power", "", "1^", "1"},
+      {"equal", "", "1=", "1"},
+      {"union", "(", "1,", "1)"},
+      {"range", "A1", ":A1", ""},
+      {"divide", "", "1/", "1"}}};
+  for (const auto& [kstr_name, kstr_head, kstr_unit, kstr_tail] : karr_chain) {
+    const std::size_t kst_count{
+        (8191 - kstr_head.size() - kstr_tail.size()) / kstr_unit.size()};
+    std::string str_f{kstr_head};
+    for (std::size_t st_i{0}; st_i < kst_count; ++st_i) {
+      str_f += kstr_unit;
+    }
+    str_f += kstr_tail;
+    const auto res{cppxls::formula::encode_rpn(str_f)};
+    if (res ||
+        res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+        res.error().str_message != "formula rgce too long") {
+      std::println("{} chain ({} terms): {}", kstr_name, kst_count + 1,
+                   res ? std::string{"accepted"} : res.error().str_message);
+      return 1;
+    }
+  }
   return 0;
+}
+
+auto case_formula_percent_depth() -> int {
+  const auto fn_pct{[](std::size_t st_n) { return std::string(st_n, '%'); }};
+  const auto fn_accept{
+      [](std::string_view str_tag, std::string_view str_f) -> bool {
+        const auto res{cppxls::formula::encode_rpn(str_f)};
+        if (!res) {
+          std::println("{}: rejected: {}", str_tag, res.error().str_message);
+          return false;
+        }
+        return true;
+      }};
+  const auto fn_reject{
+      [](std::string_view str_tag, std::string_view str_f) -> bool {
+        const auto res{cppxls::formula::encode_rpn(str_f)};
+        if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+            res.error().str_message != "formula nesting too deep") {
+          std::println("{}: percent chain not stopped by depth guard ({})",
+                       str_tag,
+                       res ? std::string{"accepted"}
+                           : res.error().str_message);
+          return false;
+        }
+        return true;
+      }};
+  const auto fn_roundtrip{
+      [](std::string_view str_tag, std::string_view str_f) -> bool {
+        const auto res{cppxls::formula::encode_rpn(str_f)};
+        if (!res) {
+          std::println("{}: rejected: {}", str_tag, res.error().str_message);
+          return false;
+        }
+        const auto o_dec{cppxls::formula::decode_rpn(*res, 0, 0, false)};
+        if (!o_dec || o_dec->str_formula != str_f) {
+          std::println("{}: roundtrip wrong: {}", str_tag,
+                       o_dec ? o_dec->str_formula : std::string{"failed"});
+          return false;
+        }
+        const auto res_enc2{cppxls::formula::encode_rpn(o_dec->str_formula)};
+        if (!res_enc2 || *res_enc2 != *res) {
+          std::println("{}: re-encode differs", str_tag);
+          return false;
+        }
+        return true;
+      }};
+  const auto fn_nested{
+      [](std::size_t st_paren, std::size_t st_inner, std::size_t st_outer) {
+        return std::string(st_paren, '(') + "1" +
+               std::string(st_inner, '%') + std::string(st_paren, ')') +
+               std::string(st_outer, '%');
+      }};
+  const auto fn_amplified{[](std::size_t st_paren) {
+    std::string str_f{std::string(st_paren, '(') + "1"};
+    std::size_t st_len{st_paren + 1};
+    for (std::size_t st_i{st_paren}; st_i-- > 0;) {
+      const std::size_t kst_chain{124 - 2 * st_i};
+      str_f += std::string(kst_chain, '%');
+      str_f += ")";
+      st_len += kst_chain + 1;
+    }
+    std::string str_adds;
+    for (std::size_t st_left{8191 - st_len}; st_left >= 2; st_left -= 2) {
+      str_adds += "+1";
+    }
+    str_f.insert(st_paren + 1, str_adds);
+    return str_f;
+  }};
+  bool b_ok{true};
+  b_ok = fn_reject("entry limit", "1" + fn_pct(8191)) && b_ok;
+  const std::string str_limit{"1" + fn_pct(126)};
+  b_ok = fn_roundtrip("top limit", str_limit) && b_ok;
+  const auto res_limit{cppxls::formula::encode_rpn(str_limit)};
+  if (!res_limit || res_limit->size() != 129) {
+    std::println("top limit bytes {} want 129",
+                 res_limit ? res_limit->size() : 0);
+    b_ok = false;
+  }
+  b_ok = fn_reject("top over", "1" + fn_pct(127)) && b_ok;
+  b_ok = fn_roundtrip("nested share", fn_nested(10, 106, 10)) && b_ok;
+  b_ok = fn_reject("nested share over", fn_nested(10, 106, 11)) && b_ok;
+  b_ok = fn_reject("nested inner over", fn_nested(10, 107, 0)) && b_ok;
+  std::string str_spread;
+  for (std::size_t st_i{0}; st_i < 200; ++st_i) {
+    str_spread += "A1%+";
+  }
+  str_spread += "A1%";
+  b_ok = fn_roundtrip("spread percent", str_spread) && b_ok;
+  constexpr std::array<std::pair<std::string_view, std::size_t>, 19> karr_host{{
+      {"1", 126},
+      {"(1)", 125},
+      {"((1))", 124},
+      {"((1%))", 123},
+      {"(-1)", 124},
+      {"(+1)", 124},
+      {"(1+1%)", 124},
+      {"(1-1%)", 124},
+      {"(1*1%)", 124},
+      {"(1/1%)", 124},
+      {"(1^1%)", 124},
+      {"(1&1%)", 124},
+      {"(1=1%)", 124},
+      {"(1<1%)", 124},
+      {"(1,1%)", 124},
+      {"(1%+1)", 124},
+      {"SUM(1%)", 124},
+      {"TRUE()", 125},
+      {"A1:B2:C3", 126}}};
+  for (const auto& [kstr_host, kst_max] : karr_host) {
+    b_ok = fn_accept(kstr_host,
+                     std::string{kstr_host} + std::string(kst_max, '%')) &&
+           b_ok;
+    b_ok = fn_reject(
+               kstr_host,
+               std::string{kstr_host} + std::string(kst_max + 1, '%')) &&
+           b_ok;
+  }
+  std::string str_deepest{str_limit};
+  for (std::size_t st_i{0}; st_i < 4030; ++st_i) {
+    str_deepest += "+1";
+  }
+  const auto res_deepest{cppxls::formula::encode_rpn(str_deepest)};
+  if (res_deepest ||
+      res_deepest.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+      res_deepest.error().str_message != "formula rgce too long") {
+    std::println("deepest legal chain: {}",
+                 res_deepest ? std::string{"accepted"}
+                             : res_deepest.error().str_message);
+    b_ok = false;
+  }
+  b_ok = fn_reject("amplified nest", fn_amplified(20)) && b_ok;
+  const auto fn_deep{[](std::size_t st_paren, std::size_t st_adds,
+                        std::size_t st_pct) {
+    std::string str_f{std::string(st_paren, '(') + "1"};
+    for (std::size_t st_i{0}; st_i < st_adds; ++st_i) {
+      str_f += "+1";
+    }
+    str_f += std::string(st_pct, '%');
+    str_f += std::string(st_paren, ')');
+    return str_f;
+  }};
+  b_ok = fn_reject("deep paren cap", fn_deep(63, 4000, 1)) && b_ok;
+  b_ok = fn_reject("deep paren over", fn_deep(38, 2000, 51)) && b_ok;
+  b_ok = fn_roundtrip("deep paren ok", fn_deep(38, 2000, 50)) && b_ok;
+  const auto fn_wb{[](std::string str_formula) -> cppxls::xls::WriteWorkbook {
+    cppxls::xls::WriteWorkbook wb_one{};
+    cppxls::xls::WriteSheet sheet_one{};
+    sheet_one.str_name = "S";
+    sheet_one.vec_cells = {cppxls::xls::WriteCell{
+        .u4_row = 0, .u4_col = 0, .opt_formula = std::move(str_formula),
+        .fp8_value = 0.0}};
+    wb_one.vec_sheets = {std::move(sheet_one)};
+    return wb_one;
+  }};
+  constexpr std::array<std::string_view, 2> karr_mode_names{"full", "fast"};
+  for (std::size_t st_m{0}; st_m < karr_mode_names.size(); ++st_m) {
+    const cppxls::xls::SaveMode e_mode{
+        st_m == 0 ? cppxls::xls::SaveMode::eFull
+                  : cppxls::xls::SaveMode::eFastWrite};
+    const std::string_view str_mode{karr_mode_names[st_m]};
+    const auto res_over{cppxls::xls::write_workbook_bytes(
+        fn_wb("=1" + fn_pct(127)), e_mode)};
+    if (res_over ||
+        res_over.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+        res_over.error().str_message != "formula nesting too deep") {
+      std::println("mode {}: over-limit percent chain not stopped ({})",
+                   str_mode,
+                   res_over ? std::string{"accepted"}
+                            : res_over.error().str_message);
+      b_ok = false;
+    }
+    const auto res_ok{cppxls::xls::write_workbook_bytes(
+        fn_wb("=" + str_limit), e_mode)};
+    if (!res_ok) {
+      std::println("mode {}: limit percent chain rejected: {}", str_mode,
+                   res_ok.error().str_message);
+      b_ok = false;
+      continue;
+    }
+    const cppxls::xls::Workbook wb_back{open_wb(*res_ok)};
+    auto res_ws{cppxls::xls::parse_worksheet(wb_back, 0)};
+    const cppxls::xls::Cell* p_cell{
+        res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
+    if (p_cell == nullptr || !p_cell->opt_formula ||
+        *p_cell->opt_formula != str_limit) {
+      std::println("mode {}: limit percent chain roundtrip wrong: {}",
+                   str_mode,
+                   p_cell && p_cell->opt_formula ? p_cell->opt_formula->size()
+                                                 : std::size_t{0});
+      b_ok = false;
+    }
+  }
+  return b_ok ? 0 : 1;
 }
 
 auto case_formula_rel_flags() -> int {
@@ -10340,6 +10564,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xls_dims_mismatch") {
     return case_xls_dims_mismatch();
+  }
+  if (str_case == "formula_percent_depth") {
+    return case_formula_percent_depth();
   }
   std::println("unknown case: {}", str_case);
   return 2;

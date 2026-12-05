@@ -1541,6 +1541,7 @@ struct Ast {
   std::uint8_t u1_err{0};
   std::uint16_t u2_func{0};
   std::uint8_t u1_op{0};
+  std::uint16_t u2_unit_depth{0};
   RefField ref_a{};
   RefField ref_b{};
   std::vector<Ast> vec_args{};
@@ -1559,6 +1560,7 @@ struct Parser {
   const std::vector<Tok>& vec_toks;
   std::size_t st_pos{0};
   std::size_t st_depth{0};
+  bool b_pct_capped{false};
 
   auto peek() -> const Tok& {
     static constexpr Tok kTok_end{};
@@ -1617,6 +1619,8 @@ struct Parser {
       Ast bin;
       bin.e_kind = Ast::E::kBin;
       bin.u1_op = u1_ptg;
+      bin.u2_unit_depth =
+          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
       bin.vec_kids.push_back(std::move(node));
       bin.vec_kids.push_back(std::move(*res_right));
       node = std::move(bin);
@@ -1638,6 +1642,8 @@ struct Parser {
       Ast bin;
       bin.e_kind = Ast::E::kBin;
       bin.u1_op = ku1_ptg_concat;
+      bin.u2_unit_depth =
+          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
       bin.vec_kids.push_back(std::move(node));
       bin.vec_kids.push_back(std::move(*res_right));
       node = std::move(bin);
@@ -1667,6 +1673,8 @@ struct Parser {
       Ast bin;
       bin.e_kind = Ast::E::kBin;
       bin.u1_op = u1_ptg;
+      bin.u2_unit_depth =
+          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
       bin.vec_kids.push_back(std::move(node));
       bin.vec_kids.push_back(std::move(*res_right));
       node = std::move(bin);
@@ -1696,6 +1704,8 @@ struct Parser {
       Ast bin;
       bin.e_kind = Ast::E::kBin;
       bin.u1_op = u1_ptg;
+      bin.u2_unit_depth =
+          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
       bin.vec_kids.push_back(std::move(node));
       bin.vec_kids.push_back(std::move(*res_right));
       node = std::move(bin);
@@ -1717,6 +1727,8 @@ struct Parser {
       Ast bin;
       bin.e_kind = Ast::E::kBin;
       bin.u1_op = ku1_ptg_pow;
+      bin.u2_unit_depth =
+          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
       bin.vec_kids.push_back(std::move(node));
       bin.vec_kids.push_back(std::move(*res_right));
       node = std::move(bin);
@@ -1736,6 +1748,8 @@ struct Parser {
       }
       Ast node;
       node.e_kind = Ast::E::kUnNeg;
+      node.u2_unit_depth =
+          static_cast<std::uint16_t>(res_child->u2_unit_depth + 1);
       node.vec_kids.push_back(std::move(*res_child));
       return node;
     }
@@ -1746,6 +1760,8 @@ struct Parser {
       }
       Ast node;
       node.e_kind = Ast::E::kUnPos;
+      node.u2_unit_depth =
+          static_cast<std::uint16_t>(res_child->u2_unit_depth + 1);
       node.vec_kids.push_back(std::move(*res_child));
       return node;
     }
@@ -1758,9 +1774,16 @@ struct Parser {
       return res_child;
     }
     Ast node{std::move(*res_child)};
+    const std::size_t kst_base{st_depth};
     while (match_op("%")) {
+      if (b_pct_capped || kst_base + node.u2_unit_depth + 1 > kst_depth_max) {
+        b_pct_capped = true;
+        continue;
+      }
       Ast pct;
       pct.e_kind = Ast::E::kPct;
+      pct.u2_unit_depth =
+          static_cast<std::uint16_t>(node.u2_unit_depth + 1);
       pct.vec_kids.push_back(std::move(node));
       node = std::move(pct);
     }
@@ -1791,6 +1814,7 @@ struct Parser {
           Ast node;
           node.e_kind = Ast::E::kCall;
           node.u2_func = tok.b_bool ? 34 : 35;
+          node.u2_unit_depth = 1;
           st_pos += 3;
           return node;
         }
@@ -1823,6 +1847,8 @@ struct Parser {
           Ast bin;
           bin.e_kind = Ast::E::kBin;
           bin.u1_op = ku1_ptg_list;
+          bin.u2_unit_depth =
+              std::max(node.u2_unit_depth, res_next->u2_unit_depth);
           bin.vec_kids.push_back(std::move(node));
           bin.vec_kids.push_back(std::move(*res_next));
           node = std::move(bin);
@@ -1833,6 +1859,8 @@ struct Parser {
         st_pos += 1;
         Ast node_out;
         node_out.e_kind = Ast::E::kParen;
+        node_out.u2_unit_depth =
+            static_cast<std::uint16_t>(node.u2_unit_depth + 1);
         node_out.vec_kids.push_back(std::move(node));
         return node_out;
       }
@@ -1860,6 +1888,8 @@ struct Parser {
                 if (!res_arg) {
                   return res_arg;
                 }
+                node.u2_unit_depth =
+                    std::max(node.u2_unit_depth, res_arg->u2_unit_depth);
                 node.vec_args.push_back(std::move(*res_arg));
               }
               if (peek().e_kind == Tok::E::kComma) {
@@ -1873,6 +1903,7 @@ struct Parser {
             }
           }
           st_pos += 1;
+          node.u2_unit_depth += 1;
           if (node.vec_args.size() < p_def->u2_min ||
               node.vec_args.size() > p_def->u2_max) {
             return fail_msg("formula function arg count: " + kstr_name);
@@ -1918,6 +1949,8 @@ struct Parser {
             Ast bin;
             bin.e_kind = Ast::E::kBin;
             bin.u1_op = ku1_ptg_range;
+            bin.u2_unit_depth =
+                std::max(node.u2_unit_depth, right.u2_unit_depth);
             bin.vec_kids.push_back(std::move(node));
             bin.vec_kids.push_back(std::move(right));
             node = std::move(bin);
@@ -2142,6 +2175,9 @@ auto encode_rpn(std::string_view str_formula)
   auto res_ast{parser.parse_cmp()};
   if (!res_ast) {
     return std::unexpected{res_ast.error()};
+  }
+  if (parser.b_pct_capped) {
+    return core::fail(core::ErrorCode::kInvalid, "formula nesting too deep");
   }
   if (parser.st_pos != res_toks->size()) {
     return core::fail(core::ErrorCode::kInvalid, "formula trailing input");
