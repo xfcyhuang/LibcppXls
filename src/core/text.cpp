@@ -1,3 +1,57 @@
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+namespace cppxls::core::detail {
+
+inline auto win32_codepage_max_length(unsigned int u4_codepage)
+    -> unsigned int {
+  CPINFO cpinfo_cp{};
+  return GetCPInfo(u4_codepage, &cpinfo_cp) == 0 ? 0U : cpinfo_cp.MaxCharSize;
+}
+
+inline auto win32_codepage_size(unsigned int u4_codepage, const char* p_src,
+                                int int4_len) -> int {
+  SetLastError(0);
+  const int kint4_count{MultiByteToWideChar(u4_codepage, MB_ERR_INVALID_CHARS,
+                                            p_src, int4_len, nullptr, 0)};
+  if (kint4_count > 0) {
+    return kint4_count;
+  }
+  return GetLastError() == ERROR_NO_UNICODE_TRANSLATION ? -1 : 0;
+}
+
+inline auto win32_codepage_write(unsigned int u4_codepage, const char* p_src,
+                                 int int4_len, char16_t* p_dst, int int4_cap)
+    -> int {
+  return MultiByteToWideChar(u4_codepage, MB_ERR_INVALID_CHARS, p_src, int4_len,
+                             reinterpret_cast<wchar_t*>(p_dst), int4_cap);
+}
+
+}
+
+#else
+
+namespace cppxls::core::detail {
+
+inline auto win32_codepage_max_length(unsigned int) -> unsigned int {
+  return 0U;
+}
+
+inline auto win32_codepage_size(unsigned int, const char*, int) -> int {
+  return 0;
+}
+
+inline auto win32_codepage_write(unsigned int, const char*, int, char16_t*,
+                                 int) -> int {
+  return 0;
+}
+
+}
+
+#endif
+
 import std;
 
 #include "core/bytes.hpp"
@@ -18,6 +72,63 @@ constexpr std::array<std::uint16_t, 32> karr_cp1252_high{
     return karr_cp1252_high[u1_ch - 0x80];
   }
   return u1_ch;
+}
+
+constexpr std::uint16_t ku2_codepage_pseudo_max{3};
+constexpr std::size_t kst_codepage_len_max{0x7FFFFFFF};
+
+[[nodiscard]] auto fn_codepage_to_utf16(std::u16string& str16_out,
+                                        std::span<const std::byte> sp_raw,
+                                        std::uint16_t u2_codepage) -> bool {
+  if (sp_raw.empty()) {
+    return true;
+  }
+  if (sp_raw.size() > kst_codepage_len_max) {
+    return false;
+  }
+  const unsigned int ku4_codepage{u2_codepage};
+  const char* const kp_src{reinterpret_cast<const char*>(sp_raw.data())};
+  const int kint4_len{static_cast<int>(sp_raw.size())};
+  const int kint4_need{
+      detail::win32_codepage_size(ku4_codepage, kp_src, kint4_len)};
+  if (kint4_need == 0) {
+    return false;
+  }
+  if (kint4_need > 0) [[likely]] {
+    str16_out.resize(static_cast<std::size_t>(kint4_need));
+    detail::win32_codepage_write(ku4_codepage, kp_src, kint4_len,
+                                 str16_out.data(), kint4_need);
+    return true;
+  }
+  const std::size_t kst_max{detail::win32_codepage_max_length(ku4_codepage)};
+  if (kst_max == 0) {
+    return false;
+  }
+  std::size_t st_pos{0};
+  while (st_pos < sp_raw.size()) {
+    std::size_t st_len{std::min(kst_max, sp_raw.size() - st_pos)};
+    bool b_valid{false};
+    while (st_len > 0) {
+      const int kint4_got{detail::win32_codepage_size(
+          ku4_codepage, kp_src + st_pos, static_cast<int>(st_len))};
+      if (kint4_got > 0) {
+        const std::size_t kst_old{str16_out.size()};
+        str16_out.resize(kst_old + static_cast<std::size_t>(kint4_got));
+        detail::win32_codepage_write(ku4_codepage, kp_src + st_pos,
+                                     static_cast<int>(st_len),
+                                     str16_out.data() + kst_old, kint4_got);
+        st_pos += st_len;
+        b_valid = true;
+        break;
+      }
+      st_len -= 1;
+    }
+    if (!b_valid) {
+      str16_out.push_back(u'\uFFFD');
+      st_pos += 1;
+    }
+  }
+  return true;
 }
 
 }
@@ -44,15 +155,6 @@ auto utf8_push(std::string& str_out, std::uint32_t u4_cp) -> void {
 }
 
 auto latin1_push(std::string& str_out, std::uint8_t u1_ch) -> void {
-  utf8_push(str_out, u1_ch);
-}
-
-auto ansi_push(std::string& str_out, std::uint8_t u1_ch,
-               std::uint16_t u2_codepage) -> void {
-  if (u2_codepage == 1252) {
-    utf8_push(str_out, cp1252_to_unicode(u1_ch));
-    return;
-  }
   utf8_push(str_out, u1_ch);
 }
 
@@ -102,12 +204,21 @@ auto decode_latin1_span(std::span<const std::byte> sp_raw) -> std::string {
 
 auto decode_8bit_span(std::span<const std::byte> sp_raw,
                       std::uint16_t u2_codepage) -> std::string {
-  std::string str_out;
-  str_out.reserve(sp_raw.size() * 2);
-  for (const std::byte byte_ch : sp_raw) {
-    ansi_push(str_out, static_cast<std::uint8_t>(byte_ch), u2_codepage);
+  if (u2_codepage == 1252) {
+    std::string str_out;
+    str_out.reserve(sp_raw.size() * 2);
+    for (const std::byte byte_ch : sp_raw) {
+      utf8_push(str_out,
+                cp1252_to_unicode(static_cast<std::uint8_t>(byte_ch)));
+    }
+    return str_out;
   }
-  return str_out;
+  std::u16string str16_out;
+  if (u2_codepage > ku2_codepage_pseudo_max
+      && fn_codepage_to_utf16(str16_out, sp_raw, u2_codepage)) {
+    return decode_utf16_span(std::as_bytes(std::span{str16_out}));
+  }
+  return decode_latin1_span(sp_raw);
 }
 
 auto strip_trailing_nulls(std::string& str_io) -> void {

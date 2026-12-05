@@ -2659,6 +2659,257 @@ auto case_biff5_ptgstr_codepage() -> int {
   return 0;
 }
 
+auto fn_biff5_book(std::uint16_t u2_codepage, std::string_view str_sheet,
+                   std::vector<std::byte> vec_globals_extra,
+                   std::vector<std::byte> vec_sheet) -> std::vector<std::byte> {
+  const auto fn_bof5{[](std::uint16_t u2_dt) -> std::vector<std::byte> {
+    ByteBuilder bb;
+    bb.u2(0x0500).u2(u2_dt);
+    return rec(0x0809, bb.take());
+  }};
+  const auto fn_boundsheet{[str_sheet](std::uint32_t u4_pos)
+                               -> std::vector<std::byte> {
+    ByteBuilder bs;
+    bs.u4(u4_pos).u1(0).u1(0).u1(static_cast<std::uint8_t>(str_sheet.size()));
+    bs.raw(str_sheet);
+    return rec(0x0085, bs.take());
+  }};
+  ByteBuilder cp;
+  cp.u2(u2_codepage);
+  const std::vector<std::byte> vec_cp{rec(0x0042, cp.take())};
+  const std::size_t kst_sheet_pos{
+      fn_bof5(0x0005).size() + fn_boundsheet(0).size() + vec_cp.size()
+      + vec_globals_extra.size() + eof_rec().size()};
+  return make_ole(
+      join({fn_bof5(0x0005),
+            fn_boundsheet(static_cast<std::uint32_t>(kst_sheet_pos)), vec_cp,
+            std::move(vec_globals_extra), eof_rec(), fn_bof5(0x0010),
+            std::move(vec_sheet), eof_rec()}),
+      default_spec());
+}
+
+auto case_biff5_codepage() -> int {
+  const auto fn_label5{[](std::uint16_t u2_row,
+                          std::string_view str_raw) -> std::vector<std::byte> {
+    ByteBuilder bb;
+    bb.u2(u2_row).u2(0).u2(0).u2(static_cast<std::uint16_t>(str_raw.size()));
+    bb.raw(str_raw);
+    return rec(0x0204, bb.take());
+  }};
+  const auto fn_formula5{[](std::uint16_t u2_row, std::string_view str_rgce,
+                            bool b_string) -> std::vector<std::byte> {
+    ByteBuilder bb;
+    bb.u2(u2_row).u2(1).u2(0);
+    if (b_string) {
+      for (std::size_t st_i{0}; st_i < 6; ++st_i) {
+        bb.u1(0);
+      }
+      bb.u1(0xFF).u1(0xFF);
+    } else {
+      bb.f8(1.0);
+    }
+    bb.u2(0x0003).u4(0).u2(static_cast<std::uint16_t>(str_rgce.size()));
+    bb.raw(str_rgce);
+    return rec(0x0006, bb.take());
+  }};
+  const auto fn_cell{[](const cppxls::xls::Worksheet& ws, std::uint32_t u4_row,
+                        std::uint32_t u4_col) -> std::string {
+    const cppxls::xls::Cell* p{sheet_cell(ws, u4_row, u4_col)};
+    return p != nullptr && p->opt_str ? *p->opt_str : std::string{"<none>"};
+  }};
+  const auto fn_formula{[](const cppxls::xls::Worksheet& ws,
+                           std::uint32_t u4_row) -> std::string {
+    const cppxls::xls::Cell* p{sheet_cell(ws, u4_row, 1)};
+    return p != nullptr && p->opt_formula ? *p->opt_formula
+                                          : std::string{"<none>"};
+  }};
+  const auto fn_parse{[](const cppxls::xls::Workbook& wb)
+                          -> cppxls::xls::Worksheet {
+    auto res{cppxls::xls::parse_worksheet(wb, 0)};
+    if (!res) {
+      std::println("parse failed: {}", res.error().str_message);
+      std::exit(1);
+    }
+    return std::move(*res);
+  }};
+  std::size_t st_bad{0};
+  const auto fn_expect{[&](std::string_view str_what, std::string_view str_got,
+                          std::string_view str_want) -> void {
+    if (str_got != str_want) {
+      std::println("{}: got [{}] want [{}]", str_what, str_got, str_want);
+      st_bad += 1;
+    }
+  }};
+  const std::array<std::pair<std::string_view, std::string_view>, 9> karr_936{{
+      {"\xD6\xD0\xCE\xC4", "\xE4\xB8\xAD\xE6\x96\x87"},
+      {"\xBC\xF2\xCC\xE5\xD6\xD0\xCE\xC4\xB2\xE2\xCA\xD4",
+       "\xE7\xAE\x80\xE4\xBD\x93" "\xE4\xB8\xAD\xE6\x96\x87"
+       "\xE6\xB5\x8B\xE8\xAF\x95"},
+      {"\xD6\xD0\xCE\xC4" "abc123", "\xE4\xB8\xAD\xE6\x96\x87" "abc123"},
+      {"\xD6\x20" "AB", "\xEF\xBF\xBD" " AB"},
+      {"AB\xD6", "AB\xEF\xBF\xBD"},
+      {"\xD6\xD6\xD0", "\xE7\xA7\x8D" "\xEF\xBF\xBD"},
+      {"\x81\x20\xD6\xD0" "C", "\xEF\xBF\xBD" " \xE4\xB8\xAD" "C"},
+      {"\xD6", "\xEF\xBF\xBD"},
+      {"\xD6\xD0\x81", "\xE4\xB8\xAD" "\xEF\xBF\xBD"}}};
+  const std::array<std::pair<std::string_view, std::string_view>, 3>
+      karr_936_formula{{
+          {"\x17\x04\xD6\xD0\xCE\xC4", "\"\xE4\xB8\xAD\xE6\x96\x87\""},
+          {"\x17\x04\xB2\xE2\xCA\xD4\x17\x04\xCE\xC4\xB1\xBE\x08",
+           "\"\xE6\xB5\x8B\xE8\xAF\x95\"&\"\xE6\x96\x87\xE6\x9C\xAC\""},
+          {"\x17\x03\xD6\x20\x41", "\"\xEF\xBF\xBD A\""}}};
+  std::vector<std::vector<std::byte>> vec_records;
+  for (std::size_t st_i{0}; st_i < karr_936.size(); ++st_i) {
+    vec_records.push_back(
+        fn_label5(static_cast<std::uint16_t>(st_i), karr_936[st_i].first));
+  }
+  for (std::size_t st_i{0}; st_i < karr_936_formula.size(); ++st_i) {
+    vec_records.push_back(fn_formula5(
+        static_cast<std::uint16_t>(20 + st_i), karr_936_formula[st_i].first,
+        false));
+  }
+  ByteBuilder label_cut;
+  label_cut.u2(30).u2(0).u2(0).u2(3).raw("\xD6");
+  ByteBuilder cont_text;
+  cont_text.raw("\xD0" "A");
+  ByteBuilder label_cut_bad;
+  label_cut_bad.u2(31).u2(0).u2(0).u2(2).raw("\xD6");
+  ByteBuilder cont_space;
+  cont_space.raw("\x20");
+  ByteBuilder str_cut;
+  str_cut.u2(3).raw("\xCE");
+  ByteBuilder cont_text2;
+  cont_text2.raw("\xC4" "B");
+  vec_records.push_back(rec(0x0204, label_cut.take()));
+  vec_records.push_back(rec(0x003C, cont_text.take()));
+  vec_records.push_back(rec(0x0204, label_cut_bad.take()));
+  vec_records.push_back(rec(0x003C, cont_space.take()));
+  vec_records.push_back(fn_formula5(32, "\x17\x02" "AB", true));
+  vec_records.push_back(rec(0x0207, str_cut.take()));
+  vec_records.push_back(rec(0x003C, cont_text2.take()));
+  ByteBuilder font5;
+  font5.u2(200).u2(0).u2(0x7FFF).u2(400).u2(0).u1(0).u1(0).u1(0).u1(0).u1(4)
+      .raw("\xCB\xCE\xCC\xE5");
+  ByteBuilder format5;
+  format5.u2(164).u1(4).raw("\xB8\xF1\xCA\xBD");
+  const std::vector<std::byte> vec_ole936{fn_biff5_book(
+      936, "\xD6\xD0\xCE\xC4\xB1\xED",
+      join({rec(0x0031, font5.take()), rec(0x041E, format5.take())}),
+      join(std::move(vec_records)))};
+  const cppxls::xls::Workbook wb936{
+      open_wb_mode(vec_ole936, cppxls::xls::OpenMode::eFull)};
+  const cppxls::xls::Workbook wb936_fast{
+      open_wb_mode(vec_ole936, cppxls::xls::OpenMode::eFastRead)};
+  if (wb936.vec_sheets.empty() || wb936_fast.vec_sheets.empty()) {
+    std::println("cp936 sheet missing");
+    return 1;
+  }
+  fn_expect("cp936 sheet name", wb936.vec_sheets[0].str_name,
+            "\xE4\xB8\xAD\xE6\x96\x87\xE8\xA1\xA8");
+  fn_expect("cp936 fast sheet name", wb936_fast.vec_sheets[0].str_name,
+            "\xE4\xB8\xAD\xE6\x96\x87\xE8\xA1\xA8");
+  fn_expect("cp936 font name",
+            wb936.vec_fonts.size() == 1 ? wb936.vec_fonts[0].str_name
+                                        : std::string{"<none>"},
+            "\xE5\xAE\x8B\xE4\xBD\x93");
+  fn_expect("cp936 format",
+            wb936.vec_formats.size() == 1 ? wb936.vec_formats[0].str_value
+                                          : std::string{"<none>"},
+            "\xE6\xA0\xBC\xE5\xBC\x8F");
+  const cppxls::xls::Worksheet ws936{fn_parse(wb936)};
+  const cppxls::xls::Worksheet ws936_fast{fn_parse(wb936_fast)};
+  for (std::size_t st_i{0}; st_i < karr_936.size(); ++st_i) {
+    fn_expect(std::format("cp936 label {}", st_i), fn_cell(ws936, st_i, 0),
+              karr_936[st_i].second);
+    fn_expect(std::format("cp936 fast label {}", st_i),
+              fn_cell(ws936_fast, st_i, 0), karr_936[st_i].second);
+  }
+  for (std::size_t st_i{0}; st_i < karr_936_formula.size(); ++st_i) {
+    fn_expect(std::format("cp936 formula {}", st_i),
+              fn_formula(ws936, static_cast<std::uint32_t>(20 + st_i)),
+              karr_936_formula[st_i].second);
+    fn_expect(std::format("cp936 fast formula {}", st_i),
+              fn_formula(ws936_fast, static_cast<std::uint32_t>(20 + st_i)),
+              karr_936_formula[st_i].second);
+  }
+  fn_expect("cp936 label across continue", fn_cell(ws936, 30, 0),
+            "\xE4\xB8\xAD" "A");
+  fn_expect("cp936 fast label across continue", fn_cell(ws936_fast, 30, 0),
+            "\xE4\xB8\xAD" "A");
+  fn_expect("cp936 bad lead across continue", fn_cell(ws936, 31, 0),
+            "\xEF\xBF\xBD" " ");
+  fn_expect("cp936 string result across continue", fn_cell(ws936, 32, 1),
+            "\xE6\x96\x87" "B");
+  fn_expect("cp936 fast string result across continue",
+            fn_cell(ws936_fast, 32, 1), "\xE6\x96\x87" "B");
+  if (!worksheets_equal(ws936, ws936_fast)) {
+    std::println("cp936 fast mode differs from full mode");
+    st_bad += 1;
+  }
+  const std::vector<std::byte> vec_ole1251{fn_biff5_book(
+      1251, "S", {},
+      join({fn_label5(0, "\xCF\xF0\xE8\xE2\xE5\xF2"),
+            fn_label5(1, "A\xCF\xF0" "B"),
+            fn_formula5(2, "\x17\x06\xCF\xF0\xE8\xE2\xE5\xF2", false)}))};
+  const cppxls::xls::Workbook wb1251{
+      open_wb_mode(vec_ole1251, cppxls::xls::OpenMode::eFull)};
+  const cppxls::xls::Worksheet ws1251{fn_parse(wb1251)};
+  fn_expect("cp1251 label", fn_cell(ws1251, 0, 0),
+            "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82");
+  fn_expect("cp1251 mixed label", fn_cell(ws1251, 1, 0),
+            "A\xD0\x9F\xD1\x80" "B");
+  fn_expect("cp1251 formula literal", fn_formula(ws1251, 2),
+            "\"\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82\"");
+  std::string str_all;
+  for (std::uint32_t u4_b{0}; u4_b < 256; ++u4_b) {
+    str_all.push_back(static_cast<char>(u4_b));
+  }
+  const std::vector<std::byte> vec_ole1252{fn_biff5_book(
+      1252, "S", {},
+      join({fn_label5(0, "\x80"), fn_label5(1, "\x93"),
+            fn_label5(2, "\x94"), fn_label5(3, str_all)}))};
+  const cppxls::xls::Workbook wb1252{
+      open_wb_mode(vec_ole1252, cppxls::xls::OpenMode::eFull)};
+  const cppxls::xls::Worksheet ws1252{fn_parse(wb1252)};
+  fn_expect("cp1252 byte 0x80", fn_cell(ws1252, 0, 0), "\xE2\x82\xAC");
+  fn_expect("cp1252 byte 0x93", fn_cell(ws1252, 1, 0), "\xE2\x80\x9C");
+  fn_expect("cp1252 byte 0x94", fn_cell(ws1252, 2, 0), "\xE2\x80\x9D");
+  constexpr std::array<std::uint16_t, 32> karr_cp1252{
+      0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+      0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+      0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+      0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
+  std::string str_want;
+  for (std::uint32_t u4_b{0}; u4_b < 256; ++u4_b) {
+    const std::uint16_t ku2_cp{
+        u4_b < 0x80 || u4_b > 0x9F
+            ? static_cast<std::uint16_t>(u4_b)
+            : karr_cp1252[u4_b - 0x80]};
+    cppxls::core::utf8_push(str_want, ku2_cp);
+  }
+  const std::string str_got{fn_cell(ws1252, 3, 0)};
+  if (str_got != str_want) {
+    const std::size_t kst_diff{static_cast<std::size_t>(
+        std::mismatch(str_got.begin(), str_got.end(), str_want.begin(),
+                      str_want.end())
+            .first
+        - str_got.begin())};
+    std::println("cp1252 all bytes: size {} want {} first diff at {}",
+                 str_got.size(), str_want.size(), kst_diff);
+    st_bad += 1;
+  }
+  for (const std::uint16_t ku2_cp : std::array<std::uint16_t, 2>{9999, 1}) {
+    const std::vector<std::byte> vec_ole{fn_biff5_book(
+        ku2_cp, "S", {}, join({fn_label5(0, "\xD6\xD0" "A")}))};
+    const cppxls::xls::Workbook wb{
+        open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
+    const cppxls::xls::Worksheet ws{fn_parse(wb)};
+    fn_expect(std::format("codepage {} latin1 fallback", ku2_cp),
+              fn_cell(ws, 0, 0), "\xC3\x96\xC3\x90" "A");
+  }
+  return st_bad == 0 ? 0 : 1;
+}
+
 auto case_formula_continue_rgce() -> int {
   ByteBuilder rgce_full;
   rgce_full.u1(0x1E).u2(1).u1(0x1E).u2(2).u1(0x03);
@@ -2916,7 +3167,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 173> karr_cases{
+constexpr std::array<std::string_view, 174> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3027,7 +3278,8 @@ constexpr std::array<std::string_view, 173> karr_cases{
     "xml_depth_limit",
     "xml_scan_conformance",
     "xml_scan_surface",
-    "xlsx_read_semantics"
+    "xlsx_read_semantics",
+    "biff5_codepage"
 };
 
 auto case_crypt_vectors() -> int {
@@ -9213,6 +9465,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xlsx_read_semantics") {
     return case_xlsx_read_semantics();
+  }
+  if (str_case == "biff5_codepage") {
+    return case_biff5_codepage();
   }
   std::println("unknown case: {}", str_case);
   return 2;

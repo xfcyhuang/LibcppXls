@@ -296,7 +296,7 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     crypt_pw_length_codes write_font_empty_index write_col_limit
     write_formula_utf8 crypt_read_pw_utf8 xlsx_open_entries
     xlsx_open_pw_utf8 xml_depth_limit xml_scan_conformance xml_scan_surface
-    xlsx_read_semantics)
+    xlsx_read_semantics biff5_codepage)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 

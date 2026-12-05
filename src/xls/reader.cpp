@@ -133,6 +133,20 @@ auto src_skip(StrSource& src, std::uint64_t u8_n) -> void {
   }
 }
 
+auto fn_src_collect(StrSource& src, std::size_t st_n)
+    -> std::vector<std::byte> {
+  std::vector<std::byte> vec_out;
+  vec_out.reserve(st_n);
+  while (vec_out.size() < st_n) {
+    const auto o_byte{src_get_u8(src)};
+    if (!o_byte) {
+      break;
+    }
+    vec_out.push_back(static_cast<std::byte>(*o_byte));
+  }
+  return vec_out;
+}
+
 struct SpliceRgce {
   std::vector<std::byte> vec_rgce{};
   std::span<const std::byte> sp_tail{};
@@ -948,18 +962,10 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
                             .b_unicode = false,
                             .b_bad = false,
                             .b_chars = false};
-              std::string str_out;
-              std::uint32_t u4_left{ku2_cch};
-              while (u4_left > 0 && !src.b_bad) {
-                const auto o_ch{src_get_u8(src)};
-                if (!o_ch) {
-                  break;
-                }
-                core::ansi_push(str_out, *o_ch, wb.u2_codepage);
-                u4_left -= 1;
-              }
-              if (!src.b_bad && u4_left == 0) {
-                p->opt_str = std::move(str_out);
+              const std::vector<std::byte> vec_raw{
+                  fn_src_collect(src, ku2_cch)};
+              if (!src.b_bad && vec_raw.size() == ku2_cch) {
+                p->opt_str = core::decode_8bit_span(vec_raw, wb.u2_codepage);
                 cur.st_pos = src.st_next;
               }
             }
@@ -1179,18 +1185,11 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
                               .b_unicode = false,
                               .b_bad = false,
                               .b_chars = false};
-                std::string str_out;
-                std::uint32_t u4_left{ku2_cch};
-                while (u4_left > 0 && !src.b_bad) {
-                  const auto o_ch{src_get_u8(src)};
-                  if (!o_ch) {
-                    break;
-                  }
-                  core::ansi_push(str_out, *o_ch, wb.u2_codepage);
-                  u4_left -= 1;
-                }
-                if (!src.b_bad && u4_left == 0) {
-                  p_str->opt_str = std::move(str_out);
+                const std::vector<std::byte> vec_raw{
+                    fn_src_collect(src, ku2_cch)};
+                if (!src.b_bad && vec_raw.size() == ku2_cch) {
+                  p_str->opt_str =
+                      core::decode_8bit_span(vec_raw, wb.u2_codepage);
                   cur.st_pos = src.st_next;
                 }
               }

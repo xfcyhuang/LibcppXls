@@ -462,12 +462,10 @@ struct RpnReader {
       if (!need(ku2_cch)) {
         return;
       }
-      std::string str_raw;
-      str_raw.reserve(ku2_cch);
-      for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
-        core::ansi_push(str_raw, u1_next(), u2_codepage);
-      }
-      push(Node{quote_text(str_raw), kInt4_prec_atom});
+      push(Node{quote_text(core::decode_8bit_span(
+                    sp.subspan(st_pos, ku2_cch), u2_codepage)),
+                kInt4_prec_atom});
+      st_pos += ku2_cch;
       return;
     }
     if (!need(1)) {
