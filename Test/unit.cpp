@@ -2916,7 +2916,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 170> karr_cases{
+constexpr std::array<std::string_view, 171> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3024,7 +3024,8 @@ constexpr std::array<std::string_view, 170> karr_cases{
     "crypt_read_pw_utf8",
     "xlsx_open_entries",
     "xlsx_open_pw_utf8",
-    "xml_depth_limit"
+    "xml_depth_limit",
+    "xml_scan_conformance"
 };
 
 auto case_crypt_vectors() -> int {
@@ -4018,7 +4019,7 @@ auto case_xml_scan_gates() -> int {
       }
     }
   };
-  const std::array<std::pair<const char*, bool>, 11> karr_gates{
+  const std::array<std::pair<const char*, bool>, 14> karr_gates{
       std::pair{"doctype", false},
       std::pair{"dup-attr", false},
       std::pair{"cdata-close", false},
@@ -4030,6 +4031,9 @@ auto case_xml_scan_gates() -> int {
       std::pair{"numeric-refs", true},
       std::pair{"empty-root", true},
       std::pair{"ns-accept", true},
+      std::pair{"close-tag-mismatch", false},
+      std::pair{"utf16-part", false},
+      std::pair{"bad-name-char", false},
   };
   const auto fn_xml = [](std::size_t st_i) {
     switch (st_i) {
@@ -4053,8 +4057,14 @@ auto case_xml_scan_gates() -> int {
         return std::string{"<r>&#65;&#x4E2D;</r>"};
       case 9:
         return std::string{"<r/>"};
-      default:
+      case 10:
         return std::string{"<x:r xmlns:x=\"u\" x:a=\"1\" a=\"2\"/>"};
+      case 11:
+        return std::string{"<r><a></b></r>"};
+      case 12:
+        return std::string{"\xFF\xFE<\x00r\x00/\x00>\x00", 10};
+      default:
+        return std::string{"<\xC2\xBD/>"};
     }
   };
   for (std::size_t st_i{0}; st_i < karr_gates.size(); ++st_i) {
@@ -7424,6 +7434,387 @@ auto case_xml_depth_limit() -> int {
   return b_ok ? 0 : 1;
 }
 
+struct ScanTrace {
+  cppxls::core::ErrorCode e_code{cppxls::core::ErrorCode::kOk};
+  std::string str_trace{};
+};
+
+struct ScanRow {
+  std::string_view str_label{};
+  std::string_view str_xml{};
+  bool b_accept{false};
+  std::string_view str_trace{};
+};
+
+struct ScanNameCp {
+  std::uint32_t u4_cp{0};
+  bool b_start{false};
+  bool b_char{false};
+};
+
+constexpr std::array<ScanNameCp, 62> karr_scan_name_cp{{
+    {0x01, false, false},     {0x2D, false, true},
+    {0x2E, false, true},      {0x30, false, true},
+    {0x39, false, true},      {0x41, true, true},
+    {0x5A, true, true},       {0x5F, true, true},
+    {0x61, true, true},       {0x7A, true, true},
+    {0x7F, false, false},     {0xB7, false, true},
+    {0xBF, false, false},     {0xC0, true, true},
+    {0xD6, true, true},       {0xD7, false, false},
+    {0xD8, true, true},       {0xF6, true, true},
+    {0xF7, false, false},     {0xF8, true, true},
+    {0x2FF, true, true},      {0x300, false, true},
+    {0x36F, false, true},     {0x370, true, true},
+    {0x37D, true, true},      {0x37E, false, false},
+    {0x37F, true, true},      {0x1FFF, true, true},
+    {0x2000, false, false},   {0x200B, false, false},
+    {0x200C, true, true},     {0x200D, true, true},
+    {0x200E, false, false},   {0x203E, false, false},
+    {0x203F, false, true},    {0x2040, false, true},
+    {0x2041, false, false},   {0x206F, false, false},
+    {0x2070, true, true},     {0x218F, true, true},
+    {0x2190, false, false},   {0x2BFF, false, false},
+    {0x2C00, true, true},     {0x2FEF, true, true},
+    {0x2FF0, false, false},   {0x3000, false, false},
+    {0x3001, true, true},     {0xD7FF, true, true},
+    {0xE000, false, false},   {0xF8FF, false, false},
+    {0xF900, true, true},     {0xFDCF, true, true},
+    {0xFDD0, false, false},   {0xFDEF, false, false},
+    {0xFDF0, true, true},     {0xFFFD, true, true},
+    {0xFFFE, false, false},   {0xFFFF, false, false},
+    {0x10000, true, true},    {0xEFFFF, true, true},
+    {0xF0000, false, false},  {0x10FFFF, false, false},
+}};
+
+constexpr std::array<std::string_view, 17> karr_scan_name_bad{
+    "\x80",             "r\x80",           "\xBF",
+    "\xC3",             "r\xC3",           "\xC2",
+    "a\xC2",            "\xC0\x80",        "r\xC0\xAF",
+    "\xE0\x80\x80",     "\xED\xA0\x80",    "r\xED\xBF\xBF",
+    "\xF0\x8F\xBF\xBF", "\xF4\x90\x80\x80", "\xF5\x80\x80\x80",
+    "\xC3" "a",         "\xFE"};
+
+constexpr std::array<std::string_view, 6> karr_scan_cdata_bad{
+    "\x80", "\xC3", "\xC0\x80", "\xE0\x80\x80", "\xED\xA0\x80",
+    "\xF0\x8F\xBF\xBF"};
+
+constexpr std::array<ScanRow, 18> karr_scan_text_rows{{
+    {"text-ref-cr-dec", "<r>a&#13;b</r>", true, "[r]{a\\x0db}[/r]"},
+    {"text-ref-cr-hex", "<r>a&#xD;b</r>", true, "[r]{a\\x0db}[/r]"},
+    {"text-ref-crlf", "<r>a&#13;&#10;b</r>", true, "[r]{a\\x0d\\x0ab}[/r]"},
+    {"text-ref-hex-crlf", "<r>a&#xD;&#xA;b</r>", true,
+     "[r]{a\\x0d\\x0ab}[/r]"},
+    {"text-raw-cr-ref-lf", "<r>a\r&#10;b</r>", true, "[r]{a\\x0a\\x0ab}[/r]"},
+    {"text-ref-cr-raw-lf", "<r>a&#13;\nb</r>", true, "[r]{a\\x0d\\x0ab}[/r]"},
+    {"text-raw-cr-ref-cr", "<r>a\r&#13;b</r>", true, "[r]{a\\x0a\\x0db}[/r]"},
+    {"text-ref-cr-raw-cr", "<r>a&#13;\rb</r>", true, "[r]{a\\x0d\\x0ab}[/r]"},
+    {"text-ref-cr-raw-crlf", "<r>a&#13;\r\nb</r>", true,
+     "[r]{a\\x0d\\x0ab}[/r]"},
+    {"text-raw-crlf-cr", "<r>a\r\nb\rc</r>", true, "[r]{a\\x0ab\\x0ac}[/r]"},
+    {"text-raw-cr-tail", "<r>a\r</r>", true, "[r]{a\\x0a}[/r]"},
+    {"text-raw-crlf-tail", "<r>a\r\n</r>", true, "[r]{a\\x0a}[/r]"},
+    {"text-ref-tab", "<r>a&#9;b</r>", true, "[r]{a\\x09b}[/r]"},
+    {"text-ref-ctrl", "<r>a&#1;b</r>", false, ""},
+    {"cdata-literal-refs", "<r><![CDATA[a&#13;b]]></r>", true,
+     "[r]{a&#13;b}[/r]"},
+    {"cdata-eol", "<r><![CDATA[a\r\nb\rc]]></r>", true,
+     "[r]{a\\x0ab\\x0ac}[/r]"},
+    {"text-cdata-mixed", "<r>a<![CDATA[b&#13;\r\n]]>c</r>", true,
+     "[r]{a}{b&#13;\\x0a}{c}[/r]"},
+    {"nested-ref-cr", "<r><a>x&#13;y</a><b>&#13;</b></r>", true,
+     "[r][a]{x\\x0dy}[/a][b]{\\x0d}[/b][/r]"},
+}};
+
+constexpr std::array<ScanRow, 16> karr_scan_attr_rows{{
+    {"attr-crlf", "<r a=\"x\r\ny\"/>", true, "[r a=\"x y\"/]"},
+    {"attr-cr", "<r a=\"x\ry\"/>", true, "[r a=\"x y\"/]"},
+    {"attr-lf", "<r a=\"x\ny\"/>", true, "[r a=\"x y\"/]"},
+    {"attr-tab", "<r a=\"x\ty\"/>", true, "[r a=\"x y\"/]"},
+    {"attr-cr-crlf", "<r a=\"x\r\r\ny\"/>", true, "[r a=\"x  y\"/]"},
+    {"attr-crlf-cr", "<r a=\"x\r\n\ry\"/>", true, "[r a=\"x  y\"/]"},
+    {"attr-cr-tail", "<r a=\"x\r\"/>", true, "[r a=\"x \"/]"},
+    {"attr-crlf-head", "<r a=\"\r\nx\"/>", true, "[r a=\" x\"/]"},
+    {"attr-ref-cr", "<r a=\"x&#13;y\"/>", true, "[r a=\"x\\x0dy\"/]"},
+    {"attr-ref-crlf", "<r a=\"x&#13;&#10;y\"/>", true,
+     "[r a=\"x\\x0d\\x0ay\"/]"},
+    {"attr-ref-cr-raw-lf", "<r a=\"x&#13;\ny\"/>", true,
+     "[r a=\"x\\x0d y\"/]"},
+    {"attr-raw-cr-ref-lf", "<r a=\"x\r&#10;y\"/>", true,
+     "[r a=\"x \\x0ay\"/]"},
+    {"attr-raw-cr-ref-cr", "<r a=\"x\r&#13;y\"/>", true,
+     "[r a=\"x \\x0dy\"/]"},
+    {"attr-single-quote-crlf", "<r a='x\r\ny'/>", true, "[r a=\"x y\"/]"},
+    {"attr-crlf-then-attr", "<r a=\"x\r\n\" b=\"y\"/>", true,
+     "[r a=\"x \" b=\"y\"/]"},
+    {"attr-all-ws", "<r a=\" \r\n\t\"/>", true, "[r a=\"   \"/]"},
+}};
+
+constexpr std::array<ScanRow, 5> karr_scan_name_rows{{
+    {"name-latin", "<\xC3\xA9>\xC3\xA9</\xC3\xA9>", true,
+     "[\\xc3\\xa9]{\\xc3\\xa9}[/\\xc3\\xa9]"},
+    {"name-colon", "<:a b:c=\"1\" x:d=\"2\"/>", true,
+     "[a b:c=\"1\" x:d=\"2\"/]"},
+    {"name-combining", "<r a\xCC\x81=\"1\"/>", true,
+     "[r a\\xcc\\x81=\"1\"/]"},
+    {"name-4byte", "<r \xF0\x90\x80\x80=\"1\"/>", true,
+     "[r \\xf0\\x90\\x80\\x80=\"1\"/]"},
+    {"name-attrs-distinct", "<r a=\"1\" a\xCC\x81=\"2\"/>", true,
+     "[r a=\"1\" a\\xcc\\x81=\"2\"/]"},
+}};
+
+[[nodiscard]] auto fn_scan_trace_esc(std::string_view str_in) -> std::string {
+  constexpr std::string_view kstr_hex{"0123456789abcdef"};
+  std::string str_out;
+  for (const char ch : str_in) {
+    const unsigned char ku1_c{static_cast<unsigned char>(ch)};
+    if (ku1_c >= 0x20 && ku1_c < 0x7F) {
+      str_out.push_back(ch);
+      continue;
+    }
+    str_out += "\\x";
+    str_out.push_back(kstr_hex[ku1_c >> 4]);
+    str_out.push_back(kstr_hex[ku1_c & 0x0F]);
+  }
+  return str_out;
+}
+
+[[nodiscard]] auto fn_scan_utf8(std::uint32_t u4_cp) -> std::string {
+  std::string str_out;
+  cppxls::core::utf8_push(str_out, u4_cp);
+  return str_out;
+}
+
+[[nodiscard]] auto fn_scan_trace(std::string_view str_xml) -> ScanTrace {
+  std::vector<std::byte> vec_part;
+  for (const char ch : str_xml) {
+    vec_part.push_back(static_cast<std::byte>(ch));
+  }
+  ScanTrace trace;
+  auto res_cur{cppxls::core::xml_open(vec_part)};
+  if (!res_cur) {
+    trace.e_code = res_cur.error().u1_code;
+    return trace;
+  }
+  while (true) {
+    const auto res_kind{cppxls::core::xml_next(*res_cur)};
+    if (!res_kind) {
+      trace.e_code = res_kind.error().u1_code;
+      return trace;
+    }
+    if (*res_kind == cppxls::core::XmlKind::eEnd) {
+      return trace;
+    }
+    if (*res_kind == cppxls::core::XmlKind::eElem) {
+      trace.str_trace += '[';
+      trace.str_trace +=
+          fn_scan_trace_esc(cppxls::core::xml_local_name(*res_cur));
+      for (const auto& pair_a : res_cur->vec_attrs) {
+        trace.str_trace += ' ';
+        trace.str_trace += fn_scan_trace_esc(pair_a.first);
+        trace.str_trace += "=\"";
+        trace.str_trace += fn_scan_trace_esc(pair_a.second);
+        trace.str_trace += '"';
+      }
+      trace.str_trace += cppxls::core::xml_empty(*res_cur) ? "/]" : "]";
+      continue;
+    }
+    if (*res_kind == cppxls::core::XmlKind::eEndElem) {
+      trace.str_trace += "[/";
+      trace.str_trace +=
+          fn_scan_trace_esc(cppxls::core::xml_local_name(*res_cur));
+      trace.str_trace += ']';
+      continue;
+    }
+    if (*res_kind == cppxls::core::XmlKind::eText) {
+      trace.str_trace += '{';
+      trace.str_trace +=
+          fn_scan_trace_esc(cppxls::core::xml_value(*res_cur));
+      trace.str_trace += '}';
+    }
+  }
+}
+
+auto case_xml_scan_conformance() -> int {
+  const auto fn_row = [&](std::string_view str_what, std::string_view str_xml,
+                         bool b_accept, std::string_view str_want) -> bool {
+    const ScanTrace trace{fn_scan_trace(str_xml)};
+    if (!b_accept) {
+      if (trace.e_code == cppxls::core::ErrorCode::kOk) {
+        std::println(std::cerr, "{}: accepted, want kParse: [{}]", str_what,
+                     trace.str_trace);
+        return false;
+      }
+      if (trace.e_code != cppxls::core::ErrorCode::kParse) {
+        std::println(std::cerr, "{}: code {} want {}", str_what,
+                     cppxls::core::to_string(trace.e_code),
+                     cppxls::core::to_string(cppxls::core::ErrorCode::kParse));
+        return false;
+      }
+      return true;
+    }
+    if (trace.e_code != cppxls::core::ErrorCode::kOk ||
+        trace.str_trace != str_want) {
+      std::println(std::cerr, "{}: code {} trace [{}] want [{}]", str_what,
+                   cppxls::core::to_string(trace.e_code), trace.str_trace,
+                   str_want);
+      return false;
+    }
+    return true;
+  };
+  bool b_ok{true};
+  for (const ScanNameCp& cp : karr_scan_name_cp) {
+    const std::string str_name{fn_scan_utf8(cp.u4_cp)};
+    const std::string str_esc{fn_scan_trace_esc(str_name)};
+    const std::string str_elem{"<" + str_name + "/>"};
+    const std::string str_elem_char{"<r" + str_name + "/>"};
+    const std::string str_attr{"<r " + str_name + "=\"1\"/>"};
+    const std::string str_attr_char{"<r a" + str_name + "=\"1\"/>"};
+    b_ok = fn_row(std::format("name cp {:#x} element start", cp.u4_cp),
+                  str_elem, cp.b_start, "[" + str_esc + "/]") &&
+           b_ok;
+    b_ok = fn_row(std::format("name cp {:#x} element char", cp.u4_cp),
+                  str_elem_char, cp.b_char, "[r" + str_esc + "/]") &&
+           b_ok;
+    b_ok = fn_row(std::format("name cp {:#x} attr start", cp.u4_cp), str_attr,
+                  cp.b_start, "[r " + str_esc + "=\"1\"/]") &&
+           b_ok;
+    b_ok = fn_row(std::format("name cp {:#x} attr char", cp.u4_cp),
+                  str_attr_char, cp.b_char, "[r a" + str_esc + "=\"1\"/]") &&
+           b_ok;
+  }
+  for (const ScanRow& row : karr_scan_name_rows) {
+    b_ok = fn_row(row.str_label, row.str_xml, row.b_accept, row.str_trace) &&
+           b_ok;
+  }
+  for (const std::string_view str_bad : karr_scan_name_bad) {
+    const std::string str_elem{"<" + std::string{str_bad} + "/>"};
+    const std::string str_attr{"<r " + std::string{str_bad} + "=\"1\"/>"};
+    b_ok = fn_row("bad utf8 name element", str_elem, false, "") && b_ok;
+    b_ok = fn_row("bad utf8 name attr", str_attr, false, "") && b_ok;
+  }
+  const auto fn_cdata_doc = [](std::string_view str_mid) {
+    return "<r><![CDATA[a" + std::string{str_mid} + "b]]></r>";
+  };
+  for (std::uint32_t u4_cp{0}; u4_cp <= 0x20; ++u4_cp) {
+    const std::string str_mid{fn_scan_utf8(u4_cp)};
+    const bool b_ok_cp{u4_cp == 0x09 || u4_cp == 0x0A || u4_cp == 0x0D ||
+                       u4_cp == 0x20};
+    std::string str_want;
+    if (b_ok_cp) {
+      const std::string_view str_show{u4_cp == 0x0D
+                                          ? std::string_view{"\n"}
+                                          : std::string_view{str_mid}};
+      str_want = "[r]{a" + fn_scan_trace_esc(str_show) + "b}[/r]";
+    }
+    b_ok = fn_row(std::format("cdata cp {:#x}", u4_cp), fn_cdata_doc(str_mid),
+                  b_ok_cp, str_want) &&
+           b_ok;
+  }
+  for (const std::string_view str_bad : karr_scan_cdata_bad) {
+    b_ok = fn_row("cdata bad utf8", fn_cdata_doc(str_bad), false, "") && b_ok;
+  }
+  for (const std::uint32_t ku4_cp :
+       {0x7F, 0xB7, 0xFDD0, 0xFFFD, 0x10000, 0x10FFFF}) {
+    const std::string str_mid{fn_scan_utf8(ku4_cp)};
+    b_ok = fn_row(std::format("cdata cp {:#x}", ku4_cp), fn_cdata_doc(str_mid),
+                  true, "[r]{a" + fn_scan_trace_esc(str_mid) + "b}[/r]") &&
+           b_ok;
+  }
+  for (const std::uint32_t ku4_cp : {0xFFFE, 0xFFFF, 0x110000}) {
+    b_ok = fn_row(std::format("cdata cp {:#x}", ku4_cp),
+                  fn_cdata_doc(fn_scan_utf8(ku4_cp)), false, "") &&
+           b_ok;
+  }
+  for (const ScanRow& row : karr_scan_text_rows) {
+    b_ok = fn_row(row.str_label, row.str_xml, row.b_accept, row.str_trace) &&
+           b_ok;
+  }
+  for (const ScanRow& row : karr_scan_attr_rows) {
+    b_ok = fn_row(row.str_label, row.str_xml, row.b_accept, row.str_trace) &&
+           b_ok;
+  }
+  {
+    XlsxSpec spec;
+    spec.str_sst = "<si><t>a&#13;b</t></si><si><t>c\r\nd</t></si>";
+    spec.str_styles =
+        "<numFmts count=\"2\"><numFmt numFmtId=\"164\" formatCode=\"a\r\nb\"/>"
+        "<numFmt numFmtId=\"165\" formatCode=\"c&#13;d\"/></numFmts>"
+        "<cellXfs count=\"1\"><xf numFmtId=\"164\" fontId=\"0\"/></cellXfs>";
+    spec.str_sheet1 =
+        "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c>"
+        "<c r=\"B1\" t=\"s\"><v>1</v></c></row></sheetData>";
+    constexpr std::array<cppxls::xls::OpenMode, 2> karr_modes{
+        cppxls::xls::OpenMode::eFull, cppxls::xls::OpenMode::eFastRead};
+    for (const cppxls::xls::OpenMode e_mode : karr_modes) {
+      const std::string_view str_mode{
+          e_mode == cppxls::xls::OpenMode::eFull ? "full" : "fast"};
+      auto res{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec), e_mode)};
+      if (!res) {
+        std::println(std::cerr, "full mode {} open failed: {}", str_mode,
+                     res.error().str_message);
+        b_ok = false;
+        continue;
+      }
+      if (res->vec_sst.size() != 2 || res->vec_sst[0] != "a\rb" ||
+          res->vec_sst[1] != "c\nd") {
+        std::println(
+            std::cerr, "full mode {} sst wrong: {}", str_mode,
+            res->vec_sst.size() == 2
+                ? std::format("[{}] [{}]", fn_scan_trace_esc(res->vec_sst[0]),
+                              fn_scan_trace_esc(res->vec_sst[1]))
+                : std::format("n={}", res->vec_sst.size()));
+        b_ok = false;
+      }
+      if (res->vec_formats.size() != 2 ||
+          res->vec_formats[0].str_value != "a b" ||
+          res->vec_formats[1].str_value != "c\rd") {
+        std::println(
+            std::cerr, "full mode {} formats wrong: {}", str_mode,
+            res->vec_formats.size() == 2
+                ? std::format("[{}] [{}]",
+                              fn_scan_trace_esc(res->vec_formats[0].str_value),
+                              fn_scan_trace_esc(res->vec_formats[1].str_value))
+                : std::format("n={}", res->vec_formats.size()));
+        b_ok = false;
+      }
+    }
+    auto res{cppxls::xlsx::seq_open_owned(make_xlsx(spec), {})};
+    if (!res) {
+      std::println(std::cerr, "seq open failed: {}", res.error().str_message);
+      b_ok = false;
+    } else {
+      cppxls::xlsx::SeqStream& stream{*res};
+      const auto res_sheet{cppxls::xlsx::seq_sheet_next(stream)};
+      const auto c1{cppxls::xlsx::seq_cell_next(stream)};
+      const auto c2{cppxls::xlsx::seq_cell_next(stream)};
+      const auto fn_cell = [&](const auto& res_cell) -> std::string {
+        return res_cell && *res_cell ? fn_scan_trace_esc((*res_cell)->str_text)
+                                     : std::string{"-"};
+      };
+      if (!res_sheet || !c1 || !*c1 || (*c1)->str_text != "a\rb" || !c2 ||
+          !*c2 || (*c2)->str_text != "c\nd") {
+        std::println(std::cerr, "seq sst wrong: [{}] [{}]", fn_cell(c1),
+                     fn_cell(c2));
+        b_ok = false;
+      }
+      if (stream.vec_formats.size() != 2 ||
+          stream.vec_formats[0].str_value != "a b" ||
+          stream.vec_formats[1].str_value != "c\rd") {
+        std::println(
+            std::cerr, "seq formats wrong: {}",
+            stream.vec_formats.size() == 2
+                ? std::format(
+                      "[{}] [{}]",
+                      fn_scan_trace_esc(stream.vec_formats[0].str_value),
+                      fn_scan_trace_esc(stream.vec_formats[1].str_value))
+                : std::format("n={}", stream.vec_formats.size()));
+        b_ok = false;
+      }
+    }
+  }
+  return b_ok ? 0 : 1;
+}
+
 auto run_case(std::string_view str_case) -> int {
   if (str_case == "xlsx_dup_lastwins") {
     return case_xlsx_dup_lastwins();
@@ -7936,6 +8327,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xml_depth_limit") {
     return case_xml_depth_limit();
+  }
+  if (str_case == "xml_scan_conformance") {
+    return case_xml_scan_conformance();
   }
   std::println("unknown case: {}", str_case);
   return 2;

@@ -17,41 +17,112 @@ auto fn_local_of(std::string_view str_raw) -> std::string_view {
              : str_raw.substr(kst_colon + 1);
 }
 
-auto fn_name_start_ok(unsigned char u1_c) -> bool {
-  if (u1_c >= 'a' && u1_c <= 'z') {
-    return true;
+[[nodiscard]] auto fn_utf8_next(std::string_view str_in, std::size_t& st_pos)
+    -> std::optional<std::uint32_t> {
+  const unsigned char ku1_lead{static_cast<unsigned char>(str_in[st_pos])};
+  if (ku1_lead < 0x80) {
+    ++st_pos;
+    return static_cast<std::uint32_t>(ku1_lead);
   }
-  if (u1_c >= 'A' && u1_c <= 'Z') {
-    return true;
+  std::size_t st_len{0};
+  std::uint32_t u4_cp{0};
+  std::uint32_t u4_min{0};
+  if (ku1_lead >= 0xC2 && ku1_lead <= 0xDF) {
+    st_len = 2;
+    u4_cp = ku1_lead & 0x1F;
+    u4_min = 0x80;
+  } else if (ku1_lead >= 0xE0 && ku1_lead <= 0xEF) {
+    st_len = 3;
+    u4_cp = ku1_lead & 0x0F;
+    u4_min = 0x800;
+  } else if (ku1_lead >= 0xF0 && ku1_lead <= 0xF4) {
+    st_len = 4;
+    u4_cp = ku1_lead & 0x07;
+    u4_min = 0x10000;
+  } else {
+    return std::nullopt;
   }
-  if (u1_c == '_' || u1_c == ':') {
-    return true;
+  if (st_pos + st_len > str_in.size()) {
+    return std::nullopt;
   }
-  return u1_c >= 0xC0;
+  for (std::size_t st_j{1}; st_j < st_len; ++st_j) {
+    const unsigned char ku1_c{static_cast<unsigned char>(
+        str_in[st_pos + st_j])};
+    if ((ku1_c & 0xC0) != 0x80) {
+      return std::nullopt;
+    }
+    u4_cp = (u4_cp << 6) | (ku1_c & 0x3F);
+  }
+  if (u4_cp < u4_min || u4_cp > 0x10FFFF ||
+      (u4_cp >= 0xD800 && u4_cp <= 0xDFFF)) {
+    return std::nullopt;
+  }
+  st_pos += st_len;
+  return u4_cp;
 }
 
-auto fn_name_char_ok(unsigned char u1_c) -> bool {
-  if (fn_name_start_ok(u1_c)) {
+[[nodiscard]] auto fn_name_start_ok(std::uint32_t u4_cp) -> bool {
+  if (u4_cp < 0x80) {
+    return (u4_cp >= 'a' && u4_cp <= 'z') ||
+           (u4_cp >= 'A' && u4_cp <= 'Z') || u4_cp == '_' || u4_cp == ':';
+  }
+  return (u4_cp >= 0xC0 && u4_cp <= 0xD6) ||
+         (u4_cp >= 0xD8 && u4_cp <= 0xF6) ||
+         (u4_cp >= 0xF8 && u4_cp <= 0x2FF) ||
+         (u4_cp >= 0x370 && u4_cp <= 0x37D) ||
+         (u4_cp >= 0x37F && u4_cp <= 0x1FFF) ||
+         (u4_cp >= 0x200C && u4_cp <= 0x200D) ||
+         (u4_cp >= 0x2070 && u4_cp <= 0x218F) ||
+         (u4_cp >= 0x2C00 && u4_cp <= 0x2FEF) ||
+         (u4_cp >= 0x3001 && u4_cp <= 0xD7FF) ||
+         (u4_cp >= 0xF900 && u4_cp <= 0xFDCF) ||
+         (u4_cp >= 0xFDF0 && u4_cp <= 0xFFFD) ||
+         (u4_cp >= 0x10000 && u4_cp <= 0xEFFFF);
+}
+
+[[nodiscard]] auto fn_name_char_ok(std::uint32_t u4_cp) -> bool {
+  if (fn_name_start_ok(u4_cp)) {
     return true;
   }
-  if (u1_c >= '0' && u1_c <= '9') {
-    return true;
+  if (u4_cp < 0x80) {
+    return (u4_cp >= '0' && u4_cp <= '9') || u4_cp == '-' || u4_cp == '.';
   }
-  if (u1_c == '-' || u1_c == '.') {
-    return true;
-  }
-  return u1_c >= 0x80;
+  return u4_cp == 0xB7 || (u4_cp >= 0x300 && u4_cp <= 0x36F) ||
+         (u4_cp >= 0x203F && u4_cp <= 0x2040);
 }
 
 auto fn_name_valid(std::string_view str_raw) -> bool {
   if (str_raw.empty()) {
     return false;
   }
-  if (!fn_name_start_ok(static_cast<unsigned char>(str_raw[0]))) {
+  std::size_t st_pos{0};
+  const auto opt_first{fn_utf8_next(str_raw, st_pos)};
+  if (!opt_first || !fn_name_start_ok(*opt_first)) {
     return false;
   }
-  for (const char ch : str_raw.substr(1)) {
-    if (!fn_name_char_ok(static_cast<unsigned char>(ch))) {
+  while (st_pos < str_raw.size()) {
+    const auto opt_cp{fn_utf8_next(str_raw, st_pos)};
+    if (!opt_cp || !fn_name_char_ok(*opt_cp)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+[[nodiscard]] auto fn_char_ok(std::uint32_t u4_cp) -> bool {
+  return u4_cp == 0x09 || u4_cp == 0x0A || u4_cp == 0x0D ||
+         (u4_cp >= 0x20 && u4_cp <= 0xD7FF) ||
+         (u4_cp >= 0xE000 && u4_cp <= 0xFFFD) ||
+         (u4_cp >= 0x10000 && u4_cp <= 0x10FFFF);
+}
+
+[[nodiscard]] auto fn_cdata_valid(std::string_view str_in, std::size_t& st_pos)
+    -> bool {
+  while (st_pos < str_in.size()) {
+    const std::size_t kst_at{st_pos};
+    const auto opt_cp{fn_utf8_next(str_in, st_pos)};
+    if (!opt_cp || !fn_char_ok(*opt_cp)) {
+      st_pos = kst_at;
       return false;
     }
   }
@@ -198,8 +269,10 @@ auto fn_scan_quoted(XmlCursor& cur, std::string& str_dec) -> bool {
       continue;
     }
     if (ch == '\t' || ch == '\n' || ch == '\r') {
+      const bool b_crlf{ch == '\r' && cur.st_pos + 1 < sp.size() &&
+                        sp[cur.st_pos + 1] == '\n'};
       str_dec.push_back(' ');
-      ++cur.st_pos;
+      cur.st_pos += b_crlf ? 2 : 1;
       continue;
     }
     str_dec.push_back(ch);
@@ -268,25 +341,22 @@ auto fn_scan_text(XmlCursor& cur) -> Result<XmlKind> {
   }
   cur.str_text.clear();
   std::size_t st_p{kst_start};
+  std::size_t st_plain{kst_start};
   while (st_p < st_scan) {
-    const char ch{sp[st_p]};
-    if (ch == '&') {
-      cur.st_pos = st_p + 1;
-      if (!fn_entity(cur, cur.str_text)) {
-        return fn_fail_scan(cur, st_p);
-      }
-      st_p = cur.st_pos;
+    if (sp[st_p] != '&') {
+      ++st_p;
       continue;
     }
-    cur.str_text.push_back(ch);
-    ++st_p;
+    fn_append_norm(cur.str_text, sp.substr(st_plain, st_p - st_plain));
+    cur.st_pos = st_p + 1;
+    if (!fn_entity(cur, cur.str_text)) {
+      return fn_fail_scan(cur, st_p);
+    }
+    st_p = cur.st_pos;
+    st_plain = st_p;
   }
+  fn_append_norm(cur.str_text, sp.substr(st_plain, st_scan - st_plain));
   cur.st_pos = st_scan;
-  if (fn_has_cr(cur.str_text)) {
-    std::string str_norm;
-    fn_append_norm(str_norm, cur.str_text);
-    cur.str_text = std::move(str_norm);
-  }
   if (!cur.b_saw_root) {
     return fn_root_outside(cur.str_text);
   }
@@ -364,6 +434,10 @@ auto xml_next(XmlCursor& cur) -> Result<XmlKind> {
     }
     const std::string_view str_cdata{
         sp.substr(kst_start, cur.st_pos - kst_start)};
+    std::size_t st_bad{0};
+    if (!fn_cdata_valid(str_cdata, st_bad)) {
+      return fn_fail_scan(cur, kst_start + st_bad);
+    }
     cur.st_pos += 3;
     cur.str_text.clear();
     fn_append_norm(cur.str_text, str_cdata);
