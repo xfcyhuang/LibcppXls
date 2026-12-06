@@ -11,7 +11,7 @@ except ImportError:
     raise SystemExit(77)
 
 ROOT = Path(__file__).resolve().parents[1]
-DUMP = ROOT / "Build" / "xls_csv_dump.exe"
+DUMP: Path | None = None
 
 csv.field_size_limit(10 ** 7)
 
@@ -19,6 +19,8 @@ ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
 
 
 def dump_lines(path: Path) -> list[str]:
+    if DUMP is None:
+        raise RuntimeError("xls_csv_dump.exe path not given (--dump=)")
     res = subprocess.run([str(DUMP), str(path)], capture_output=True,
                          text=True, encoding="utf-8")
     if res.returncode != 0:
@@ -132,6 +134,10 @@ def main() -> int:
             DUMP = Path(arg[len("--dump="):])
         else:
             args.append(arg)
+    if DUMP is None:
+        print("usage: cross_check_xlrd.py --dump=<xls_csv_dump.exe>"
+              " [file.xls ...]")
+        return 2
     paths = [Path(a) for a in args]
     if not paths:
         paths = sorted((ROOT / "Test" / "files").glob("*.xls"))

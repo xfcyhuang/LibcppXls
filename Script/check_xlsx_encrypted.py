@@ -38,6 +38,9 @@ def build_workbook():
 
 
 def main():
+    if len(sys.argv) != 2:
+        print("usage: check_xlsx_encrypted.py <xls_csv_dump.exe>")
+        return 2
     dump = sys.argv[1]
     wb = build_workbook()
     with tempfile.TemporaryDirectory() as td:

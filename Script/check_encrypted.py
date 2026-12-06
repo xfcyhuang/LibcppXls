@@ -78,7 +78,8 @@ def main() -> int:
         enc = os.path.join(tmp, "enc.xls")
         filler = os.path.join(tmp, "filler.xls")
         res = subprocess.run([demo, plain, filler, filler, enc],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True,
+                             encoding="utf-8")
         if res.returncode != 0:
             die(f"write_demo failed: {res.stdout}{res.stderr}")
 

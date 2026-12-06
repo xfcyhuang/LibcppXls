@@ -77,13 +77,6 @@ add_library(cppxls_botan STATIC src/third_party/botan/botan_all.cpp)
 set_target_properties(cppxls_botan PROPERTIES CXX_STANDARD 20)
 target_include_directories(cppxls_botan SYSTEM PUBLIC src/third_party/botan)
 target_compile_options(cppxls_botan PRIVATE -w ${CPPXLS_COMMON_FLAGS})
-if(CPPXLS_ASAN)
-  target_compile_options(cppxls_botan PRIVATE -fsanitize=address,undefined
-    -fno-omit-frame-pointer)
-elseif(CPPXLS_HARDENED)
-  target_compile_options(cppxls_botan PRIVATE -D_FORTIFY_SOURCE=3
-    -fstack-protector-strong)
-endif()
 
 add_library(cppxls_zlib STATIC
   src/third_party/zlib/adler32.c
@@ -104,13 +97,6 @@ add_library(cppxls_zlib STATIC
 set_target_properties(cppxls_zlib PROPERTIES LINKER_LANGUAGE C)
 target_include_directories(cppxls_zlib PUBLIC src/third_party/zlib)
 target_compile_options(cppxls_zlib PRIVATE -w ${CPPXLS_COMMON_FLAGS})
-if(CPPXLS_ASAN)
-  target_compile_options(cppxls_zlib PRIVATE -fsanitize=address,undefined
-    -fno-omit-frame-pointer)
-elseif(CPPXLS_HARDENED)
-  target_compile_options(cppxls_zlib PRIVATE -D_FORTIFY_SOURCE=3
-    -fstack-protector-strong)
-endif()
 
 add_library(cppxls STATIC
   src/core/botan.cpp
