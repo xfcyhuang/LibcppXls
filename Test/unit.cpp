@@ -3167,7 +3167,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 180> karr_cases{
+constexpr std::array<std::string_view, 181> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3282,7 +3282,8 @@ constexpr std::array<std::string_view, 180> karr_cases{
     "biff5_codepage",
     "xls_sst_compressed_batch",
     "xls_dims_mismatch", "formula_percent_depth", "xlsx_write_zip_overflow",
-    "xlsx_write_eol_roundtrip", "xlsx_seq_part_missing"
+    "xlsx_write_eol_roundtrip", "xlsx_seq_part_missing",
+    "formula_deep_syntax_error"
 };
 
 auto case_crypt_vectors() -> int {
@@ -3840,6 +3841,114 @@ auto case_formula_percent_depth() -> int {
                                                  : std::size_t{0});
       b_ok = false;
     }
+  }
+  return b_ok ? 0 : 1;
+}
+
+auto case_formula_deep_syntax_error() -> int {
+  const auto fn_fill{
+      [](std::size_t st_paren, std::string_view str_mid,
+         std::string_view str_tail) {
+    std::string str_f{std::string(st_paren, '(') + "1"};
+    const std::size_t kst_room{
+        8191 - st_paren - 1 - str_mid.size() - str_tail.size()};
+    for (std::size_t st_i{0}; st_i < kst_room / 2; ++st_i) {
+      str_f += "+1";
+    }
+    str_f += str_mid;
+    str_f += str_tail;
+    return str_f;
+  }};
+  const auto fn_expect{
+      [](std::string_view str_tag, std::string_view str_f,
+         std::string_view str_msg) -> bool {
+    const auto res{cppxls::formula::encode_rpn(str_f)};
+    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+        res.error().str_message != str_msg) {
+      std::println("{} (len {}): {} (want {})", str_tag, str_f.size(),
+                   res ? std::string{"accepted"} : res.error().str_message,
+                   str_msg);
+      return false;
+    }
+    return true;
+  }};
+  constexpr std::string_view kstr_deep{"formula nesting too deep"};
+  constexpr std::string_view kstr_rgce{"formula rgce too long"};
+  constexpr std::size_t kst_guard{64};
+  bool b_ok{true};
+  for (const std::size_t kst_paren : std::array<std::size_t, 13>{
+           1, 16, 17, 18, 19, 30, 50, 61, 62, 63, 64, 100, 4000}) {
+    b_ok = fn_expect("unclosed", fn_fill(kst_paren, "", ""),
+                     kst_paren >= kst_guard
+                         ? kstr_deep
+                         : std::string_view{"formula right paren missing"}) &&
+           b_ok;
+  }
+  for (const std::size_t kst_paren : std::array<std::size_t, 14>{
+           0, 1, 16, 17, 18, 19, 30, 50, 61, 62, 63, 64, 100, 4000}) {
+    const bool b_guard{kst_paren >= kst_guard};
+    b_ok = fn_expect("dangling operator", fn_fill(kst_paren, "", "+"),
+                     b_guard ? kstr_deep
+                             : std::string_view{"formula token unexpected"}) &&
+           b_ok;
+    b_ok = fn_expect("closed",
+                     fn_fill(kst_paren, "", std::string(kst_paren, ')')),
+                     b_guard ? kstr_deep : kstr_rgce) &&
+           b_ok;
+  }
+  constexpr std::array<std::pair<std::string_view, std::string_view>, 7>
+      karr_tail{{
+          {"+FOO(1)", "formula function unknown: FOO"},
+          {"+foo", "formula identifier unknown: FOO"},
+          {"+B2:A1", "formula range inverted"},
+          {"+SUM(1", "formula call right paren missing"},
+          {"+LEN()", "formula function arg count: LEN"},
+          {"+A65537", "formula identifier unknown: A65537"},
+          {"+ROUND(1)", "formula function arg count: ROUND"}}};
+  for (const std::size_t kst_paren : std::array<std::size_t, 10>{
+           1, 16, 17, 18, 30, 50, 58, 60, 61, 62}) {
+    for (const auto& [kstr_mid, kstr_msg] : karr_tail) {
+      b_ok = fn_expect(kstr_mid, fn_fill(kst_paren, kstr_mid, ""), kstr_msg) &&
+             b_ok;
+    }
+    b_ok = fn_expect("trailing paren",
+                     fn_fill(kst_paren, "", std::string(kst_paren + 1, ')')),
+                     "formula trailing input") &&
+           b_ok;
+    b_ok = fn_expect("percent cap deferred",
+                     fn_fill(kst_paren, "+1%%%", std::string(kst_paren, ')')),
+                     kst_paren >= 62 ? kstr_deep : kstr_rgce) &&
+           b_ok;
+  }
+  for (const auto& [kstr_mid, kstr_msg] : karr_tail) {
+    if (kstr_mid == "+SUM(1" || kstr_mid == "+ROUND(1)") {
+      continue;
+    }
+    b_ok = fn_expect(kstr_mid, fn_fill(63, kstr_mid, ""), kstr_msg) && b_ok;
+  }
+  for (const std::size_t kst_paren : std::array<std::size_t, 11>{
+           0, 17, 18, 30, 50, 58, 59, 60, 61, 62, 63}) {
+    const std::size_t kst_over{kst_guard - kst_paren};
+    b_ok = fn_expect("guard after chain",
+                     fn_fill(kst_paren,
+                             "+" + std::string(kst_over, '(') + "1", ""),
+                     kstr_deep) &&
+           b_ok;
+    const std::size_t kst_fit{kst_over - 1};
+    b_ok = fn_expect("full nesting after chain",
+                     fn_fill(kst_paren,
+                             "+" + std::string(kst_fit, '(') + "1" +
+                                 std::string(kst_fit, ')'),
+                             std::string(kst_paren, ')')),
+                     kstr_rgce) &&
+           b_ok;
+  }
+  const auto res_ok{cppxls::formula::encode_rpn(std::string(63, '(') + "1+1" +
+                                                std::string(63, ')'))};
+  if (!res_ok) {
+    std::println("valid deep formula rejected: {}",
+                 res_ok.error().str_message);
+    b_ok = false;
   }
   return b_ok ? 0 : 1;
 }
@@ -10956,6 +11065,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xlsx_seq_part_missing") {
     return case_xlsx_seq_part_missing();
+  }
+  if (str_case == "formula_deep_syntax_error") {
+    return case_formula_deep_syntax_error();
   }
   std::println("unknown case: {}", str_case);
   return 2;

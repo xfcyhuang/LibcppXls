@@ -1544,8 +1544,8 @@ struct Ast {
   std::uint16_t u2_unit_depth{0};
   RefField ref_a{};
   RefField ref_b{};
-  std::vector<Ast> vec_args{};
-  std::vector<Ast> vec_kids{};
+  std::vector<std::uint32_t> vec_args{};
+  std::vector<std::uint32_t> vec_kids{};
 };
 
 struct DepthScope {
@@ -1558,6 +1558,7 @@ struct DepthScope {
 
 struct Parser {
   const std::vector<Tok>& vec_toks;
+  std::vector<Ast> vec_nodes{};
   std::size_t st_pos{0};
   std::size_t st_depth{0};
   bool b_pct_capped{false};
@@ -1579,11 +1580,55 @@ struct Parser {
   }
 
   auto fail_msg(std::string_view str_msg)
-      -> core::Result<Ast> {
+      -> core::Result<std::uint32_t> {
     return core::fail(core::ErrorCode::kInvalid, str_msg);
   }
 
-  auto parse_cmp() -> core::Result<Ast> {
+  auto add_node(Ast ast_node) -> std::uint32_t {
+    vec_nodes.push_back(std::move(ast_node));
+    return static_cast<std::uint32_t>(vec_nodes.size() - 1);
+  }
+
+  auto unit_depth(std::uint32_t u4_node) -> std::uint16_t {
+    return vec_nodes[u4_node].u2_unit_depth;
+  }
+
+  auto merge_unit(std::uint32_t u4_node, std::uint32_t u4_other) -> void {
+    Ast& ast_node{vec_nodes[u4_node]};
+    ast_node.u2_unit_depth =
+        std::max(ast_node.u2_unit_depth, unit_depth(u4_other));
+  }
+
+  auto add_unit(std::uint32_t u4_node) -> void {
+    Ast& ast_node{vec_nodes[u4_node]};
+    ast_node.u2_unit_depth =
+        static_cast<std::uint16_t>(ast_node.u2_unit_depth + 1);
+  }
+
+  auto add_arg(std::uint32_t u4_node, std::uint32_t u4_arg) -> void {
+    vec_nodes[u4_node].vec_args.push_back(u4_arg);
+  }
+
+  auto add_unary(Ast::E e_kind, std::uint32_t u4_child) -> std::uint32_t {
+    Ast ast_node;
+    ast_node.e_kind = e_kind;
+    ast_node.u2_unit_depth =
+        static_cast<std::uint16_t>(unit_depth(u4_child) + 1);
+    ast_node.vec_kids = {u4_child};
+    return add_node(std::move(ast_node));
+  }
+
+  auto add_bin(std::uint8_t u1_ptg, std::uint32_t u4_left,
+               std::uint32_t u4_right) -> std::uint32_t {
+    Ast ast_bin;
+    ast_bin.e_kind = Ast::E::kBin;
+    ast_bin.u1_op = u1_ptg;
+    ast_bin.u2_unit_depth = std::max(unit_depth(u4_left), unit_depth(u4_right));
+    ast_bin.vec_kids = {u4_left, u4_right};
+    return add_node(std::move(ast_bin));
+  }
+
+  auto parse_cmp() -> core::Result<std::uint32_t> {
     DepthScope scope{st_depth};
     if (st_depth > kst_depth_max) {
       return fail_msg("formula nesting too deep");
@@ -1592,7 +1637,7 @@ struct Parser {
     if (!res_left) {
       return res_left;
     }
-    Ast node{std::move(*res_left)};
+    std::uint32_t u4_node{*res_left};
     while (peek().e_kind == Tok::E::kOp) {
       const std::string& kstr_op{peek().str_text};
       std::uint8_t u1_ptg{0};
@@ -1616,47 +1661,33 @@ struct Parser {
       if (!res_right) {
         return res_right;
       }
-      Ast bin;
-      bin.e_kind = Ast::E::kBin;
-      bin.u1_op = u1_ptg;
-      bin.u2_unit_depth =
-          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
-      bin.vec_kids.push_back(std::move(node));
-      bin.vec_kids.push_back(std::move(*res_right));
-      node = std::move(bin);
+      u4_node = add_bin(u1_ptg, u4_node, *res_right);
     }
-    return node;
+    return u4_node;
   }
 
-  auto parse_concat() -> core::Result<Ast> {
+  auto parse_concat() -> core::Result<std::uint32_t> {
     auto res_left{parse_add()};
     if (!res_left) {
       return res_left;
     }
-    Ast node{std::move(*res_left)};
+    std::uint32_t u4_node{*res_left};
     while (match_op("&")) {
       auto res_right{parse_add()};
       if (!res_right) {
         return res_right;
       }
-      Ast bin;
-      bin.e_kind = Ast::E::kBin;
-      bin.u1_op = ku1_ptg_concat;
-      bin.u2_unit_depth =
-          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
-      bin.vec_kids.push_back(std::move(node));
-      bin.vec_kids.push_back(std::move(*res_right));
-      node = std::move(bin);
+      u4_node = add_bin(ku1_ptg_concat, u4_node, *res_right);
     }
-    return node;
+    return u4_node;
   }
 
-  auto parse_add() -> core::Result<Ast> {
+  auto parse_add() -> core::Result<std::uint32_t> {
     auto res_left{parse_term()};
     if (!res_left) {
       return res_left;
     }
-    Ast node{std::move(*res_left)};
+    std::uint32_t u4_node{*res_left};
     while (true) {
       std::uint8_t u1_ptg{0};
       if (match_op("+")) {
@@ -1670,24 +1701,17 @@ struct Parser {
       if (!res_right) {
         return res_right;
       }
-      Ast bin;
-      bin.e_kind = Ast::E::kBin;
-      bin.u1_op = u1_ptg;
-      bin.u2_unit_depth =
-          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
-      bin.vec_kids.push_back(std::move(node));
-      bin.vec_kids.push_back(std::move(*res_right));
-      node = std::move(bin);
+      u4_node = add_bin(u1_ptg, u4_node, *res_right);
     }
-    return node;
+    return u4_node;
   }
 
-  auto parse_term() -> core::Result<Ast> {
+  auto parse_term() -> core::Result<std::uint32_t> {
     auto res_left{parse_pow()};
     if (!res_left) {
       return res_left;
     }
-    Ast node{std::move(*res_left)};
+    std::uint32_t u4_node{*res_left};
     while (true) {
       std::uint8_t u1_ptg{0};
       if (match_op("*")) {
@@ -1701,42 +1725,28 @@ struct Parser {
       if (!res_right) {
         return res_right;
       }
-      Ast bin;
-      bin.e_kind = Ast::E::kBin;
-      bin.u1_op = u1_ptg;
-      bin.u2_unit_depth =
-          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
-      bin.vec_kids.push_back(std::move(node));
-      bin.vec_kids.push_back(std::move(*res_right));
-      node = std::move(bin);
+      u4_node = add_bin(u1_ptg, u4_node, *res_right);
     }
-    return node;
+    return u4_node;
   }
 
-  auto parse_pow() -> core::Result<Ast> {
+  auto parse_pow() -> core::Result<std::uint32_t> {
     auto res_left{parse_unary()};
     if (!res_left) {
       return res_left;
     }
-    Ast node{std::move(*res_left)};
+    std::uint32_t u4_node{*res_left};
     while (match_op("^")) {
       auto res_right{parse_unary()};
       if (!res_right) {
         return res_right;
       }
-      Ast bin;
-      bin.e_kind = Ast::E::kBin;
-      bin.u1_op = ku1_ptg_pow;
-      bin.u2_unit_depth =
-          std::max(node.u2_unit_depth, res_right->u2_unit_depth);
-      bin.vec_kids.push_back(std::move(node));
-      bin.vec_kids.push_back(std::move(*res_right));
-      node = std::move(bin);
+      u4_node = add_bin(ku1_ptg_pow, u4_node, *res_right);
     }
-    return node;
+    return u4_node;
   }
 
-  auto parse_unary() -> core::Result<Ast> {
+  auto parse_unary() -> core::Result<std::uint32_t> {
     DepthScope scope{st_depth};
     if (st_depth > kst_depth_max) {
       return fail_msg("formula nesting too deep");
@@ -1746,51 +1756,36 @@ struct Parser {
       if (!res_child) {
         return res_child;
       }
-      Ast node;
-      node.e_kind = Ast::E::kUnNeg;
-      node.u2_unit_depth =
-          static_cast<std::uint16_t>(res_child->u2_unit_depth + 1);
-      node.vec_kids.push_back(std::move(*res_child));
-      return node;
+      return add_unary(Ast::E::kUnNeg, *res_child);
     }
     if (match_op("+")) {
       auto res_child{parse_unary()};
       if (!res_child) {
         return res_child;
       }
-      Ast node;
-      node.e_kind = Ast::E::kUnPos;
-      node.u2_unit_depth =
-          static_cast<std::uint16_t>(res_child->u2_unit_depth + 1);
-      node.vec_kids.push_back(std::move(*res_child));
-      return node;
+      return add_unary(Ast::E::kUnPos, *res_child);
     }
     return parse_postfix();
   }
 
-  auto parse_postfix() -> core::Result<Ast> {
+  auto parse_postfix() -> core::Result<std::uint32_t> {
     auto res_child{parse_primary()};
     if (!res_child) {
       return res_child;
     }
-    Ast node{std::move(*res_child)};
+    std::uint32_t u4_node{*res_child};
     const std::size_t kst_base{st_depth};
     while (match_op("%")) {
-      if (b_pct_capped || kst_base + node.u2_unit_depth + 1 > kst_depth_max) {
+      if (b_pct_capped || kst_base + unit_depth(u4_node) + 1 > kst_depth_max) {
         b_pct_capped = true;
         continue;
       }
-      Ast pct;
-      pct.e_kind = Ast::E::kPct;
-      pct.u2_unit_depth =
-          static_cast<std::uint16_t>(node.u2_unit_depth + 1);
-      pct.vec_kids.push_back(std::move(node));
-      node = std::move(pct);
+      u4_node = add_unary(Ast::E::kPct, u4_node);
     }
-    return node;
+    return u4_node;
   }
 
-  auto parse_primary() -> core::Result<Ast> {
+  auto parse_primary() -> core::Result<std::uint32_t> {
     const Tok& tok{peek()};
     switch (tok.e_kind) {
       case Tok::E::kNum: {
@@ -1798,14 +1793,14 @@ struct Parser {
         node.e_kind = Ast::E::kNum;
         node.fp8_num = tok.fp8_num;
         st_pos += 1;
-        return node;
+        return add_node(std::move(node));
       }
       case Tok::E::kStr: {
         Ast node;
         node.e_kind = Ast::E::kStr;
         node.str_text = tok.str_text;
         st_pos += 1;
-        return node;
+        return add_node(std::move(node));
       }
       case Tok::E::kBool: {
         if (st_pos + 2 < vec_toks.size() &&
@@ -1816,20 +1811,20 @@ struct Parser {
           node.u2_func = tok.b_bool ? 34 : 35;
           node.u2_unit_depth = 1;
           st_pos += 3;
-          return node;
+          return add_node(std::move(node));
         }
         Ast node;
         node.e_kind = Ast::E::kBool;
         node.b_bool = tok.b_bool;
         st_pos += 1;
-        return node;
+        return add_node(std::move(node));
       }
       case Tok::E::kErr: {
         Ast node;
         node.e_kind = Ast::E::kErr;
         node.u1_err = tok.u1_err;
         st_pos += 1;
-        return node;
+        return add_node(std::move(node));
       }
       case Tok::E::kLP: {
         st_pos += 1;
@@ -1837,32 +1832,20 @@ struct Parser {
         if (!res_first) {
           return res_first;
         }
-        Ast node{std::move(*res_first)};
+        std::uint32_t u4_node{*res_first};
         while (peek().e_kind == Tok::E::kComma) {
           st_pos += 1;
           auto res_next{parse_cmp()};
           if (!res_next) {
             return res_next;
           }
-          Ast bin;
-          bin.e_kind = Ast::E::kBin;
-          bin.u1_op = ku1_ptg_list;
-          bin.u2_unit_depth =
-              std::max(node.u2_unit_depth, res_next->u2_unit_depth);
-          bin.vec_kids.push_back(std::move(node));
-          bin.vec_kids.push_back(std::move(*res_next));
-          node = std::move(bin);
+          u4_node = add_bin(ku1_ptg_list, u4_node, *res_next);
         }
         if (peek().e_kind != Tok::E::kRP) {
           return fail_msg("formula right paren missing");
         }
         st_pos += 1;
-        Ast node_out;
-        node_out.e_kind = Ast::E::kParen;
-        node_out.u2_unit_depth =
-            static_cast<std::uint16_t>(node.u2_unit_depth + 1);
-        node_out.vec_kids.push_back(std::move(node));
-        return node_out;
+        return add_unary(Ast::E::kParen, u4_node);
       }
       case Tok::E::kIdent: {
         if (st_pos + 1 < vec_toks.size() &&
@@ -1876,21 +1859,21 @@ struct Parser {
           Ast node;
           node.e_kind = Ast::E::kCall;
           node.u2_func = p_def->u2_index;
+          const std::uint32_t ku4_call{add_node(std::move(node))};
           if (peek().e_kind != Tok::E::kRP) {
             while (true) {
               if (peek().e_kind == Tok::E::kComma ||
                   peek().e_kind == Tok::E::kRP) {
                 Ast miss;
                 miss.e_kind = Ast::E::kMissArg;
-                node.vec_args.push_back(std::move(miss));
+                add_arg(ku4_call, add_node(std::move(miss)));
               } else {
                 auto res_arg{parse_cmp()};
                 if (!res_arg) {
                   return res_arg;
                 }
-                node.u2_unit_depth =
-                    std::max(node.u2_unit_depth, res_arg->u2_unit_depth);
-                node.vec_args.push_back(std::move(*res_arg));
+                merge_unit(ku4_call, *res_arg);
+                add_arg(ku4_call, *res_arg);
               }
               if (peek().e_kind == Tok::E::kComma) {
                 st_pos += 1;
@@ -1903,12 +1886,12 @@ struct Parser {
             }
           }
           st_pos += 1;
-          node.u2_unit_depth += 1;
-          if (node.vec_args.size() < p_def->u2_min ||
-              node.vec_args.size() > p_def->u2_max) {
+          add_unit(ku4_call);
+          if (vec_nodes[ku4_call].vec_args.size() < p_def->u2_min ||
+              vec_nodes[ku4_call].vec_args.size() > p_def->u2_max) {
             return fail_msg("formula function arg count: " + kstr_name);
           }
-          return node;
+          return ku4_call;
         }
         const auto o_ref{parse_ref_word(tok.str_text)};
         if (!o_ref) {
@@ -1933,6 +1916,7 @@ struct Parser {
           node.e_kind = Ast::E::kRange;
           node.ref_a = *o_ref;
           node.ref_b = *o_ref2;
+          std::uint32_t u4_node{add_node(std::move(node))};
           while (peek().e_kind == Tok::E::kColon) {
             st_pos += 1;
             if (peek().e_kind != Tok::E::kIdent) {
@@ -1946,21 +1930,15 @@ struct Parser {
             Ast right;
             right.e_kind = Ast::E::kRef;
             right.ref_a = *o_next;
-            Ast bin;
-            bin.e_kind = Ast::E::kBin;
-            bin.u1_op = ku1_ptg_range;
-            bin.u2_unit_depth =
-                std::max(node.u2_unit_depth, right.u2_unit_depth);
-            bin.vec_kids.push_back(std::move(node));
-            bin.vec_kids.push_back(std::move(right));
-            node = std::move(bin);
+            const std::uint32_t ku4_right{add_node(std::move(right))};
+            u4_node = add_bin(ku1_ptg_range, u4_node, ku4_right);
           }
-          return node;
+          return u4_node;
         }
         Ast node;
         node.e_kind = Ast::E::kRef;
         node.ref_a = *o_ref;
-        return node;
+        return add_node(std::move(node));
       }
       default:
         break;
@@ -1977,22 +1955,23 @@ auto ref_word_flags(const RefField& ref) -> std::pair<std::uint16_t, std::uint16
   return {ku2_rw, ku2_cl};
 }
 
-auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
+auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
+          core::OutBytes& out) -> core::Result<void> {
   struct Frame {
-    const Ast* p_node;
+    std::uint32_t u4_node;
     std::uint32_t u4_step;
   };
   std::vector<Frame> vec_stack;
-  vec_stack.push_back(Frame{&node, 0});
+  vec_stack.push_back(Frame{u4_root, 0});
   while (!vec_stack.empty()) {
     if (out.vec.size() > 8204) {
       return core::fail(core::ErrorCode::kInvalid, "formula rgce too long");
     }
-    const Ast* p_node{vec_stack.back().p_node};
+    const Ast& ast_node{vec_nodes[vec_stack.back().u4_node]};
     const std::uint32_t ku4_step{vec_stack.back().u4_step};
-    switch (p_node->e_kind) {
+    switch (ast_node.e_kind) {
       case Ast::E::kNum: {
-        const double kFp{p_node->fp8_num};
+        const double kFp{ast_node.fp8_num};
         if (kFp >= 0.0 && kFp <= 65535.0 &&
             kFp == std::floor(kFp) &&
             kFp == static_cast<double>(static_cast<std::int64_t>(kFp))) {
@@ -2006,7 +1985,7 @@ auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
         continue;
       }
       case Ast::E::kStr: {
-        const std::u16string str16{core::encode_utf16(p_node->str_text)};
+        const std::u16string str16{core::encode_utf16(ast_node.str_text)};
         if (str16.size() > 255) {
           return core::fail(core::ErrorCode::kInvalid,
                             "formula string literal too long");
@@ -2019,11 +1998,11 @@ auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
         continue;
       }
       case Ast::E::kBool:
-        out.u1(ku1_ptg_bool).u1(p_node->b_bool ? 1 : 0);
+        out.u1(ku1_ptg_bool).u1(ast_node.b_bool ? 1 : 0);
         vec_stack.pop_back();
         continue;
       case Ast::E::kErr:
-        out.u1(ku1_ptg_err).u1(p_node->u1_err);
+        out.u1(ku1_ptg_err).u1(ast_node.u1_err);
         vec_stack.pop_back();
         continue;
       case Ast::E::kMissArg:
@@ -2031,14 +2010,14 @@ auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
         vec_stack.pop_back();
         continue;
       case Ast::E::kRef: {
-        const auto [ku2_rw, ku2_cl] = ref_word_flags(p_node->ref_a);
+        const auto [ku2_rw, ku2_cl] = ref_word_flags(ast_node.ref_a);
         out.u1(0x24).u2(ku2_rw).u2(ku2_cl);
         vec_stack.pop_back();
         continue;
       }
       case Ast::E::kRange: {
-        const auto [ku2_rw1, ku2_cl1] = ref_word_flags(p_node->ref_a);
-        const auto [ku2_rw2, ku2_cl2] = ref_word_flags(p_node->ref_b);
+        const auto [ku2_rw1, ku2_cl1] = ref_word_flags(ast_node.ref_a);
+        const auto [ku2_rw2, ku2_cl2] = ref_word_flags(ast_node.ref_b);
         out.u1(0x25)
             .u2(ku2_rw1)
             .u2(ku2_rw2)
@@ -2048,15 +2027,15 @@ auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
         continue;
       }
       case Ast::E::kCall: {
-        if (ku4_step < p_node->vec_args.size()) {
+        if (ku4_step < ast_node.vec_args.size()) {
           vec_stack.back().u4_step = ku4_step + 1;
           vec_stack.push_back(
-              Frame{&p_node->vec_args[ku4_step], 0});
+              Frame{ast_node.vec_args[ku4_step], 0});
           continue;
         }
         out.u1(0x42)
-            .u1(static_cast<std::uint8_t>(p_node->vec_args.size()))
-            .u2(p_node->u2_func);
+            .u1(static_cast<std::uint8_t>(ast_node.vec_args.size()))
+            .u2(ast_node.u2_func);
         vec_stack.pop_back();
         continue;
       }
@@ -2066,10 +2045,10 @@ auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
       case Ast::E::kParen: {
         if (ku4_step == 0) {
           vec_stack.back().u4_step = 1;
-          vec_stack.push_back(Frame{&p_node->vec_kids.front(), 0});
+          vec_stack.push_back(Frame{ast_node.vec_kids.front(), 0});
           continue;
         }
-        switch (p_node->e_kind) {
+        switch (ast_node.e_kind) {
           case Ast::E::kUnPos:
             out.u1(ku1_ptg_uplus);
             break;
@@ -2089,15 +2068,15 @@ auto emit(const Ast& node, core::OutBytes& out) -> core::Result<void> {
       case Ast::E::kBin: {
         if (ku4_step == 0) {
           vec_stack.back().u4_step = 1;
-          vec_stack.push_back(Frame{&p_node->vec_kids.front(), 0});
+          vec_stack.push_back(Frame{ast_node.vec_kids.front(), 0});
           continue;
         }
         if (ku4_step == 1) {
           vec_stack.back().u4_step = 2;
-          vec_stack.push_back(Frame{&p_node->vec_kids.back(), 0});
+          vec_stack.push_back(Frame{ast_node.vec_kids.back(), 0});
           continue;
         }
-        out.u1(p_node->u1_op);
+        out.u1(ast_node.u1_op);
         vec_stack.pop_back();
         continue;
       }
@@ -2183,7 +2162,7 @@ auto encode_rpn(std::string_view str_formula)
     return core::fail(core::ErrorCode::kInvalid, "formula trailing input");
   }
   core::OutBytes out;
-  auto res_emit{emit(*res_ast, out)};
+  auto res_emit{emit(parser.vec_nodes, *res_ast, out)};
   if (!res_emit) {
     return std::unexpected{res_emit.error()};
   }
