@@ -38,19 +38,21 @@
 LibcppXls/
 ├── ARCHITECTURE.md        # 本架构文档
 ├── CMakeLists.txt         # 构建脚本（根）
-├── src/                   # 全部源码（按模块拆分子目录）
-│   ├── core/              # 公共基础：错误类型、单元格/坐标模型、读侧共享数据模型（Workbook / Worksheet / Cell 与格式附件句柄）、字符串与编码转换、加密
-│   ├── ole/               # OLE2/CFB 复合文档容器读写（命名空间 `cppxls::ole`；xls 与 xlsx 两个引擎共用，xlsx 的加密包也是 OLE 容器）
-│   ├── xls/               # .xls 读取与写出（BIFF5/8）
-│   ├── xlsx/              # .xlsx 读取与写出（读：完整管线 + 顺序流式两套；写：值四型一期）
-│   ├── formula/           # 公式：RPN↔A1 文本编解码（读写共用）
+├── src/                   # 全部源码，按模块拆分子目录；首方代码一目录一个命名模块：接口单元 <目录>.cppm 只放导出声明，实现单元为 .cpp，没有首方头文件
+│   ├── core/              # 模块 `cppxls.core`，接口单元 core.cppm：公共基础——错误类型、单元格/坐标模型、读侧共享数据模型（Workbook / Worksheet / Cell 与格式附件句柄）、字符串与编码转换、加密、Botan C ABI 垫层
+│   ├── ole/               # 模块 `cppxls.ole`，接口单元 ole.cppm：OLE2/CFB 复合文档容器读写（xls 与 xlsx 两个引擎共用，xlsx 的加密包也是 OLE 容器）
+│   ├── xls/               # 模块 `cppxls.xls`，接口单元 xls.cppm：.xls 读取与写出（BIFF5/8）
+│   ├── xlsx/              # 模块 `cppxls.xlsx`，接口单元 xlsx.cppm：.xlsx 读取与写出（读：完整管线 + 顺序流式两套；写：值四型一期）
+│   ├── formula/           # 模块 `cppxls.formula`，接口单元 formula.cppm：公式：RPN↔A1 文本编解码（读写共用）
 │   └── third_party/       # 第三方开源库（Botan / zlib 两份 vendored 副本）
 ├── Build/                 # 编译生成目录（CMake 构建输出，不入库）
-├── Test/                  # 测试目录（单元测试与基准）
+├── Test/                  # 测试目录（单元测试与基准；三个夹具头 `args.hpp`、`synth.hpp`、`xml_fixtures.hpp` 保留头文件形态）
 └── Script/                # 脚本及工具目录（Python 交叉对拍）
 ```
 
 > 上述 `src/` 模块拆分为初始建议，随开发推进可在本文档同步修订；「`src/` 下按模块建子目录、第三方库进 `src/third_party/`、编译输出进 `Build/`、测试进 `Test/`、脚本工具进 `Script/`」为硬性约定。
+
+模块间的依赖方向见 `docs/adr/0006-named-modules.md`：`core` 不依赖其他模块，`ole` 与 `formula` 只依赖 `core`，`xls` 与 `xlsx` 各自依赖 `core`、`ole`、`formula`，两个引擎互不依赖。
 
 ## 四、编码规范
 
@@ -63,6 +65,7 @@ LibcppXls/
 - **编译链（定版）**：llvm-mingw **Clang 23**（UCRT 运行时），链接器 ld.lld；构建系统 **CMake**
 - 满足 `../cpp26.md` 对编译器「Clang 21+」的最低要求；本机 `gcc.exe` 为 llvm-mingw 的 clang 壳，无真 GCC 可用，GCC 路线仅留 CI 待办
 - 标准库以 `import std;` 引入，依赖 std.cppm 预编译 PCM（硬化编排下 std.pcm 须同享 `-fstack-protector-strong`）
+- 自有代码为五个命名模块（`cppxls.core`、`cppxls.ole`、`cppxls.formula`、`cppxls.xls`、`cppxls.xlsx`），模块 BMI 各构建树独立生成、随三编排旗级（硬化编排下 BMI 带 `-fstack-protector-strong`，旗级失配即被 clang 拒载）；std PCM 挂为全部 C++ 翻译单元的依赖，五个接口单元不在目标的源文件属性里，须显式点名；CMake 最低版本 3.28
 - 编译/链接旗级（含 `-O2`、函数级裁剪、消毒器与硬化编排）以 `../cpp26.md` 为准，本文档不重复
 
 ## 六、测试标准

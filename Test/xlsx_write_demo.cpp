@@ -1,6 +1,7 @@
 import std;
+import cppxls.core;
+import cppxls.xlsx;
 
-#include "xlsx/writer.hpp"
 #include "args.hpp"
 
 auto main(int argc, char** argv) -> int {

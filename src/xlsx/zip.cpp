@@ -1,8 +1,10 @@
-#include "xlsx/zip.hpp"
-
-#include "core/bytes.hpp"
-
+module;
 #include <zlib.h>
+
+module cppxls.xlsx;
+
+import std;
+import cppxls.core;
 
 namespace cppxls::xlsx {
 

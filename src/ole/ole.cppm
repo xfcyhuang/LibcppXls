@@ -1,10 +1,9 @@
-#pragma once
+export module cppxls.ole;
 
 import std;
+import cppxls.core;
 
-#include "core/error.hpp"
-
-namespace cppxls::ole {
+export namespace cppxls::ole {
 
 struct OleEntry {
   std::string str_name;
@@ -36,4 +35,7 @@ struct OleFile {
 [[nodiscard]] auto read_stream(const OleFile& ole, std::string_view str_name)
     -> core::Result<std::vector<std::byte>>;
 
+[[nodiscard]] auto build_cfb(std::string_view str_stream_name,
+                             std::vector<std::byte> vec_stream)
+    -> core::Result<std::vector<std::byte>>;
 }

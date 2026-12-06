@@ -1,6 +1,6 @@
-import std;
+module cppxls.core;
 
-#include "core/error.hpp"
+import std;
 
 namespace cppxls::core {
 

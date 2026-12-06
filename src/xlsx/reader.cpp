@@ -1,13 +1,9 @@
-#include "xlsx/reader.hpp"
+module cppxls.xlsx;
 
-#include "core/bytes.hpp"
-#include "core/fs.hpp"
-#include "core/ooxml_crypt.hpp"
-#include "core/text.hpp"
-#include "core/xml.hpp"
-#include "formula/rpn.hpp"
-#include "ole/ole.hpp"
-#include "xlsx/zip.hpp"
+import std;
+import cppxls.core;
+import cppxls.formula;
+import cppxls.ole;
 
 namespace cppxls::xlsx {
 

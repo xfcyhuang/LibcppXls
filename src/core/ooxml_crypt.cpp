@@ -1,9 +1,6 @@
-#include "core/ooxml_crypt.hpp"
+module cppxls.core;
 
-#include "core/botan.hpp"
-#include "core/bytes.hpp"
-#include "core/text.hpp"
-#include "core/xml.hpp"
+import std;
 
 namespace cppxls::core {
 

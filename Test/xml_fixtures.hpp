@@ -1,8 +1,7 @@
 #pragma once
 
 import std;
-
-#include "core/text.hpp"
+import cppxls.core;
 
 namespace cppxls::test {
 

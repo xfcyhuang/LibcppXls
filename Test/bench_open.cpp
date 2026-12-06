@@ -1,6 +1,7 @@
 import std;
+import cppxls.core;
+import cppxls.xls;
 
-#include "xls/reader.hpp"
 #include "args.hpp"
 
 namespace {

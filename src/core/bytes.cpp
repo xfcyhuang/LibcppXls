@@ -1,6 +1,6 @@
-import std;
+module cppxls.core;
 
-#include "core/bytes.hpp"
+import std;
 
 namespace cppxls::core {
 

@@ -1,7 +1,7 @@
 import std;
+import cppxls.core;
+import cppxls.xls;
 
-#include "core/cell.hpp"
-#include "xls/writer.hpp"
 #include "args.hpp"
 
 namespace {

@@ -1,10 +1,9 @@
 import std;
+import cppxls.core;
+import cppxls.xlsx;
 
-#include "core/error.hpp"
-#include "core/xml.hpp"
 #include "synth.hpp"
 #include "xml_fixtures.hpp"
-#include "xlsx/zip.hpp"
 
 namespace {
 

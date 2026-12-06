@@ -1,22 +1,13 @@
 import std;
+import cppxls.core;
+import cppxls.formula;
+import cppxls.ole;
+import cppxls.xls;
+import cppxls.xlsx;
 
-#include "core/crypt.hpp"
-#include "core/text.hpp"
-#include "core/fs.hpp"
-#include "xls/reader.hpp"
-#include "ole/ole.hpp"
 #include "synth.hpp"
 #include "args.hpp"
 #include "xml_fixtures.hpp"
-#include "formula/rpn.hpp"
-#include "xls/writer.hpp"
-#include "ole/cfb.hpp"
-#include "core/botan.hpp"
-#include "core/ooxml_crypt.hpp"
-#include "xlsx/reader.hpp"
-#include "xlsx/seq.hpp"
-#include "xlsx/writer.hpp"
-#include "xlsx/zip.hpp"
 
 namespace {
 

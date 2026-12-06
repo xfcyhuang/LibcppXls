@@ -1,9 +1,7 @@
-import std;
+module cppxls.formula;
 
-#include "core/bytes.hpp"
-#include "core/error.hpp"
-#include "core/text.hpp"
-#include "formula/rpn.hpp"
+import std;
+import cppxls.core;
 
 namespace cppxls::formula {
 

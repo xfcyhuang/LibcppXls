@@ -1,8 +1,7 @@
-#include "xlsx/seq.hpp"
+module cppxls.xlsx;
 
-#include "core/fs.hpp"
-#include "core/text.hpp"
-#include "xlsx/reader.hpp"
+import std;
+import cppxls.core;
 
 namespace cppxls::xlsx {
 

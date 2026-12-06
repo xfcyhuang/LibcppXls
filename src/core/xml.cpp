@@ -1,4 +1,6 @@
-#include "core/xml.hpp"
+module cppxls.core;
+
+import std;
 
 namespace cppxls::core {
 

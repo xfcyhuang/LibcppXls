@@ -1,9 +1,11 @@
-#include "core/botan.hpp"
-
+module;
 #include "botan_all.h"
-
 #include <algorithm>
 #include <memory>
+
+module cppxls.core;
+
+import std;
 
 namespace cppxls::core::botanc {
 

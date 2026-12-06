@@ -1,12 +1,10 @@
 #pragma once
 
 import std;
+import cppxls.core;
+import cppxls.ole;
 
 #include <zlib.h>
-
-#include "core/error.hpp"
-#include "core/text.hpp"
-#include "ole/cfb.hpp"
 
 namespace cppxls::test {
 

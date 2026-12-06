@@ -1,6 +1,6 @@
-import std;
+module cppxls.core;
 
-#include "core/fs.hpp"
+import std;
 
 namespace cppxls::core {
 

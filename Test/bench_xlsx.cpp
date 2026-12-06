@@ -1,13 +1,11 @@
 import std;
+import cppxls.core;
+import cppxls.ole;
+import cppxls.xls;
+import cppxls.xlsx;
 
 #include "synth.hpp"
 #include "args.hpp"
-#include "ole/ole.hpp"
-#include "xls/reader.hpp"
-#include "xlsx/reader.hpp"
-#include "core/ooxml_crypt.hpp"
-#include "core/xml.hpp"
-#include "xlsx/seq.hpp"
 
 namespace {
 

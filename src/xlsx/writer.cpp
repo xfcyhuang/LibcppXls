@@ -1,11 +1,10 @@
-#include "xlsx/writer.hpp"
-
-#include "core/bytes.hpp"
-#include "core/fs.hpp"
-#include "core/text.hpp"
-#include "core/xml.hpp"
-
+module;
 #include <zlib.h>
+
+module cppxls.xlsx;
+
+import std;
+import cppxls.core;
 
 namespace cppxls::xlsx {
 

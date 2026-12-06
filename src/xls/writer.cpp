@@ -1,13 +1,9 @@
-import std;
+module cppxls.xls;
 
-#include "core/bytes.hpp"
-#include "core/crypt.hpp"
-#include "core/error.hpp"
-#include "core/fs.hpp"
-#include "core/text.hpp"
-#include "formula/rpn.hpp"
-#include "ole/cfb.hpp"
-#include "xls/writer.hpp"
+import std;
+import cppxls.core;
+import cppxls.formula;
+import cppxls.ole;
 
 namespace cppxls::xls {
 

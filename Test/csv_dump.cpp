@@ -1,8 +1,8 @@
 import std;
+import cppxls.core;
+import cppxls.xls;
+import cppxls.xlsx;
 
-#include "core/fs.hpp"
-#include "xls/reader.hpp"
-#include "xlsx/reader.hpp"
 #include "args.hpp"
 
 namespace {

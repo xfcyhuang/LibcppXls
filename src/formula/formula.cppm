@@ -1,10 +1,9 @@
-#pragma once
+export module cppxls.formula;
 
 import std;
+import cppxls.core;
 
-#include "core/error.hpp"
-
-namespace cppxls::formula {
+export namespace cppxls::formula {
 
 struct RpnText {
   std::string str_formula{};
@@ -34,5 +33,4 @@ struct RpnText {
 
 [[nodiscard]] auto function_index(std::string_view str_name)
     -> std::optional<std::uint16_t>;
-
 }

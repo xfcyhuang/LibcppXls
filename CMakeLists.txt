@@ -1,10 +1,11 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.28)
 
 project(LibcppXls LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 21)
@@ -72,6 +73,20 @@ add_custom_target(cppxls_std_pcm DEPENDS ${CPPXLS_STD_PCM})
 
 set(CPPXLS_COMPILE_FLAGS ${CPPXLS_WARN_FLAGS} ${CPPXLS_COMMON_FLAGS}
   -fmodule-file=std=${CPPXLS_STD_PCM})
+set(CPPXLS_CRASH_DIR ${CMAKE_BINARY_DIR}/crash)
+file(MAKE_DIRECTORY ${CPPXLS_CRASH_DIR})
+list(APPEND CPPXLS_COMPILE_FLAGS
+  -fcrash-diagnostics-dir=${CPPXLS_CRASH_DIR})
+
+function(cppxls_use_std CPPXLS_TARGET)
+  add_dependencies(${CPPXLS_TARGET} cppxls_std_pcm)
+  target_compile_options(${CPPXLS_TARGET} PRIVATE ${CPPXLS_COMPILE_FLAGS})
+  get_target_property(CPPXLS_SOURCES ${CPPXLS_TARGET} SOURCES)
+  if(CPPXLS_SOURCES)
+    set_property(SOURCE ${CPPXLS_SOURCES} APPEND PROPERTY
+      OBJECT_DEPENDS ${CPPXLS_STD_PCM})
+  endif()
+endfunction()
 
 add_library(cppxls_botan STATIC src/third_party/botan/botan_all.cpp)
 set_target_properties(cppxls_botan PROPERTIES CXX_STANDARD 20)
@@ -98,6 +113,9 @@ set_target_properties(cppxls_zlib PROPERTIES LINKER_LANGUAGE C)
 target_include_directories(cppxls_zlib PUBLIC src/third_party/zlib)
 target_compile_options(cppxls_zlib PRIVATE -w ${CPPXLS_COMMON_FLAGS})
 
+set_property(SOURCE src/core/core.cppm src/formula/formula.cppm
+  src/ole/ole.cppm src/xls/xls.cppm src/xlsx/xlsx.cppm APPEND PROPERTY
+  OBJECT_DEPENDS ${CPPXLS_STD_PCM})
 add_library(cppxls STATIC
   src/core/botan.cpp
   src/core/bytes.cpp
@@ -117,57 +135,53 @@ add_library(cppxls STATIC
   src/xlsx/writer.cpp
   src/ole/cfb.cpp
   src/xls/writer.cpp)
-add_dependencies(cppxls cppxls_std_pcm cppxls_botan)
+target_sources(cppxls PUBLIC FILE_SET cxx_modules TYPE CXX_MODULES FILES
+  src/core/core.cppm
+  src/formula/formula.cppm
+  src/ole/ole.cppm
+  src/xls/xls.cppm
+  src/xlsx/xlsx.cppm)
+cppxls_use_std(cppxls)
 target_link_libraries(cppxls PUBLIC cppxls_botan cppxls_zlib)
-target_include_directories(cppxls PUBLIC src)
-target_compile_options(cppxls PRIVATE ${CPPXLS_COMPILE_FLAGS})
 
 add_executable(xls_csv_dump Test/csv_dump.cpp)
-add_dependencies(xls_csv_dump cppxls_std_pcm)
 target_link_libraries(xls_csv_dump PRIVATE cppxls)
-target_compile_options(xls_csv_dump PRIVATE ${CPPXLS_COMPILE_FLAGS})
+cppxls_use_std(xls_csv_dump)
 target_link_options(xls_csv_dump PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_unit Test/unit.cpp)
-add_dependencies(xls_unit cppxls_std_pcm)
 target_link_libraries(xls_unit PRIVATE cppxls)
-target_compile_options(xls_unit PRIVATE ${CPPXLS_COMPILE_FLAGS})
+cppxls_use_std(xls_unit)
 target_link_options(xls_unit PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_bench Test/bench_open.cpp)
-add_dependencies(xls_bench cppxls_std_pcm)
 target_link_libraries(xls_bench PRIVATE cppxls)
-target_compile_options(xls_bench PRIVATE ${CPPXLS_COMPILE_FLAGS})
+cppxls_use_std(xls_bench)
 target_link_options(xls_bench PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_write_demo Test/write_demo.cpp)
-add_dependencies(xls_write_demo cppxls_std_pcm)
 target_link_libraries(xls_write_demo PRIVATE cppxls)
-target_compile_options(xls_write_demo PRIVATE ${CPPXLS_COMPILE_FLAGS})
+cppxls_use_std(xls_write_demo)
 target_link_options(xls_write_demo PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_xlsx_write_demo Test/xlsx_write_demo.cpp)
-add_dependencies(xls_xlsx_write_demo cppxls_std_pcm)
 target_link_libraries(xls_xlsx_write_demo PRIVATE cppxls)
-target_compile_options(xls_xlsx_write_demo PRIVATE ${CPPXLS_COMPILE_FLAGS})
+cppxls_use_std(xls_xlsx_write_demo)
 target_link_options(xls_xlsx_write_demo PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_bench_xlsx Test/bench_xlsx.cpp)
-add_dependencies(xls_bench_xlsx cppxls_std_pcm)
 target_link_libraries(xls_bench_xlsx PRIVATE cppxls)
-target_compile_options(xls_bench_xlsx PRIVATE ${CPPXLS_COMPILE_FLAGS})
+cppxls_use_std(xls_bench_xlsx)
 target_link_options(xls_bench_xlsx PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_bench_save Test/bench_save.cpp)
-add_dependencies(xls_bench_save cppxls_std_pcm)
 target_link_libraries(xls_bench_save PRIVATE cppxls)
-target_compile_options(xls_bench_save PRIVATE ${CPPXLS_COMPILE_FLAGS})
+cppxls_use_std(xls_bench_save)
 target_link_options(xls_bench_save PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_fuzz_xml_trunc Test/fuzz_xml_truncate.cpp)
-add_dependencies(xls_fuzz_xml_trunc cppxls_std_pcm)
 target_link_libraries(xls_fuzz_xml_trunc PRIVATE cppxls)
-target_compile_options(xls_fuzz_xml_trunc PRIVATE ${CPPXLS_COMPILE_FLAGS})
+cppxls_use_std(xls_fuzz_xml_trunc)
 target_link_options(xls_fuzz_xml_trunc PRIVATE ${CPPXLS_LINK_FLAGS})
 
 enable_testing()

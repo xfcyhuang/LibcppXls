@@ -1,9 +1,6 @@
-import std;
+module cppxls.core;
 
-#include "core/botan.hpp"
-#include "core/bytes.hpp"
-#include "core/crypt.hpp"
-#include "core/error.hpp"
+import std;
 
 namespace cppxls::core {
 

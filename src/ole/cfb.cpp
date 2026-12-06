@@ -1,8 +1,7 @@
-import std;
+module cppxls.ole;
 
-#include "core/bytes.hpp"
-#include "core/text.hpp"
-#include "ole/cfb.hpp"
+import std;
+import cppxls.core;
 
 namespace cppxls::ole {
 

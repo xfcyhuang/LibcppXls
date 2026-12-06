@@ -1,18 +1,27 @@
+module;
 #ifdef _WIN32
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
 
-namespace cppxls::core::detail {
+module cppxls.core;
 
-inline auto win32_codepage_max_length(unsigned int u4_codepage)
-    -> unsigned int {
+import std;
+
+namespace cppxls::core {
+
+namespace {
+
+#ifdef _WIN32
+
+auto win32_codepage_max_length(unsigned int u4_codepage) -> unsigned int {
   CPINFO cpinfo_cp{};
   return GetCPInfo(u4_codepage, &cpinfo_cp) == 0 ? 0U : cpinfo_cp.MaxCharSize;
 }
 
-inline auto win32_codepage_size(unsigned int u4_codepage, const char* p_src,
-                                int int4_len) -> int {
+auto win32_codepage_size(unsigned int u4_codepage, const char* p_src,
+                         int int4_len) -> int {
   SetLastError(0);
   const int kint4_count{MultiByteToWideChar(u4_codepage, MB_ERR_INVALID_CHARS,
                                             p_src, int4_len, nullptr, 0)};
@@ -22,44 +31,29 @@ inline auto win32_codepage_size(unsigned int u4_codepage, const char* p_src,
   return GetLastError() == ERROR_NO_UNICODE_TRANSLATION ? -1 : 0;
 }
 
-inline auto win32_codepage_write(unsigned int u4_codepage, const char* p_src,
-                                 int int4_len, char16_t* p_dst, int int4_cap)
+auto win32_codepage_write(unsigned int u4_codepage, const char* p_src,
+                          int int4_len, char16_t* p_dst, int int4_cap)
     -> int {
   return MultiByteToWideChar(u4_codepage, MB_ERR_INVALID_CHARS, p_src, int4_len,
                              reinterpret_cast<wchar_t*>(p_dst), int4_cap);
 }
 
-}
-
 #else
 
-namespace cppxls::core::detail {
-
-inline auto win32_codepage_max_length(unsigned int) -> unsigned int {
+auto win32_codepage_max_length(unsigned int) -> unsigned int {
   return 0U;
 }
 
-inline auto win32_codepage_size(unsigned int, const char*, int) -> int {
+auto win32_codepage_size(unsigned int, const char*, int) -> int {
   return 0;
 }
 
-inline auto win32_codepage_write(unsigned int, const char*, int, char16_t*,
-                                 int) -> int {
+auto win32_codepage_write(unsigned int, const char*, int, char16_t*,
+                          int) -> int {
   return 0;
-}
-
 }
 
 #endif
-
-import std;
-
-#include "core/bytes.hpp"
-#include "core/text.hpp"
-
-namespace cppxls::core {
-
-namespace {
 
 constexpr std::array<std::uint16_t, 32> karr_cp1252_high{
     0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
@@ -89,18 +83,17 @@ constexpr std::size_t kst_codepage_len_max{0x7FFFFFFF};
   const unsigned int ku4_codepage{u2_codepage};
   const char* const kp_src{reinterpret_cast<const char*>(sp_raw.data())};
   const int kint4_len{static_cast<int>(sp_raw.size())};
-  const int kint4_need{
-      detail::win32_codepage_size(ku4_codepage, kp_src, kint4_len)};
+  const int kint4_need{win32_codepage_size(ku4_codepage, kp_src, kint4_len)};
   if (kint4_need == 0) {
     return false;
   }
   if (kint4_need > 0) [[likely]] {
     str16_out.resize(static_cast<std::size_t>(kint4_need));
-    detail::win32_codepage_write(ku4_codepage, kp_src, kint4_len,
-                                 str16_out.data(), kint4_need);
+    win32_codepage_write(ku4_codepage, kp_src, kint4_len, str16_out.data(),
+                         kint4_need);
     return true;
   }
-  const std::size_t kst_max{detail::win32_codepage_max_length(ku4_codepage)};
+  const std::size_t kst_max{win32_codepage_max_length(ku4_codepage)};
   if (kst_max == 0) {
     return false;
   }
@@ -113,12 +106,12 @@ constexpr std::size_t kst_codepage_len_max{0x7FFFFFFF};
           sp_raw.subspan(st_pos, st_len)};
       const char* const kp_chunk{
           reinterpret_cast<const char*>(ksp_chunk.data())};
-      const int kint4_got{detail::win32_codepage_size(
-          ku4_codepage, kp_chunk, static_cast<int>(st_len))};
+      const int kint4_got{win32_codepage_size(ku4_codepage, kp_chunk,
+                                              static_cast<int>(st_len))};
       if (kint4_got > 0) {
         const std::size_t kst_old{str16_out.size()};
         str16_out.resize(kst_old + static_cast<std::size_t>(kint4_got));
-        detail::win32_codepage_write(
+        win32_codepage_write(
             ku4_codepage, kp_chunk, static_cast<int>(st_len),
             std::to_address(str16_out.begin() +
                             static_cast<std::ptrdiff_t>(kst_old)),
