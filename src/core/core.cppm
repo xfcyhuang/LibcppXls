@@ -423,3 +423,10 @@ void rc4_keystream(void* p_ctx, std::span<std::uint8_t> sp_out);
 [[nodiscard]] std::uint8_t rc4_next(void* p_ctx);
 
 }
+
+namespace cppxls::core {
+
+[[nodiscard]] auto fn_local_of(const XmlCursor& cur, std::string_view str_raw,
+                               bool b_attr) -> std::string_view;
+
+}

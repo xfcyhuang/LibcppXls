@@ -126,11 +126,20 @@ add_library(cppxls STATIC
   src/core/model.cpp
   src/core/text.cpp
   src/core/xml.cpp
-  src/formula/rpn.cpp
+  src/core/xml_cursor.cpp
+  src/formula/decode.cpp
+  src/formula/emit.cpp
+  src/formula/func_table.cpp
+  src/formula/lex.cpp
+  src/formula/parse.cpp
   src/ole/ole.cpp
-  src/xls/reader.cpp
+  src/xls/reader_globals.cpp
+  src/xls/reader_sheet.cpp
+  src/xls/reader_stream.cpp
   src/xlsx/zip.cpp
-  src/xlsx/reader.cpp
+  src/xlsx/reader_sheet.cpp
+  src/xlsx/reader_workbook.cpp
+  src/xlsx/reader_xml.cpp
   src/xlsx/seq.cpp
   src/xlsx/writer.cpp
   src/ole/cfb.cpp
@@ -144,13 +153,24 @@ target_sources(cppxls PUBLIC FILE_SET cxx_modules TYPE CXX_MODULES FILES
 cppxls_use_std(cppxls)
 target_link_libraries(cppxls PUBLIC cppxls_botan cppxls_zlib)
 
+add_library(cppxls_test_support STATIC
+  Test/fixture.cpp
+  Test/corpus.cpp)
+target_sources(cppxls_test_support PUBLIC FILE_SET cxx_modules TYPE CXX_MODULES FILES
+  Test/fixture.cppm
+  Test/corpus.cppm)
+set_property(SOURCE Test/fixture.cppm Test/corpus.cppm APPEND PROPERTY
+  OBJECT_DEPENDS ${CPPXLS_STD_PCM})
+cppxls_use_std(cppxls_test_support)
+target_link_libraries(cppxls_test_support PUBLIC cppxls)
+
 add_executable(xls_csv_dump Test/csv_dump.cpp)
 target_link_libraries(xls_csv_dump PRIVATE cppxls)
 cppxls_use_std(xls_csv_dump)
 target_link_options(xls_csv_dump PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_unit Test/unit.cpp)
-target_link_libraries(xls_unit PRIVATE cppxls)
+target_link_libraries(xls_unit PRIVATE cppxls cppxls_test_support)
 cppxls_use_std(xls_unit)
 target_link_options(xls_unit PRIVATE ${CPPXLS_LINK_FLAGS})
 
@@ -170,7 +190,7 @@ cppxls_use_std(xls_xlsx_write_demo)
 target_link_options(xls_xlsx_write_demo PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_bench_xlsx Test/bench_xlsx.cpp)
-target_link_libraries(xls_bench_xlsx PRIVATE cppxls)
+target_link_libraries(xls_bench_xlsx PRIVATE cppxls cppxls_test_support)
 cppxls_use_std(xls_bench_xlsx)
 target_link_options(xls_bench_xlsx PRIVATE ${CPPXLS_LINK_FLAGS})
 
@@ -180,7 +200,7 @@ cppxls_use_std(xls_bench_save)
 target_link_options(xls_bench_save PRIVATE ${CPPXLS_LINK_FLAGS})
 
 add_executable(xls_fuzz_xml_trunc Test/fuzz_xml_truncate.cpp)
-target_link_libraries(xls_fuzz_xml_trunc PRIVATE cppxls)
+target_link_libraries(xls_fuzz_xml_trunc PRIVATE cppxls cppxls_test_support)
 cppxls_use_std(xls_fuzz_xml_trunc)
 target_link_options(xls_fuzz_xml_trunc PRIVATE ${CPPXLS_LINK_FLAGS})
 

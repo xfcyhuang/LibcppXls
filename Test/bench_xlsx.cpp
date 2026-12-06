@@ -3,8 +3,8 @@ import cppxls.core;
 import cppxls.ole;
 import cppxls.xls;
 import cppxls.xlsx;
+import cppxls.test.corpus;
 
-#include "synth.hpp"
 #include "args.hpp"
 
 namespace {

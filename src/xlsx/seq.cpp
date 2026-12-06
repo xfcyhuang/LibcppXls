@@ -6,91 +6,6 @@ import cppxls.core;
 namespace cppxls::xlsx {
 
 namespace {
-
-[[nodiscard]] auto fn_fail(core::ErrorCode e_code, std::string_view str_msg)
-    -> std::unexpected<core::Error> {
-  return core::fail(e_code, str_msg);
-}
-
-[[nodiscard]] auto fn_root(core::XmlCursor& cur) -> core::Result<void> {
-  while (true) {
-    const auto res_kind{core::xml_next(cur)};
-    if (!res_kind) {
-      return std::unexpected{res_kind.error()};
-    }
-    if (*res_kind == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: no root element");
-    }
-    if (*res_kind == core::XmlKind::eElem) {
-      return {};
-    }
-  }
-}
-
-[[nodiscard]] auto fn_skip_subtree(core::XmlCursor& cur)
-    -> core::Result<void> {
-  if (core::xml_empty(cur)) {
-    return {};
-  }
-  const int i_depth{core::xml_depth(cur)};
-  while (true) {
-    const auto res_kind{core::xml_next(cur)};
-    if (!res_kind) {
-      return std::unexpected{res_kind.error()};
-    }
-    if (*res_kind == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
-    }
-    if (*res_kind == core::XmlKind::eEndElem &&
-        core::xml_depth(cur) <= i_depth) {
-      return {};
-    }
-  }
-}
-
-[[nodiscard]] auto fn_read_text(core::XmlCursor& cur)
-    -> core::Result<std::string> {
-  if (core::xml_depth(cur) >= core::kiXmlDepthMax) {
-    return fn_fail(core::ErrorCode::kParse, "xlsx: xml nesting too deep");
-  }
-  std::string str_out;
-  if (core::xml_empty(cur)) {
-    return str_out;
-  }
-  const int i_depth{core::xml_depth(cur)};
-  while (true) {
-    const auto res_kind{core::xml_next(cur)};
-    if (!res_kind) {
-      return std::unexpected{res_kind.error()};
-    }
-    if (*res_kind == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
-    }
-    if (*res_kind == core::XmlKind::eEndElem &&
-        core::xml_depth(cur) <= i_depth) {
-      return str_out;
-    }
-    if (*res_kind == core::XmlKind::eText) {
-      if (str_out.empty()) {
-        str_out.reserve(core::xml_value(cur).size());
-      }
-      str_out.append(core::xml_value(cur));
-    } else if (*res_kind == core::XmlKind::eElem) {
-      if (core::xml_local_name(cur) == "rPh") {
-        if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
-          return std::unexpected{res_skip.error()};
-        }
-        continue;
-      }
-      const auto res_in{fn_read_text(cur)};
-      if (!res_in) {
-        return std::unexpected{res_in.error()};
-      }
-      str_out.append(*res_in);
-    }
-  }
-}
-
 [[nodiscard]] auto fn_hex_val(char ch) -> int {
   if (ch >= '0' && ch <= '9') {
     return ch - '0';
@@ -624,6 +539,191 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
   }
 }
 
+auto fn_seq_on_end_elem(core::XmlCursor& cur, SeqStream& stream) -> bool {
+  const std::string_view str_name{core::xml_local_name(cur)};
+  if (str_name == "row") {
+    stream.u4_next_row = stream.u4_row_cur + 1;
+    return false;
+  }
+  if (str_name == "worksheet") {
+    stream.b_root_closed = true;
+    stream.b_sheet_done = true;
+    return true;
+  }
+  if (str_name == "sheetData") {
+    stream.b_sheet_done = true;
+    return true;
+  }
+  return false;
+}
+
+[[nodiscard]] auto fn_seq_on_row(core::XmlCursor& cur, SeqStream& stream)
+    -> core::Result<void> {
+  if (const auto opt_r{core::xml_attr(cur, "r")}) {
+    std::uint32_t u4_val{0};
+    const auto res_num{std::from_chars(
+        opt_r->data(), std::to_address(opt_r->end()), u4_val)};
+    if (res_num.ec != std::errc{} ||
+        res_num.ptr != std::to_address(opt_r->end()) || u4_val < 1 ||
+        u4_val > 1048576) {
+      return fn_fail(core::ErrorCode::kParse, "xlsx: bad row number");
+    }
+    stream.u4_next_row = u4_val - 1;
+  }
+  stream.u4_row_cur = stream.u4_next_row;
+  stream.u4_next_col = 0;
+  return {};
+}
+
+[[nodiscard]] auto fn_seq_cell_col(const core::XmlPick3& pick,
+                                   SeqStream& stream)
+    -> core::Result<std::uint32_t> {
+  std::uint32_t u4_col{stream.u4_next_col};
+  const auto opt_r{pick.opt_a};
+  if (opt_r) {
+    std::uint32_t u4_letters{0};
+    std::size_t st_i{0};
+    for (; st_i < opt_r->size() && (*opt_r)[st_i] >= 'A' &&
+           (*opt_r)[st_i] <= 'Z';
+         ++st_i) {
+      u4_letters = u4_letters * 26 +
+                   static_cast<std::uint32_t>((*opt_r)[st_i] - 'A' + 1);
+      if (u4_letters > 18278) {
+        break;
+      }
+    }
+    if (st_i == 0 || st_i == opt_r->size() || u4_letters == 0 ||
+        u4_letters > 18278) {
+      return fn_fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
+    }
+    std::uint32_t u4_digits{0};
+    bool b_bad{false};
+    for (; st_i < opt_r->size(); ++st_i) {
+      const char ch{(*opt_r)[st_i]};
+      if (ch < '0' || ch > '9') {
+        b_bad = true;
+        break;
+      }
+      u4_digits = u4_digits * 10 + static_cast<std::uint32_t>(ch - '0');
+      if (u4_digits > 1048576) {
+        b_bad = true;
+        break;
+      }
+    }
+    if (b_bad || u4_digits == 0) {
+      return fn_fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
+    }
+    u4_col = u4_letters - 1;
+  }
+  if (u4_col > 16383) {
+    return fn_fail(core::ErrorCode::kParse, "xlsx: column out of range");
+  }
+  stream.u4_next_col = u4_col + 1;
+  return u4_col;
+}
+
+[[nodiscard]] auto fn_seq_cell_children(core::XmlCursor& cur,
+                                        std::string_view str_type,
+                                        SeqStream& stream, SeqCell& cell)
+    -> core::Result<bool> {
+  const int i_depth{core::xml_depth(cur)};
+  bool b_formula{false};
+  while (true) {
+    const auto res_child{core::xml_next(cur)};
+    if (!res_child) {
+      return std::unexpected{res_child.error()};
+    }
+    if (*res_child == core::XmlKind::eEnd) {
+      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+    }
+    if (*res_child == core::XmlKind::eEndElem &&
+        core::xml_depth(cur) <= i_depth) {
+      break;
+    }
+    if (*res_child != core::XmlKind::eElem) {
+      continue;
+    }
+    const std::string_view str_child{core::xml_local_name(cur)};
+    if (str_child == "v") {
+      if (const auto res_fill{fn_fill_value(cur, str_type, stream, cell)};
+          !res_fill) {
+        return std::unexpected{res_fill.error()};
+      }
+    } else if (str_child == "is") {
+      const auto res_text{fn_read_text(cur)};
+      if (!res_text) {
+        return std::unexpected{res_text.error()};
+      }
+      stream.str_scratch = std::move(*res_text);
+      cell.str_text = stream.str_scratch;
+      cell.e_id = core::Record::kLabel;
+    } else if (str_child == "f") {
+      const auto res_text{fn_read_text(cur)};
+      if (!res_text) {
+        return std::unexpected{res_text.error()};
+      }
+      if (!res_text->empty()) {
+        std::string_view str_view{*res_text};
+        if (str_view.front() == '=') {
+          str_view.remove_prefix(1);
+        }
+        stream.str_scratch_f.assign(str_view);
+        cell.str_formula = stream.str_scratch_f;
+        b_formula = true;
+      }
+    } else {
+      if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+        return std::unexpected{res_skip.error()};
+      }
+    }
+  }
+  return b_formula;
+}
+
+[[nodiscard]] auto fn_seq_read_cell(core::XmlCursor& cur, SeqStream& stream)
+    -> core::Result<SeqCell> {
+  const std::uint32_t u4_row{stream.u4_next_row};
+  const core::XmlPick3 pick{core::xml_attr_pick3(cur, "r", "t", "s")};
+  auto res_col{fn_seq_cell_col(pick, stream)};
+  if (!res_col) {
+    return std::unexpected{res_col.error()};
+  }
+  const std::uint32_t u4_col{*res_col};
+
+  const auto opt_t{pick.opt_b};
+  std::string str_type{"n"};
+  if (opt_t) {
+    str_type.assign(*opt_t);
+  }
+  std::uint16_t u2_xf{0};
+  if (const auto opt_s{pick.opt_c}) {
+    std::uint32_t u4_style{0};
+    const auto res_num{std::from_chars(
+        opt_s->data(), std::to_address(opt_s->end()), u4_style)};
+    if (res_num.ec == std::errc{} &&
+        res_num.ptr == std::to_address(opt_s->end()) &&
+        u4_style <= 0xFFFF) {
+      u2_xf = static_cast<std::uint16_t>(u4_style);
+    }
+  }
+  SeqCell cell;
+  cell.u4_row = u4_row;
+  cell.u4_col = u4_col;
+  cell.u2_xf = u2_xf;
+  bool b_formula{false};
+  if (!core::xml_empty(cur)) {
+    auto res_children{fn_seq_cell_children(cur, str_type, stream, cell)};
+    if (!res_children) {
+      return std::unexpected{res_children.error()};
+    }
+    b_formula = *res_children;
+  }
+  if (b_formula) {
+    cell.e_id = core::Record::kFormula;
+  }
+  return cell;
+}
+
 }
 
 auto seq_open_file(const std::filesystem::path& pth_file,
@@ -704,18 +804,7 @@ auto seq_cell_next(SeqStream& stream)
       return std::optional<SeqCell>{};
     }
     if (*res_kind == core::XmlKind::eEndElem) {
-      const std::string_view str_name{core::xml_local_name(cur)};
-      if (str_name == "row") {
-        stream.u4_next_row = stream.u4_row_cur + 1;
-        continue;
-      }
-      if (str_name == "worksheet") {
-        stream.b_root_closed = true;
-        stream.b_sheet_done = true;
-        return std::optional<SeqCell>{};
-      }
-      if (str_name == "sheetData") {
-        stream.b_sheet_done = true;
+      if (fn_seq_on_end_elem(cur, stream)) {
         return std::optional<SeqCell>{};
       }
       continue;
@@ -732,19 +821,9 @@ auto seq_cell_next(SeqStream& stream)
       continue;
     }
     if (str_name == "row") {
-      if (const auto opt_r{core::xml_attr(cur, "r")}) {
-        std::uint32_t u4_val{0};
-        const auto res_num{std::from_chars(
-            opt_r->data(), std::to_address(opt_r->end()), u4_val)};
-        if (res_num.ec != std::errc{} ||
-            res_num.ptr != std::to_address(opt_r->end()) || u4_val < 1 ||
-            u4_val > 1048576) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: bad row number");
-        }
-        stream.u4_next_row = u4_val - 1;
+      if (const auto res_row{fn_seq_on_row(cur, stream)}; !res_row) {
+        return std::unexpected{res_row.error()};
       }
-      stream.u4_row_cur = stream.u4_next_row;
-      stream.u4_next_col = 0;
       continue;
     }
     if (str_name != "c") {
@@ -753,128 +832,13 @@ auto seq_cell_next(SeqStream& stream)
       }
       continue;
     }
-    const std::uint32_t u4_row{stream.u4_next_row};
-    std::uint32_t u4_col{stream.u4_next_col};
-    const core::XmlPick3 pick{core::xml_attr_pick3(cur, "r", "t", "s")};
-    const auto opt_r{pick.opt_a};
-    if (opt_r) {
-      std::uint32_t u4_letters{0};
-      std::size_t st_i{0};
-      for (; st_i < opt_r->size() && (*opt_r)[st_i] >= 'A' &&
-             (*opt_r)[st_i] <= 'Z';
-           ++st_i) {
-        u4_letters = u4_letters * 26 +
-                     static_cast<std::uint32_t>((*opt_r)[st_i] - 'A' + 1);
-        if (u4_letters > 18278) {
-          break;
-        }
-      }
-      if (st_i == 0 || st_i == opt_r->size() || u4_letters == 0 ||
-          u4_letters > 18278) {
-        return fn_fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
-      }
-      std::uint32_t u4_digits{0};
-      bool b_bad{false};
-      for (; st_i < opt_r->size(); ++st_i) {
-        const char ch{(*opt_r)[st_i]};
-        if (ch < '0' || ch > '9') {
-          b_bad = true;
-          break;
-        }
-        u4_digits = u4_digits * 10 + static_cast<std::uint32_t>(ch - '0');
-        if (u4_digits > 1048576) {
-          b_bad = true;
-          break;
-        }
-      }
-      if (b_bad || u4_digits == 0) {
-        return fn_fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
-      }
-      u4_col = u4_letters - 1;
+    auto res_cell{fn_seq_read_cell(cur, stream)};
+    if (!res_cell) {
+      return std::unexpected{res_cell.error()};
     }
-    if (u4_col > 16383) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: column out of range");
-    }
-    stream.u4_next_col = u4_col + 1;
-
-    const auto opt_t{pick.opt_b};
-    std::string str_type{"n"};
-    if (opt_t) {
-      str_type.assign(*opt_t);
-    }
-    std::uint16_t u2_xf{0};
-    if (const auto opt_s{pick.opt_c}) {
-      std::uint32_t u4_style{0};
-      const auto res_num{std::from_chars(
-          opt_s->data(), std::to_address(opt_s->end()), u4_style)};
-      if (res_num.ec == std::errc{} &&
-          res_num.ptr == std::to_address(opt_s->end()) &&
-          u4_style <= 0xFFFF) {
-        u2_xf = static_cast<std::uint16_t>(u4_style);
-      }
-    }
-    SeqCell cell;
-    cell.u4_row = u4_row;
-    cell.u4_col = u4_col;
-    cell.u2_xf = u2_xf;
-    bool b_formula{false};
-    if (!core::xml_empty(cur)) {
-      const int i_depth{core::xml_depth(cur)};
-      while (true) {
-        const auto res_child{core::xml_next(cur)};
-        if (!res_child) {
-          return std::unexpected{res_child.error()};
-        }
-        if (*res_child == core::XmlKind::eEnd) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
-        }
-        if (*res_child == core::XmlKind::eEndElem &&
-            core::xml_depth(cur) <= i_depth) {
-          break;
-        }
-        if (*res_child != core::XmlKind::eElem) {
-          continue;
-        }
-        const std::string_view str_child{core::xml_local_name(cur)};
-        if (str_child == "v") {
-          if (const auto res_fill{fn_fill_value(cur, str_type, stream, cell)};
-              !res_fill) {
-            return std::unexpected{res_fill.error()};
-          }
-        } else if (str_child == "is") {
-          const auto res_text{fn_read_text(cur)};
-          if (!res_text) {
-            return std::unexpected{res_text.error()};
-          }
-          stream.str_scratch = std::move(*res_text);
-          cell.str_text = stream.str_scratch;
-          cell.e_id = core::Record::kLabel;
-        } else if (str_child == "f") {
-          const auto res_text{fn_read_text(cur)};
-          if (!res_text) {
-            return std::unexpected{res_text.error()};
-          }
-          if (!res_text->empty()) {
-            std::string_view str_view{*res_text};
-            if (str_view.front() == '=') {
-              str_view.remove_prefix(1);
-            }
-            stream.str_scratch_f.assign(str_view);
-            cell.str_formula = stream.str_scratch_f;
-            b_formula = true;
-          }
-        } else {
-          if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
-            return std::unexpected{res_skip.error()};
-          }
-        }
-      }
-    }
-    if (b_formula) {
-      cell.e_id = core::Record::kFormula;
-    }
-    return cell;
+    return std::optional<SeqCell>{std::move(*res_cell)};
   }
 }
 
 }
+

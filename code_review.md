@@ -584,3 +584,105 @@ issue #3 批准自研扫描器时留了一条前置约束：扫描器须过 memo
 ### 验证
 
 三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）构建零告警，ctest 173/173 全绿 ×3（基线 11.57s / ASan 32.93s / 硬化 11.51s），无消毒器输出。
+
+## 第二十三轮（2026-12-06）——两轴审查修复批
+
+两轴审查（规范轴与票面轴）的发现按票逐张修复。本轮各票各记一小节，收尾那张票补最终概览。
+
+### 按职责拆文件（issue #33）
+
+超长的实现文件与函数按职责拆开，模块内跨实现单元共享的内部声明安置到接口单元的非导出段，测试侧的基准语料生成器从手工夹具合成器里独立成模块。改动面大而行为不变：拆分是文本级的搬动，搬进小函数与新文件的代码不做实质改动，以改前改后同一组可执行输出的逐字节比对代替红灯。34 文件 +6272/−5409。
+
+#### 做法
+
+- **分两步**。先在原文件内把超长函数拆成小函数，每拆一个就构建一次、比对一次输出；再用脚本按顶层块把实现单元分到新文件。脚本切分后核对行集合：拆分前源文件的每一行都要出现在某个新文件或接口单元的非导出段里，新增的行只有模块头部、命名空间括号与提升到接口单元的函数声明。四个模块的核对结果都是拆分前独有零行。
+- **状态经参数传递**。拆分引入六个状态体承载原函数的局部状态——xls 工作表解析的 `SheetState`、全局子流的 `GlobalsState`，xlsx 工作表遍历的 `SheetWalk`、单元格读取的 `CellParts`，xls 写出的 `SheetDims`，CFB 打包的 `CfbLayout`。原函数里捕获上下文的七个 lambda 随之改成接收状态体或参数的自由函数：`fn_pend_add`、`fn_store`、`fn_find`、`fn_reset`、`fn_shared_key`，`fn_cell_xf`、`fn_dims_expand`。公式解码主循环里各分支的去向用一个枚举 `RunStep` 表示（已处理完、回到循环末尾的判定两种），没有引入新的全局量。
+- **接口单元的非导出段**加在各 `export` 块之后，只放声明与类型定义，不放函数定义。五个接口单元的 `export` 块文本拆分前后逐字节一致（`core.cppm` 12577 字节、`ole.cppm` 1158、`formula.cppm` 1224、`xls.cppm` 5071、`xlsx.cppm` 5237，sha256 前后相同）。
+- **为通过编译所必需的改动**三类。lambda 改自由函数时参数名换成合规名（`ku4_row` 成 `u4_row`、`kst_fonts` 成 `st_fonts` 一类）；`fn_parse_cmp` 的声明随提升进了接口单元，`parse.cpp` 里原先那条前向声明删去；`u1_at`、`u2_at`、`u4_at`、`f8_at` 四条 `using` 声明按各新文件的实际使用各留一份。搬动的行在差异里显示为新增，其中随搬动原样保留的存量写法（类类型局部变量不带花括号的声明 64 处等）没有顺手改。
+
+#### 超长函数处置
+
+清单十个全部拆分。九个拆后不到 150 行；`parse_worksheet` 由 694 行降到 211 行——冷路径全部拆出，九个热记录类型的分支体保持就地展开，原因见下面「热循环里的分支体就地展开」一节。
+
+| 超长函数 | 拆分前 | 拆分后 | 拆出的小函数（行数） | 由 lambda 改成的自由函数（行数） |
+|---|---|---|---|---|
+| `parse_worksheet`（xls） | 694 | 211 | `fn_sheet_on_row` 6、`fn_sheet_touch_cell` 18、`fn_sheet_label_text` 57、`fn_sheet_formula_rpn` 36、`fn_sheet_on_formula` 38、`fn_sheet_on_sharedfmla` 37、`fn_sheet_on_array` 37、`fn_sheet_string_text` 58、`fn_sheet_on_defcolwidth` 6、`fn_sheet_on_colinfo` 8、`fn_sheet_on_mergedcells` 29、`fn_sheet_flush_pend` 61、`fn_sheet_fill_shared` 35 | `fn_pend_add` 9、`fn_store` 25、`fn_find` 28、`fn_reset` 8、`fn_shared_key` 4 |
+| `fn_run`（formula 解码主循环） | 405 | 35 | 控制与分派：`fn_run_control` 39、`fn_run_operator` 78、`fn_run_ref` 68；从分支体拆出的压栈函数：`fn_push_isect` 10、`fn_push_list` 8、`fn_push_range` 12、`fn_push_uplus` 8、`fn_push_uminus` 8、`fn_push_percent` 7、`fn_push_paren` 7、`fn_push_err` 12、`fn_push_bool` 6、`fn_push_int` 13、`fn_push_num` 12、`fn_read_func` 12、`fn_read_funcvar` 41、`fn_read_ref` 17、`fn_read_area` 21、`fn_read_refn` 17、`fn_read_arean` 21 | 无 |
+| `fn_walk_sheet`（xlsx 工作表遍历） | 293 | 47 | `fn_walk_rows` 33、`fn_walk_merges` 46、`fn_walk_cols` 50、`fn_walk_format_pr` 11、`fn_sheet_sorted` 49、`fn_sheet_apply_merges` 48、`fn_sheet_commit_rows` 15、`fn_sheet_fill_shared` 35 | 无 |
+| `serialize_sheet`（xls 写出） | 265 | 44 | `fn_sheet_check_merges` 28、`fn_sheet_check_cells` 17、`fn_sheet_final_cells` 35、`fn_sheet_check_ranges` 30、`fn_emit_sheet_head` 14、`fn_emit_rows` 34、`fn_emit_cell` 61、`fn_emit_merges` 18、`fn_emit_sheet_tail` 15 | `fn_cell_xf` 9、`fn_dims_expand` 17 |
+| `parse_globals`（xls 全局子流） | 221 | 64 | `fn_globals_check_bof` 13、`fn_globals_scan_codepage` 17、`fn_globals_on_bof` 7、`fn_globals_on_datemode` 6、`fn_globals_on_window1` 6、`fn_globals_on_boundsheet` 34、`fn_globals_on_sst` 33、`fn_globals_on_font` 41、`fn_globals_on_format` 34、`fn_globals_on_xf` 10 | 无 |
+| `seq_cell_next`（xlsx 顺序流式） | 191 | 54 | `fn_seq_on_end_elem` 17、`fn_seq_on_row` 17、`fn_seq_cell_col` 46、`fn_seq_cell_children` 57、`fn_seq_read_cell` 45 | 无 |
+| `xml_next`（core 扫描器步进） | 171 | 56 | `fn_scan_cdata` 28、`fn_scan_tag_name` 21、`fn_scan_end_tag` 20、`fn_scan_attrs` 46、`fn_scan_start_tag` 35 | 无 |
+| `lex`（formula 词法） | 169 | 68 | `fn_lex_string` 25、`fn_lex_error` 19、`fn_lex_number` 35、`fn_lex_operator` 20、`fn_lex_word` 26 | 无 |
+| `build_cfb`（ole 打包） | 163 | 38 | `fn_cfb_layout` 61、`fn_cfb_fat` 18、`fn_cfb_dir` 13、`fn_cfb_minifat` 14、`fn_cfb_head` 36、`fn_cfb_difat` 26 | 无 |
+| `fn_parse_primary`（formula 语法） | 160 | 57 | `fn_parse_paren` 21、`fn_parse_call` 45、`fn_parse_range` 37、`fn_parse_ref` 14 | 无 |
+
+- `parse_worksheet` 按记录类别与阶段拆：行记录、单元格记录的公共前处理、FORMULA、SHAREDFMLA、ARRAY 三类冷记录、合并区与列信息、收尾的挂起单元格归并与共享公式回填各成函数；LABEL 与 STRING 的取串、FORMULA 的 rgce 取段各自再拆一层。NUMBER、RK、MULRK、MULBLANK、BLANK、LABELSST、LABEL/RSTRING、BOOLERR、STRING 九类的分支体留在 switch 里就地展开，经 `fn_store` 与 `fn_reset` 写入。
+- `fn_run` 按类别拆：控制 token（共享公式基址、空格、属性、字符串）一个函数，运算符与字面量一张分派表，引用与函数调用一张分派表；12 个二元运算符的分支留在分派表里。
+- `fn_walk_sheet` 按 sheetData 行循环、mergeCells、cols、sheetFormatPr、排序去重、合并区回填、行提交、共享公式回填拆。`fn_read_c`（140 行，不在清单内）按单元格取值类型一并拆开：子元素读取、按 `t` 属性分派取值、公式与共享公式登记、样式索引。
+- `xml_next` 按节点类型拆：新增 CDATA、名字、结束标签、属性、开始标签五个小函数；注释、XML 声明、处理指令、文本四类原本已有 `fn_scan_comment`、`fn_scan_decl`、`fn_scan_pi`、`fn_scan_text`，未动。
+- 十个函数没有保留不拆的。拆出的函数之间仍有几处相同的代码段——FORMULA、SHAREDFMLA、ARRAY 三处的 rgce 拼接，LABEL 与 STRING 的取串，解码里字符串与内联函数名的读段——按去重留给后面的票的原则保持原样。
+
+#### 实现文件的行数对照
+
+| 实现单元 | 拆分前 | 拆函数后 | 拆文件后 |
+|---|---|---|---|
+| `src/formula/rpn.cpp` | 2233 | 2348 | `decode.cpp` 1201、`parse.cpp` 499、`lex.cpp` 209、`emit.cpp` 197、`func_table.cpp` 189 |
+| `src/xlsx/reader.cpp` | 1624 | 1717 | `reader_workbook.cpp` 847、`reader_sheet.cpp` 730、`reader_xml.cpp` 158 |
+| `src/xls/reader.cpp` | 1416 | 1579 | `reader_sheet.cpp` 877、`reader_globals.cpp` 460、`reader_stream.cpp` 216 |
+| `src/core/xml.cpp` | 896 | 934 | `xml.cpp` 844、`xml_cursor.cpp` 100 |
+| `src/xlsx/seq.cpp` | 880 | 928 | 844（不拆文件） |
+| `src/xls/writer.cpp` | 670 | 746 | 746（不拆文件） |
+| `src/ole/cfb.cpp` | 225 | 290 | 290（不拆文件） |
+| `Test/synth.hpp` | 958 | — | `fixture.cpp` 610、`corpus.cpp` 292、`corpus.cppm` 63、`fixture.cppm` 77 |
+
+接口单元只增不改：`formula.cppm` 36 → 153（非导出段 117 行）、`xls.cppm` 134 → 170（36 行）、`xlsx.cppm` 171 → 203（32 行）、`core.cppm` 425 → 432（7 行），`ole.cppm` 未动。`core/ooxml_crypt.cpp` 743、`core/crypt.cpp` 660、`xlsx/writer.cpp` 571 未动。拆分后库内 27 个实现单元合计 11655 行；不短于 150 行的函数只剩 `parse_worksheet` 一个（211 行，其中约 100 行是九个热记录类型就地展开的分支体），其余最长的函数是 `emit` 138、`load_ole` 129、`read_xl_string` 125、`write_bytes_impl` 121、`load_xlsx` 117、`fn_walk_styles` 111、`fn_array_text` 104。`seq.cpp` 从拆函数后的 928 行降到 844 行，是下面一节删去四个副本的结果。
+
+#### 接口单元的非导出段
+
+- `formula.cppm`（117 行）：类型 `FuncDef`、`RefField`、`Tok`、`Ast`、`Parser`；解码、语法、发射三方共用的 24 个 `ku1_ptg_*` 常量；函数 `fn_def`、`fn_def_name`、`err_text`、`lex`、`fn_parse_cmp`、`emit` 的声明。只被一个实现单元用的仍留在该单元的匿名命名空间里——解码专用的 20 个 `ku1_ptg_*`、8 个优先级常量、`Node` 与 `RpnReader` 在 `decode.cpp`，深度上限与 `DepthScope` 在 `parse.cpp`，`ref_word_flags` 在 `emit.cpp`。`err_text` 是解码与词法共用的错误码文本表，随函数表放在 `func_table.cpp`。
+- `xls.cppm`（36 行）：类型 `RecView`、`RecCursor`、`StrSource`；记录头长度常量 `kStRecHeader`；函数 `rec_next`、`read_xl_string`、`src_get_u8`、`src_get_u2` 的声明。`rec_next` 的定义放在 `reader_sheet.cpp`——工作表解析是它每条记录都要走的调用方，同一实现单元内才能被内联；全局子流经接口单元的声明跨单元调用它。`fn_src_collect`、`fn_splice_rgce` 与 `SpliceRgce` 只被工作表子流用，留在 `reader_sheet.cpp` 的匿名命名空间里。
+- `xlsx.cppm`（32 行）：类型 `XlsxState`；函数 `fn_fail`、`fn_skip_subtree`、`fn_read_text`、`fn_attr_u32`、`fn_attr_fp`、`fn_read_part`、`fn_root`、`fn_xlsx_state` 的声明。`fn_attr_flag` 只被样式解析用，留在 `reader_workbook.cpp`；`fn_attr_set` 只被列信息用，留在 `reader_sheet.cpp`；`fn_zip_part` 只被 `fn_read_part` 用，留在 `reader_xml.cpp`。
+- `core.cppm`（7 行）：函数 `fn_local_of` 的声明，扫描器与游标查询两边都用；它依赖的 `fn_ns_bound` 留在 `xml_cursor.cpp` 的匿名命名空间里。
+- `ole.cppm` 未加非导出段：`cfb.cpp` 没有拆文件，拆出的六个布局函数都只在这一个单元里用。
+- `crypt.cpp` 与 `ooxml_crypt.cpp` 的两套删除器与句柄盒没有合并。两个文件本票未拆，各自的辅助函数只在本单元内使用，没有跨单元共享的需要；两套的分派方式也不同——`HashCtxFree` 按一个布尔在 MD5 与 SHA-1 之间分派，`HashFree` 按三值枚举在 SHA-1、SHA-256、SHA-512 之间分派，句柄盒一边只包一个 `unique_ptr`，另一边还带摘要种类与摘要长度。合并要改写两边的构造与分派，是行为面的实质改动。
+
+#### 与 issue #35 的交界：seq.cpp 的四个副本
+
+完整管线拆成 `reader_sheet.cpp` 与 `reader_workbook.cpp` 之后，两边共用的 `fn_fail`、`fn_root`、`fn_skip_subtree`、`fn_read_text` 提到了 `cppxls::xlsx` 的直接作用域。`seq.cpp` 的匿名命名空间里有同名同签名的四个副本，而函数调用的非限定名查找会把外层作用域的同名函数并入重载集，匿名命名空间里的同名函数遮不住外层，`seq.cpp` 里这四处的调用全部报二义。经裁定删掉 `seq.cpp` 的四个副本、改用共享声明，共 80 行；四个副本与完整管线的那份逐行逐字相同，`fn_read_text` 里的嵌套深度守卫与注音段跳过两边都有，行为不变。
+
+这一项越出了本票的字面：它等于把「两条读路径共用内部层」（issue #35）里这四个函数的合并提前做了，是拆文件所必需的改动。其余重复一律未动——`fn_percent_decode` 两边实现本来就不同，`fn_norm_part`、`fn_zip_part`、`fn_walk_sst`、`fn_walk_rels` 等留给 issue #35。删副本后 `seq.cpp` 匿名命名空间里剩下的 22 个顶层块都仍有调用者，没有出现无调用者的辅助函数或常量。
+
+#### 测试合成器的拆分
+
+`Test/synth.hpp`（958 行）拆成两个测试模块，由静态库 `cppxls_test_support` 承载，头文件删除。
+
+- `cppxls.test.fixture`（`Test/fixture.cppm` 77 行、`Test/fixture.cpp` 610 行）：手工夹具——`ByteBuilder` 与 `fn_bb_*`、BIFF 记录拼装、`OleSpec` 与 `make_ole`、`make_ole2`、`ZipSpec` 与 `make_zip`、`XlsxSpec` 与 `make_xlsx`。`deflate_raw` 用到的 `<zlib.h>` 放在实现单元的全局模块片段。
+- `cppxls.test.corpus`（`Test/corpus.cppm` 63 行、`Test/corpus.cpp` 292 行）：基准语料生成器——形态、档位、参数、串与单元格的生成、`make_corpus_xlsx`、`make_corpus_xls`。它依赖夹具模块，夹具不依赖语料。
+
+两个模块的接口单元只放导出声明与类型定义，实现放实现单元，都不再在头文件里放实现。用到的三个测试翻译单元改为 `import`：`unit.cpp` 两个都导入，`bench_xlsx.cpp` 与 `fuzz_xml_truncate.cpp` 只导入语料模块。其余五个测试翻译单元原本就不用合成器，未动；`args.hpp`、`xml_fixtures.hpp` 保持头文件形态。CMake 与 BMI 上没有障碍：测试支撑目标与库目标同一写法（`PUBLIC FILE_SET cxx_modules`，两个接口单元显式挂 std PCM 的依赖），一次配置通过。
+
+#### 热循环里的分支体就地展开
+
+实施时把 `parse_worksheet` 的十二类记录处理全部拆成了函数，`parse_worksheet` 降到 105 行。主代理复核时发现这样拆之后 xls 完整管线比拆分前慢：工作表解析阶段 dense L 档 +12% 到 +16%、rich L 档 +37%、sst L 档 +11% 到 +19%、sst M 档 +28% 到 +41%；xlsx 完整管线与顺序流式各项持平。这些数字是把基准进程绑定到一个性能核之后测的——这台机器是 i9-14900KF，有性能核与能效核，不绑核时同一程序同一项的读数相差可达 50%，各计时段落各自落在哪一档是随机的；实施时的粗略观察（各两次、未绑核）不足以得出结论。
+
+定位用了十二组实验，都是临时改动，只留数据：
+
+- 回退有两个各自独立的成因。其一，热记录类型的处理多了一层函数调用：`case kNumber: fn_sheet_on_number(sh, sp);` 让每条记录进入一次函数，而本平台 ABI 把按值的 `span` 放在栈上，进入它要先复制 16 字节，它内部每次调用 `u2_at` / `f8_at` 时又要再复制一次。热类型的处理函数仍是真实调用的七个版本都慢。其二，把这些函数强制内联之后出现的某种函数级整体效应——内联后比拆分前调用更少（拆分前每条 NUMBER 记录走 6 次真实调用，内联后只剩 4 次读取助手）、指令数相近，却每条记录仍慢约 45 个周期；再把循环内冷路径或循环后收尾的函数任一组内联它就消失。后一条的机理没有查清，两个不相交的改动各自都能消除它，说明它不是某段代码的结构问题。
+- 排除掉的解释：拆文件本身（只把记录步进函数挪回同一单元，单独做无效）；循环对齐与函数对齐（`-falign-loops=64`、`-falign-functions=64`，都无效）；状态体里热标量的地址逃逸（把最大行列号与挂起字符串标志拿出状态体、按值传递，无效）；只降低 `fn_store` 的内联成本（拆成快慢两路，无效）。
+
+修法：九个热记录类型（NUMBER、RK、MULRK、MULBLANK、BLANK、LABELSST、LABEL/RSTRING、BOOLERR、STRING）的分支体还原为 switch 里的就地展开，存储与重置仍经 `fn_store`、`fn_reset` 的真实调用——与拆分前同一形态，两个成因都不触发；`rec_next` 的定义移到工作表子流所在的实现单元，补回每条记录约 3 纳秒的一次跨单元调用。不引入编译器扩展属性：给全部内部函数加 `[[gnu::always_inline]]` 同样能恢复，因超出规范清单未采用。`parse_worksheet` 因此是 211 行而不是 105 行。改后与拆分前对比（绑定性能核，工作表解析阶段，取最小值与中位数）：六轮一组 dense L +5.7% 与 +0.5%、dense M 0% 与 −3.1%、rich L 0% 与 0%、sst L 0% 与 +0.9%、sst M −5.6% 与 −5.3%；十轮一组（复测三项）dense L −14.2% 与 −0.3%、rich L 0% 与 0%、sst L +3.7% 与 −4.6%。各格方向不一致，中位数都在 5% 以内。
+
+留下的两条约定：其一，热循环里每条记录都要走的分支体保持就地展开，不为了缩短函数把它们包成函数调用——本平台 ABI 下每条记录多一层调用与几次 `span` 复制，实测慢约 9 纳秒（dense L 档每格 58 纳秒变 67 纳秒）；其二，测性能数字必须先把进程绑定到一个性能核，并多跑几轮同时看最小值与中位数。另有一项一直存在的低效登记备查：`u2_at` / `f8_at` 等读取助手是 `core` 模块的导出函数，对其它模块都是真实调用，且按值的 `span` 走栈，xls 工作表解析每条记录调用四次。
+
+#### 等价性验证
+
+改前先在三编排各构建一次并保存可执行文件。改后三编排各自比对，全部一致：
+
+- `xls_unit --all` 的输出逐行相同，用例数 184 不变，`xls_unit --list` 相同。184 个用例里有 14 个直接调用顺序流式接口——`xlsx_seq_basic`、`xlsx_seq_types`、`xlsx_seq_multisheet`、`xlsx_seq_encrypted`、`xlsx_seq_bad`、`xlsx_seq_part_missing`、`seq_value_long`、`xlsx_write_eol_roundtrip`、`xlsx_write_xml_char`、`xlsx_read_semantics`、`xlsx_open_pw_utf8`、`crypt_read_pw_utf8`、`xml_scan_conformance`、`bench_corpus`——覆盖了上面删副本的那条路径。
+- `xls_write_demo` 的三份明文产物（完整、迷你、快速）与 `xls_xlsx_write_demo` 的产物逐字节相同；带随机盐的加密产物比对解密后的转储，相同。
+- `xls_csv_dump` 对 `Test/files` 下六个明文夹具（默认与 `--fast` 各一次）与两个加密夹具的转储逐字节相同。
+- `xls_bench_xlsx`、`xls_bench`、`xls_bench_save` 退出码都是 0；`xls_bench_xlsx` 各语料的部件大小与格数核对行相同，`xls_bench_save` 的产物字节数相同，耗时数字不计。
+- `xls_fuzz_xml_truncate` 的输入数与切点数相同（769 个输入、88378 个切点），退出码 0。
+
+构建与测试：三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）按原选项重新配置后各做一次 clean-first 全量构建（129 步），配置与构建零告警，ctest 176/176 全绿 ×3（基线 13.34s / ASan 67.29s / 硬化 13.74s），无消毒器输出。分支体还原之后重做了一遍等价性比对（拆分前与最终版，基线编排）：`xls_unit --all` 的输出逐行相同、`--list` 的 184 个名字相同；四个明文示例产物逐字节相同；`xls_csv_dump` 对八个夹具的 16 份转储与五个演示产物的转储（加密产物带密码）逐字节相同；`xls_bench_save`、`xls_fuzz_xml_trunc` 的输出除计时数字外相同。

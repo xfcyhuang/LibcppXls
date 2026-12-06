@@ -7,7 +7,6 @@ namespace cppxls::core {
 namespace {
 
 constexpr std::size_t kStNameMax{50000};
-
 constexpr std::string_view kstr_xml_ns{"http://www.w3.org/XML/1998/namespace"};
 constexpr std::string_view kstr_xmlns_ns{"http://www.w3.org/2000/xmlns/"};
 
@@ -34,34 +33,6 @@ auto fn_is_ws(char ch) -> bool {
     }
   }
   return true;
-}
-
-[[nodiscard]] auto fn_ns_bound(const XmlCursor& cur,
-                               std::string_view str_prefix) -> bool {
-  for (auto it_ns{cur.vec_ns.rbegin()}; it_ns != cur.vec_ns.rend(); ++it_ns) {
-    if (it_ns->first == str_prefix) {
-      return true;
-    }
-  }
-  return false;
-}
-
-[[nodiscard]] auto fn_local_of(const XmlCursor& cur, std::string_view str_raw,
-                               bool b_attr) -> std::string_view {
-  const std::size_t kst_colon{str_raw.find(':')};
-  if (kst_colon == std::string_view::npos || kst_colon == 0) {
-    return str_raw;
-  }
-  const std::string_view str_prefix{str_raw.substr(0, kst_colon)};
-  const std::string_view str_local{str_raw.substr(kst_colon + 1)};
-  if (str_local.empty() || str_local.find(':') != std::string_view::npos) {
-    return str_raw;
-  }
-  if (str_prefix == "xml" || (b_attr && str_prefix == "xmlns") ||
-      fn_ns_bound(cur, str_prefix)) {
-    return str_local;
-  }
-  return str_raw;
 }
 
 auto fn_ns_push(XmlCursor& cur) -> void {
@@ -639,6 +610,159 @@ auto fn_scan_text(XmlCursor& cur) -> Result<XmlKind> {
   return Result<XmlKind>{XmlKind::eText};
 }
 
+auto fn_scan_cdata(XmlCursor& cur) -> Result<XmlKind> {
+  const std::string_view sp{cur.sp};
+  if (!cur.b_saw_root || cur.b_root_closed) {
+    return fn_fail_scan(cur, cur.st_pos);
+  }
+  cur.st_pos += 9;
+  const std::size_t kst_start{cur.st_pos};
+  while (cur.st_pos + 2 < sp.size() &&
+         !(sp[cur.st_pos] == ']' && sp[cur.st_pos + 1] == ']' &&
+           sp[cur.st_pos + 2] == '>')) {
+    ++cur.st_pos;
+  }
+  if (cur.st_pos + 2 >= sp.size()) {
+    return fn_fail_scan(cur, cur.st_pos);
+  }
+  const std::string_view str_cdata{
+      sp.substr(kst_start, cur.st_pos - kst_start)};
+  std::size_t st_bad{0};
+  if (!fn_cdata_valid(str_cdata, st_bad)) {
+    return fn_fail_scan(cur, kst_start + st_bad);
+  }
+  cur.st_pos += 3;
+  cur.str_text.clear();
+  fn_append_norm(cur.str_text, str_cdata);
+  cur.str_value = cur.str_text;
+  cur.i_depth_event = cur.i_depth;
+  return Result<XmlKind>{XmlKind::eText};
+}
+
+[[nodiscard]] auto fn_scan_tag_name(XmlCursor& cur, bool b_end,
+                                    std::size_t& st_name)
+    -> Result<std::string_view> {
+  const std::string_view sp{cur.sp};
+  cur.st_pos += b_end ? 2 : 1;
+  const std::size_t kst_name{cur.st_pos};
+  st_name = kst_name;
+  while (cur.st_pos < sp.size() && sp[cur.st_pos] != '>' &&
+         sp[cur.st_pos] != '/' && !fn_is_ws(sp[cur.st_pos])) {
+    ++cur.st_pos;
+  }
+  if (cur.st_pos == kst_name || cur.st_pos - kst_name > kStNameMax ||
+      cur.st_pos >= sp.size()) {
+    return fn_fail_scan(cur, kst_name);
+  }
+  const std::string_view str_raw{sp.substr(kst_name, cur.st_pos - kst_name)};
+  if (!fn_name_valid(str_raw)) {
+    return fn_fail_scan(cur, kst_name);
+  }
+  return str_raw;
+}
+
+auto fn_scan_end_tag(XmlCursor& cur, std::string_view str_raw,
+                     std::size_t st_name) -> Result<XmlKind> {
+  const std::string_view sp{cur.sp};
+  fn_skip_ws(cur);
+  if (cur.st_pos >= sp.size() || sp[cur.st_pos] != '>') {
+    return fn_fail_scan(cur, cur.st_pos);
+  }
+  ++cur.st_pos;
+  if (cur.vec_open.empty() || cur.vec_open.back() != str_raw) {
+    return fn_fail_scan(cur, st_name);
+  }
+  cur.vec_open.pop_back();
+  cur.str_name = fn_local_of(cur, str_raw, false);
+  cur.i_depth -= 1;
+  cur.i_depth_event = cur.i_depth;
+  if (cur.i_depth == 0) {
+    cur.b_root_closed = true;
+  }
+  return Result<XmlKind>{XmlKind::eEndElem};
+}
+
+[[nodiscard]] auto fn_scan_attrs(XmlCursor& cur) -> Result<void> {
+  const std::string_view sp{cur.sp};
+  while (cur.st_pos < sp.size() && sp[cur.st_pos] != '>' &&
+         sp[cur.st_pos] != '/') {
+    const std::size_t kst_attr{cur.st_pos};
+    while (cur.st_pos < sp.size() && sp[cur.st_pos] != '=' &&
+           sp[cur.st_pos] != '>' && !fn_is_ws(sp[cur.st_pos])) {
+      ++cur.st_pos;
+    }
+    if (cur.st_pos == kst_attr || cur.st_pos - kst_attr > kStNameMax) {
+      return fn_fail_scan(cur, kst_attr);
+    }
+    const std::string_view str_attr{
+        sp.substr(kst_attr, cur.st_pos - kst_attr)};
+    if (!fn_name_valid(str_attr)) {
+      return fn_fail_scan(cur, kst_attr);
+    }
+    if (fn_attr_slot(cur, str_attr) != nullptr) {
+      return fn_fail_scan(cur, kst_attr);
+    }
+    fn_skip_ws(cur);
+    if (cur.st_pos >= sp.size() || sp[cur.st_pos] != '=') {
+      return fn_fail_scan(cur, cur.st_pos);
+    }
+    ++cur.st_pos;
+    fn_skip_ws(cur);
+    if (cur.st_pos >= sp.size() ||
+        (sp[cur.st_pos] != '"' && sp[cur.st_pos] != '\'')) {
+      return fn_fail_scan(cur, cur.st_pos);
+    }
+    cur.vec_attrs.emplace_back(str_attr, std::string{});
+    if (!fn_scan_quoted(cur, cur.vec_attrs.back().second)) {
+      return fn_fail_scan(cur, kst_attr);
+    }
+    if (cur.st_pos < sp.size() && fn_is_ws(sp[cur.st_pos])) {
+      fn_skip_ws(cur);
+    } else if (cur.st_pos >= sp.size() ||
+               (sp[cur.st_pos] != '>' && sp[cur.st_pos] != '/')) {
+      return fn_fail_scan(cur, cur.st_pos);
+    }
+  }
+  if (cur.st_pos >= sp.size()) {
+    return fn_fail_scan(cur, cur.st_pos);
+  }
+  return {};
+}
+
+auto fn_scan_start_tag(XmlCursor& cur, std::string_view str_raw,
+                       std::size_t st_name) -> Result<XmlKind> {
+  const std::string_view sp{cur.sp};
+  cur.i_depth_event = cur.i_depth;
+  cur.i_depth += 1;
+  if (cur.i_depth > kiXmlDepthMax) {
+    return fn_fail_scan(cur, st_name);
+  }
+  cur.b_saw_root = true;
+  cur.vec_attrs.clear();
+  fn_skip_ws(cur);
+  if (const auto res_attrs{fn_scan_attrs(cur)}; !res_attrs) {
+    return std::unexpected{res_attrs.error()};
+  }
+  fn_ns_push(cur);
+  cur.str_name = fn_local_of(cur, str_raw, false);
+  if (sp[cur.st_pos] == '/') {
+    ++cur.st_pos;
+    if (cur.st_pos >= sp.size() || sp[cur.st_pos] != '>') {
+      return fn_fail_scan(cur, cur.st_pos);
+    }
+    ++cur.st_pos;
+    cur.i_depth -= 1;
+    cur.b_elem_empty = true;
+    if (cur.i_depth == 0) {
+      cur.b_root_closed = true;
+    }
+  } else {
+    ++cur.st_pos;
+    cur.vec_open.push_back(str_raw);
+  }
+  return Result<XmlKind>{XmlKind::eElem};
+}
+
 }
 
 auto xml_char_ok(std::uint32_t u4_cp) -> bool {
@@ -689,31 +813,7 @@ auto xml_next(XmlCursor& cur) -> Result<XmlKind> {
     return fn_scan_comment(cur);
   }
   if (sp.compare(cur.st_pos, 9, "<![CDATA[") == 0) {
-    if (!cur.b_saw_root || cur.b_root_closed) {
-      return fn_fail_scan(cur, cur.st_pos);
-    }
-    cur.st_pos += 9;
-    const std::size_t kst_start{cur.st_pos};
-    while (cur.st_pos + 2 < sp.size() &&
-           !(sp[cur.st_pos] == ']' && sp[cur.st_pos + 1] == ']' &&
-             sp[cur.st_pos + 2] == '>')) {
-      ++cur.st_pos;
-    }
-    if (cur.st_pos + 2 >= sp.size()) {
-      return fn_fail_scan(cur, cur.st_pos);
-    }
-    const std::string_view str_cdata{
-        sp.substr(kst_start, cur.st_pos - kst_start)};
-    std::size_t st_bad{0};
-    if (!fn_cdata_valid(str_cdata, st_bad)) {
-      return fn_fail_scan(cur, kst_start + st_bad);
-    }
-    cur.st_pos += 3;
-    cur.str_text.clear();
-    fn_append_norm(cur.str_text, str_cdata);
-    cur.str_value = cur.str_text;
-    cur.i_depth_event = cur.i_depth;
-    return Result<XmlKind>{XmlKind::eText};
+    return fn_scan_cdata(cur);
   }
   if (sp.compare(cur.st_pos, 2, "<?") == 0) {
     if (cur.st_pos == fn_doc_start(sp) &&
@@ -730,167 +830,15 @@ auto xml_next(XmlCursor& cur) -> Result<XmlKind> {
   if (cur.b_root_closed) {
     return fn_fail_scan(cur, cur.st_pos);
   }
-  cur.st_pos += b_end ? 2 : 1;
-  const std::size_t kst_name{cur.st_pos};
-  while (cur.st_pos < sp.size() && sp[cur.st_pos] != '>' &&
-         sp[cur.st_pos] != '/' && !fn_is_ws(sp[cur.st_pos])) {
-    ++cur.st_pos;
-  }
-  if (cur.st_pos == kst_name || cur.st_pos - kst_name > kStNameMax ||
-      cur.st_pos >= sp.size()) {
-    return fn_fail_scan(cur, kst_name);
-  }
-  const std::string_view str_raw{sp.substr(kst_name, cur.st_pos - kst_name)};
-  if (!fn_name_valid(str_raw)) {
-    return fn_fail_scan(cur, kst_name);
+  std::size_t st_name{0};
+  auto res_name{fn_scan_tag_name(cur, b_end, st_name)};
+  if (!res_name) {
+    return std::unexpected{res_name.error()};
   }
   if (b_end) {
-    fn_skip_ws(cur);
-    if (cur.st_pos >= sp.size() || sp[cur.st_pos] != '>') {
-      return fn_fail_scan(cur, cur.st_pos);
-    }
-    ++cur.st_pos;
-    if (cur.vec_open.empty() || cur.vec_open.back() != str_raw) {
-      return fn_fail_scan(cur, kst_name);
-    }
-    cur.vec_open.pop_back();
-    cur.str_name = fn_local_of(cur, str_raw, false);
-    cur.i_depth -= 1;
-    cur.i_depth_event = cur.i_depth;
-    if (cur.i_depth == 0) {
-      cur.b_root_closed = true;
-    }
-    return Result<XmlKind>{XmlKind::eEndElem};
+    return fn_scan_end_tag(cur, *res_name, st_name);
   }
-  cur.i_depth_event = cur.i_depth;
-  cur.i_depth += 1;
-  if (cur.i_depth > kiXmlDepthMax) {
-    return fn_fail_scan(cur, kst_name);
-  }
-  cur.b_saw_root = true;
-  cur.vec_attrs.clear();
-  fn_skip_ws(cur);
-  while (cur.st_pos < sp.size() && sp[cur.st_pos] != '>' &&
-         sp[cur.st_pos] != '/') {
-    const std::size_t kst_attr{cur.st_pos};
-    while (cur.st_pos < sp.size() && sp[cur.st_pos] != '=' &&
-           sp[cur.st_pos] != '>' && !fn_is_ws(sp[cur.st_pos])) {
-      ++cur.st_pos;
-    }
-    if (cur.st_pos == kst_attr || cur.st_pos - kst_attr > kStNameMax) {
-      return fn_fail_scan(cur, kst_attr);
-    }
-    const std::string_view str_attr{
-        sp.substr(kst_attr, cur.st_pos - kst_attr)};
-    if (!fn_name_valid(str_attr)) {
-      return fn_fail_scan(cur, kst_attr);
-    }
-    if (fn_attr_slot(cur, str_attr) != nullptr) {
-      return fn_fail_scan(cur, kst_attr);
-    }
-    fn_skip_ws(cur);
-    if (cur.st_pos >= sp.size() || sp[cur.st_pos] != '=') {
-      return fn_fail_scan(cur, cur.st_pos);
-    }
-    ++cur.st_pos;
-    fn_skip_ws(cur);
-    if (cur.st_pos >= sp.size() ||
-        (sp[cur.st_pos] != '"' && sp[cur.st_pos] != '\'')) {
-      return fn_fail_scan(cur, cur.st_pos);
-    }
-    cur.vec_attrs.emplace_back(str_attr, std::string{});
-    if (!fn_scan_quoted(cur, cur.vec_attrs.back().second)) {
-      return fn_fail_scan(cur, kst_attr);
-    }
-    if (cur.st_pos < sp.size() && fn_is_ws(sp[cur.st_pos])) {
-      fn_skip_ws(cur);
-    } else if (cur.st_pos >= sp.size() ||
-               (sp[cur.st_pos] != '>' && sp[cur.st_pos] != '/')) {
-      return fn_fail_scan(cur, cur.st_pos);
-    }
-  }
-  if (cur.st_pos >= sp.size()) {
-    return fn_fail_scan(cur, cur.st_pos);
-  }
-  fn_ns_push(cur);
-  cur.str_name = fn_local_of(cur, str_raw, false);
-  if (sp[cur.st_pos] == '/') {
-    ++cur.st_pos;
-    if (cur.st_pos >= sp.size() || sp[cur.st_pos] != '>') {
-      return fn_fail_scan(cur, cur.st_pos);
-    }
-    ++cur.st_pos;
-    cur.i_depth -= 1;
-    cur.b_elem_empty = true;
-    if (cur.i_depth == 0) {
-      cur.b_root_closed = true;
-    }
-  } else {
-    ++cur.st_pos;
-    cur.vec_open.push_back(str_raw);
-  }
-  return Result<XmlKind>{XmlKind::eElem};
-}
-
-auto xml_local_name(const XmlCursor& cur) -> std::string_view {
-  return cur.str_name;
-}
-
-auto xml_value(const XmlCursor& cur) -> std::string_view {
-  return cur.str_value;
-}
-
-auto xml_attr(const XmlCursor& cur, std::string_view str_name)
-    -> std::optional<std::string> {
-  for (const auto& pair_a : cur.vec_attrs) {
-    if (fn_local_of(cur, pair_a.first, true) == str_name) {
-      return std::optional<std::string>{pair_a.second};
-    }
-  }
-  return std::nullopt;
-}
-
-auto xml_attr_view(const XmlCursor& cur, std::string_view str_name)
-    -> std::optional<std::string_view> {
-  for (const auto& pair_a : cur.vec_attrs) {
-    if (fn_local_of(cur, pair_a.first, true) == str_name) {
-      return std::optional<std::string_view>{pair_a.second};
-    }
-  }
-  return std::nullopt;
-}
-
-auto xml_depth(const XmlCursor& cur) -> int {
-  return cur.i_depth_event;
-}
-
-auto xml_empty(const XmlCursor& cur) -> bool {
-  return cur.b_elem_empty;
-}
-
-auto xml_had_error(const XmlCursor& cur) -> bool {
-  return cur.b_bad;
-}
-
-auto xml_attr_pick3(const XmlCursor& cur, std::string_view str_a,
-                    std::string_view str_b, std::string_view str_c)
-    -> XmlPick3 {
-  XmlPick3 pick;
-  for (const auto& pair_a : cur.vec_attrs) {
-    const std::string_view str_attr{fn_local_of(cur, pair_a.first, true)};
-    if (!pick.opt_a.has_value() && str_attr == str_a) {
-      pick.opt_a = std::optional<std::string_view>{pair_a.second};
-    } else if (!pick.opt_b.has_value() && str_attr == str_b) {
-      pick.opt_b = std::optional<std::string_view>{pair_a.second};
-    } else if (!pick.opt_c.has_value() && str_attr == str_c) {
-      pick.opt_c = std::optional<std::string_view>{pair_a.second};
-    }
-    if (pick.opt_a.has_value() && pick.opt_b.has_value() &&
-        pick.opt_c.has_value()) {
-      break;
-    }
-  }
-  return pick;
+  return fn_scan_start_tag(cur, *res_name, st_name);
 }
 
 }

@@ -132,3 +132,39 @@ enum class SaveMode : std::uint8_t {
                                        std::string_view str_password)
     -> core::Result<void>;
 }
+
+namespace cppxls::xls {
+
+struct RecView {
+  core::Record e_id{core::Record::kEof};
+  std::span<const std::byte> sp_body{};
+};
+
+struct RecCursor {
+  std::span<const std::byte> sp_stream{};
+  std::size_t st_pos{0};
+  bool b_bad{false};
+};
+
+constexpr std::size_t kStRecHeader = 4;
+
+auto rec_next(RecCursor& cur) -> std::optional<RecView>;
+
+struct StrSource {
+  std::span<const std::byte> sp_stream{};
+  std::size_t st_next{0};
+  std::span<const std::byte> sp_cur{};
+  std::size_t st_pos{0};
+  bool b_unicode{false};
+  bool b_bad{false};
+  bool b_chars{false};
+};
+
+auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
+                    std::uint8_t u1_flags) -> std::string;
+
+auto src_get_u8(StrSource& src) -> std::optional<std::uint8_t>;
+
+auto src_get_u2(StrSource& src) -> std::optional<std::uint16_t>;
+
+}

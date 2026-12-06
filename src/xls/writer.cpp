@@ -101,61 +101,91 @@ auto xf_count(const WriteWorkbook& wb) -> std::size_t {
   return std::max(kst_xf_floor, wb.vec_fonts.size());
 }
 
-auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
-                     std::size_t kst_fonts) -> core::Result<void> {
-  const bool b_validate{e_mode == SaveMode::eFull};
-  if (ws.vec_merges.size() > kst_merge_count_max) {
-    return core::fail(core::ErrorCode::kInvalid,
-                      "too many merges: " + ws.str_name);
-  }
-  if (b_validate) {
-    for (const core::MergeRange& range : ws.vec_merges) {
-      if (range.u4_r2 < range.u4_r1 || range.u4_c2 < range.u4_c1) {
-        return core::fail(core::ErrorCode::kInvalid,
-                          "merge range inverted: " + ws.str_name);
-      }
-    }
-    std::vector<core::MergeRange> vec_sorted{ws.vec_merges};
-    std::sort(vec_sorted.begin(), vec_sorted.end(),
-              [](const core::MergeRange& a, const core::MergeRange& b) {
-                return a.u4_r1 != b.u4_r1 ? a.u4_r1 < b.u4_r1
-                                          : a.u4_c1 < b.u4_c1;
-              });
-    for (std::size_t st_i{0}; st_i < vec_sorted.size(); ++st_i) {
-      for (std::size_t st_j{st_i + 1}; st_j < vec_sorted.size(); ++st_j) {
-        if (vec_sorted[st_j].u4_r1 > vec_sorted[st_i].u4_r2) {
-          break;
-        }
-        if (vec_sorted[st_j].u4_c1 <= vec_sorted[st_i].u4_c2 &&
-            vec_sorted[st_i].u4_c1 <= vec_sorted[st_j].u4_c2) {
-          return core::fail(core::ErrorCode::kInvalid,
-                            "merge ranges overlap: " + ws.str_name);
-        }
-      }
-    }
-    for (const WriteCell& cell : ws.vec_cells) {
-      if ((kst_fonts == 0 && cell.u2_font != 0) ||
-          (kst_fonts != 0 && cell.u2_font >= kst_fonts)) {
-        return core::fail(core::ErrorCode::kInvalid,
-                          "cell font index out of range: " + ws.str_name);
-      }
-      if (cell.opt_str && cell.opt_formula) {
-        return core::fail(core::ErrorCode::kInvalid,
-                          "cell cannot be string and formula: " +
-                              ws.str_name);
-      }
-    }
-  }
+struct SheetDims {
+  bool b_any{false};
+  std::uint16_t u2_row_first{0};
+  std::uint16_t u2_row_last{0};
+  std::uint16_t u2_col_first{0};
+  std::uint16_t u2_col_last{0};
+};
 
-  const bool b_sorted{std::ranges::is_sorted(
-      ws.vec_cells, std::less<>{}, [](const WriteCell& cell) {
-        return std::pair{cell.u4_row, cell.u4_col};
-      })};
-  if (!b_sorted && e_mode == SaveMode::eFastWrite) {
-    return core::fail(core::ErrorCode::kInvalid,
-                      "fast save requires cells sorted by (row, col): " +
-                          ws.str_name);
+auto fn_cell_xf(const WriteCell& cell, std::size_t st_fonts)
+    -> std::uint16_t {
+  if (st_fonts == 0) {
+    return ku2_default_xf;
   }
+  return cell.u2_font < st_fonts
+             ? cell.u2_font
+             : static_cast<std::uint16_t>(st_fonts - 1);
+}
+
+auto fn_dims_expand(SheetDims& dims, std::uint32_t u4_row,
+                    std::uint32_t u4_col) -> void {
+  const std::uint16_t ku2_row{static_cast<std::uint16_t>(u4_row)};
+  const std::uint16_t ku2_col{static_cast<std::uint16_t>(u4_col)};
+  if (!dims.b_any) {
+    dims.u2_row_first = ku2_row;
+    dims.u2_row_last = ku2_row;
+    dims.u2_col_first = ku2_col;
+    dims.u2_col_last = ku2_col;
+    dims.b_any = true;
+    return;
+  }
+  dims.u2_row_first = std::min(dims.u2_row_first, ku2_row);
+  dims.u2_row_last = std::max(dims.u2_row_last, ku2_row);
+  dims.u2_col_first = std::min(dims.u2_col_first, ku2_col);
+  dims.u2_col_last = std::max(dims.u2_col_last, ku2_col);
+}
+
+[[nodiscard]] auto fn_sheet_check_merges(const WriteSheet& ws)
+    -> core::Result<void> {
+  for (const core::MergeRange& range : ws.vec_merges) {
+    if (range.u4_r2 < range.u4_r1 || range.u4_c2 < range.u4_c1) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "merge range inverted: " + ws.str_name);
+    }
+  }
+  std::vector<core::MergeRange> vec_sorted{ws.vec_merges};
+  std::sort(vec_sorted.begin(), vec_sorted.end(),
+            [](const core::MergeRange& a, const core::MergeRange& b) {
+              return a.u4_r1 != b.u4_r1 ? a.u4_r1 < b.u4_r1
+                                        : a.u4_c1 < b.u4_c1;
+            });
+  for (std::size_t st_i{0}; st_i < vec_sorted.size(); ++st_i) {
+    for (std::size_t st_j{st_i + 1}; st_j < vec_sorted.size(); ++st_j) {
+      if (vec_sorted[st_j].u4_r1 > vec_sorted[st_i].u4_r2) {
+        break;
+      }
+      if (vec_sorted[st_j].u4_c1 <= vec_sorted[st_i].u4_c2 &&
+          vec_sorted[st_i].u4_c1 <= vec_sorted[st_j].u4_c2) {
+        return core::fail(core::ErrorCode::kInvalid,
+                          "merge ranges overlap: " + ws.str_name);
+      }
+    }
+  }
+  return {};
+}
+
+[[nodiscard]] auto fn_sheet_check_cells(const WriteSheet& ws,
+                                        std::size_t st_fonts)
+    -> core::Result<void> {
+  for (const WriteCell& cell : ws.vec_cells) {
+    if ((st_fonts == 0 && cell.u2_font != 0) ||
+        (st_fonts != 0 && cell.u2_font >= st_fonts)) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "cell font index out of range: " + ws.str_name);
+    }
+    if (cell.opt_str && cell.opt_formula) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "cell cannot be string and formula: " +
+                            ws.str_name);
+    }
+  }
+  return {};
+}
+
+auto fn_sheet_final_cells(const WriteSheet& ws, bool b_sorted)
+    -> std::vector<const WriteCell*> {
   std::vector<const WriteCell*> vec_final;
   vec_final.reserve(ws.vec_cells.size());
   if (b_sorted) {
@@ -187,37 +217,14 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
     }
     vec_final.resize(st_write);
   }
+  return vec_final;
+}
 
-  const auto fn_cell_xf{[&](const WriteCell& cell) -> std::uint16_t {
-    if (kst_fonts == 0) {
-      return ku2_default_xf;
-    }
-    return cell.u2_font < kst_fonts
-               ? cell.u2_font
-               : static_cast<std::uint16_t>(kst_fonts - 1);
-  }};
-
-  bool b_any{!vec_final.empty() || !ws.vec_merges.empty()};
-  std::uint16_t ku2_row_first{0};
-  std::uint16_t ku2_row_last{0};
-  std::uint16_t ku2_col_first{0};
-  std::uint16_t ku2_col_last{0};
-  const auto fn_expand{[&](std::uint32_t ku4_row, std::uint32_t ku4_col) {
-    const std::uint16_t ku2_row{static_cast<std::uint16_t>(ku4_row)};
-    const std::uint16_t ku2_col{static_cast<std::uint16_t>(ku4_col)};
-    if (!b_any) {
-      ku2_row_first = ku2_row;
-      ku2_row_last = ku2_row;
-      ku2_col_first = ku2_col;
-      ku2_col_last = ku2_col;
-      b_any = true;
-      return;
-    }
-    ku2_row_first = std::min(ku2_row_first, ku2_row);
-    ku2_row_last = std::max(ku2_row_last, ku2_row);
-    ku2_col_first = std::min(ku2_col_first, ku2_col);
-    ku2_col_last = std::max(ku2_col_last, ku2_col);
-  }};
+[[nodiscard]] auto fn_sheet_check_ranges(SheetDims& dims,
+                                         const WriteSheet& ws,
+                                         const std::vector<const WriteCell*>&
+                                             vec_final)
+    -> core::Result<void> {
   for (const WriteCell* p_cell : vec_final) {
     if (p_cell->u4_row > ku2_max_row) {
       return core::fail(core::ErrorCode::kInvalid,
@@ -227,7 +234,7 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
       return core::fail(core::ErrorCode::kInvalid,
                         "cell column out of range: " + ws.str_name);
     }
-    fn_expand(p_cell->u4_row, p_cell->u4_col);
+    fn_dims_expand(dims, p_cell->u4_row, p_cell->u4_col);
   }
   for (const core::MergeRange& range : ws.vec_merges) {
     if (range.u4_r1 > ku2_max_row || range.u4_r2 > ku2_max_row) {
@@ -238,22 +245,92 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
       return core::fail(core::ErrorCode::kInvalid,
                         "merge column out of range: " + ws.str_name);
     }
-    fn_expand(range.u4_r1, range.u4_c1);
-    fn_expand(range.u4_r2, range.u4_c2);
+    fn_dims_expand(dims, range.u4_r1, range.u4_c1);
+    fn_dims_expand(dims, range.u4_r2, range.u4_c2);
   }
+  return {};
+}
 
+auto fn_emit_sheet_head(OutBytes& out, const SheetDims& dims) -> void {
   core::u2_put(out, ku2_rec_bof);
   core::u2_put(out, 4);
   core::u2_put(out, 0x0600);
   core::u2_put(out, 0x0010);
   core::u2_put(out, ku2_rec_dimensions);
   core::u2_put(out, 14);
-  core::u4_put(out, ku2_row_first);
-  core::u4_put(out, b_any ? static_cast<std::uint32_t>(ku2_row_last) + 1 : 0U);
-  core::u2_put(out, ku2_col_first);
-  core::u2_put(out, static_cast<std::uint16_t>(b_any ? ku2_col_last + 1 : 0));
+  core::u4_put(out, dims.u2_row_first);
+  core::u4_put(
+      out, dims.b_any ? static_cast<std::uint32_t>(dims.u2_row_last) + 1 : 0U);
+  core::u2_put(out, dims.u2_col_first);
+  core::u2_put(out, static_cast<std::uint16_t>(dims.b_any ? dims.u2_col_last + 1 : 0));
   core::u2_put(out, 0);
+}
 
+[[nodiscard]] auto fn_emit_cell(OutBytes& out, const WriteSheet& ws,
+                                const WriteCell& cell, std::size_t st_fonts,
+                                std::u16string& str16_scratch)
+    -> core::Result<void> {
+  if (cell.opt_str) {
+    if (!core::utf8_valid(*cell.opt_str)) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "cell text has invalid utf-8: " + ws.str_name);
+    }
+    str16_scratch.clear();
+    core::encode_utf16_to(str16_scratch, *cell.opt_str);
+    if (str16_scratch.size() > kst_label_chars_max) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "inline string too long: " + ws.str_name);
+    }
+    core::u2_put(out, ku2_rec_label);
+    core::u2_put(
+        out, static_cast<std::uint16_t>(9 + str16_scratch.size() * 2));
+    core::u2_put(out, cell.u4_row);
+    core::u2_put(out, cell.u4_col);
+    core::u2_put(out, fn_cell_xf(cell, st_fonts));
+    core::u2_put(out, static_cast<std::uint16_t>(str16_scratch.size()));
+    core::u1_put(out, 0x01);
+    core::u16s_put(out, str16_scratch);
+  } else if (cell.opt_formula) {
+    if (!core::utf8_valid(*cell.opt_formula)) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "formula text has invalid utf-8: " + ws.str_name);
+    }
+    auto res_rpn{formula::encode_rpn(*cell.opt_formula)};
+    if (!res_rpn) {
+      return std::unexpected{res_rpn.error()};
+    }
+    const std::size_t kst_body{kst_formula_header + res_rpn->size()};
+    if (kst_body > kst_rec_body_max) {
+      return core::fail(core::ErrorCode::kInvalid,
+                        "formula record too long: " + ws.str_name);
+    }
+    const double kfp8_cached{std::isnan(cell.fp8_value)
+                                 ? std::numeric_limits<double>::quiet_NaN()
+                                 : cell.fp8_value};
+    core::u2_put(out, ku2_rec_formula);
+    core::u2_put(out, static_cast<std::uint16_t>(kst_body));
+    core::u2_put(out, cell.u4_row);
+    core::u2_put(out, cell.u4_col);
+    core::u2_put(out, fn_cell_xf(cell, st_fonts));
+    core::f8_put(out, kfp8_cached);
+    core::u2_put(out, 0x0003);
+    core::u4_put(out, 0);
+    core::u2_put(out, static_cast<std::uint16_t>(res_rpn->size()));
+    core::bytes_put(out, *res_rpn);
+  } else {
+    core::u2_put(out, ku2_rec_number);
+    core::u2_put(out, 14);
+    core::u2_put(out, cell.u4_row);
+    core::u2_put(out, cell.u4_col);
+    core::u2_put(out, fn_cell_xf(cell, st_fonts));
+    core::f8_put(out, cell.fp8_value);
+  }
+  return {};
+}
+
+[[nodiscard]] auto fn_emit_rows(OutBytes& out, const WriteSheet& ws,
+                                const std::vector<const WriteCell*>& vec_final,
+                                std::size_t st_fonts) -> core::Result<void> {
   std::u16string str16_scratch;
   std::size_t st_i{0};
   while (st_i < vec_final.size()) {
@@ -276,81 +353,36 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
     core::u2_put(out, ku2_default_xf);
     for (std::size_t st_c{st_i}; st_c < st_row_end; ++st_c) {
       const WriteCell& cell{*vec_final[st_c]};
-      if (cell.opt_str) {
-        if (!core::utf8_valid(*cell.opt_str)) {
-          return core::fail(core::ErrorCode::kInvalid,
-                            "cell text has invalid utf-8: " + ws.str_name);
-        }
-        str16_scratch.clear();
-        core::encode_utf16_to(str16_scratch, *cell.opt_str);
-        if (str16_scratch.size() > kst_label_chars_max) {
-          return core::fail(core::ErrorCode::kInvalid,
-                            "inline string too long: " + ws.str_name);
-        }
-        core::u2_put(out, ku2_rec_label);
-        core::u2_put(
-            out, static_cast<std::uint16_t>(9 + str16_scratch.size() * 2));
-        core::u2_put(out, cell.u4_row);
-        core::u2_put(out, cell.u4_col);
-        core::u2_put(out, fn_cell_xf(cell));
-        core::u2_put(out, static_cast<std::uint16_t>(str16_scratch.size()));
-        core::u1_put(out, 0x01);
-        core::u16s_put(out, str16_scratch);
-      } else if (cell.opt_formula) {
-        if (!core::utf8_valid(*cell.opt_formula)) {
-          return core::fail(core::ErrorCode::kInvalid,
-                            "formula text has invalid utf-8: " + ws.str_name);
-        }
-        auto res_rpn{formula::encode_rpn(*cell.opt_formula)};
-        if (!res_rpn) {
-          return std::unexpected{res_rpn.error()};
-        }
-        const std::size_t kst_body{kst_formula_header + res_rpn->size()};
-        if (kst_body > kst_rec_body_max) {
-          return core::fail(core::ErrorCode::kInvalid,
-                            "formula record too long: " + ws.str_name);
-        }
-        const double kfp8_cached{std::isnan(cell.fp8_value)
-                                     ? std::numeric_limits<double>::quiet_NaN()
-                                     : cell.fp8_value};
-        core::u2_put(out, ku2_rec_formula);
-        core::u2_put(out, static_cast<std::uint16_t>(kst_body));
-        core::u2_put(out, cell.u4_row);
-        core::u2_put(out, cell.u4_col);
-        core::u2_put(out, fn_cell_xf(cell));
-        core::f8_put(out, kfp8_cached);
-        core::u2_put(out, 0x0003);
-        core::u4_put(out, 0);
-        core::u2_put(out, static_cast<std::uint16_t>(res_rpn->size()));
-        core::bytes_put(out, *res_rpn);
-      } else {
-        core::u2_put(out, ku2_rec_number);
-        core::u2_put(out, 14);
-        core::u2_put(out, cell.u4_row);
-        core::u2_put(out, cell.u4_col);
-        core::u2_put(out, fn_cell_xf(cell));
-        core::f8_put(out, cell.fp8_value);
+      auto res_cell{fn_emit_cell(out, ws, cell, st_fonts, str16_scratch)};
+      if (!res_cell) {
+        return std::unexpected{res_cell.error()};
       }
     }
     st_i = st_row_end;
   }
+  return {};
+}
 
-  for (std::size_t st_m{0}; st_m < ws.vec_merges.size();
+auto fn_emit_merges(OutBytes& out, const std::vector<core::MergeRange>& vec_merges)
+    -> void {
+  for (std::size_t st_m{0}; st_m < vec_merges.size();
        st_m += kst_merge_per_rec) {
     const std::size_t kst_take{
-        std::min(kst_merge_per_rec, ws.vec_merges.size() - st_m)};
+        std::min(kst_merge_per_rec, vec_merges.size() - st_m)};
     core::u2_put(out, ku2_rec_mergedcells);
     core::u2_put(out, static_cast<std::uint16_t>(2 + kst_take * 8));
     core::u2_put(out, static_cast<std::uint16_t>(kst_take));
     for (std::size_t st_j{0}; st_j < kst_take; ++st_j) {
-      const core::MergeRange& range{ws.vec_merges[st_m + st_j]};
+      const core::MergeRange& range{vec_merges[st_m + st_j]};
       core::u2_put(out, range.u4_r1);
       core::u2_put(out, range.u4_r2);
       core::u2_put(out, range.u4_c1);
       core::u2_put(out, range.u4_c2);
     }
   }
+}
 
+auto fn_emit_sheet_tail(OutBytes& out) -> void {
   core::u2_put(out, ku2_rec_window2);
   core::u2_put(out, 18);
   core::u2_put(out, 0x00B6);
@@ -364,6 +396,50 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
   core::u2_put(out, 0);
   core::u2_put(out, ku2_rec_eof);
   core::u2_put(out, 0);
+}
+
+auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
+                     std::size_t kst_fonts) -> core::Result<void> {
+  const bool b_validate{e_mode == SaveMode::eFull};
+  if (ws.vec_merges.size() > kst_merge_count_max) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "too many merges: " + ws.str_name);
+  }
+  if (b_validate) {
+    if (const auto res_merges{fn_sheet_check_merges(ws)}; !res_merges) {
+      return std::unexpected{res_merges.error()};
+    }
+    if (const auto res_cells{fn_sheet_check_cells(ws, kst_fonts)};
+        !res_cells) {
+      return std::unexpected{res_cells.error()};
+    }
+  }
+
+  const bool b_sorted{std::ranges::is_sorted(
+      ws.vec_cells, std::less<>{}, [](const WriteCell& cell) {
+        return std::pair{cell.u4_row, cell.u4_col};
+      })};
+  if (!b_sorted && e_mode == SaveMode::eFastWrite) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "fast save requires cells sorted by (row, col): " +
+                          ws.str_name);
+  }
+  const std::vector<const WriteCell*> vec_final{
+      fn_sheet_final_cells(ws, b_sorted)};
+
+  SheetDims dims{.b_any = !vec_final.empty() || !ws.vec_merges.empty()};
+  if (const auto res_ranges{fn_sheet_check_ranges(dims, ws, vec_final)};
+      !res_ranges) {
+    return std::unexpected{res_ranges.error()};
+  }
+
+  fn_emit_sheet_head(out, dims);
+  if (const auto res_rows{fn_emit_rows(out, ws, vec_final, kst_fonts)};
+      !res_rows) {
+    return std::unexpected{res_rows.error()};
+  }
+  fn_emit_merges(out, ws.vec_merges);
+  fn_emit_sheet_tail(out);
   return {};
 }
 

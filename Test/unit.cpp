@@ -4,8 +4,9 @@ import cppxls.formula;
 import cppxls.ole;
 import cppxls.xls;
 import cppxls.xlsx;
+import cppxls.test.corpus;
+import cppxls.test.fixture;
 
-#include "synth.hpp"
 #include "args.hpp"
 #include "xml_fixtures.hpp"
 

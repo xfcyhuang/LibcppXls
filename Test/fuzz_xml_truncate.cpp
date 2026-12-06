@@ -1,8 +1,8 @@
 import std;
 import cppxls.core;
 import cppxls.xlsx;
+import cppxls.test.corpus;
 
-#include "synth.hpp"
 #include "xml_fixtures.hpp"
 
 namespace {

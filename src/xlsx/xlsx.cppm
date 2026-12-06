@@ -169,3 +169,35 @@ struct ZipItem {
 
 }
 }
+
+namespace cppxls::xlsx {
+
+[[nodiscard]] auto fn_fail(core::ErrorCode e_code, std::string_view str_msg)
+    -> std::unexpected<core::Error>;
+
+[[nodiscard]] auto fn_skip_subtree(core::XmlCursor& cur)
+    -> core::Result<void>;
+
+[[nodiscard]] auto fn_read_text(core::XmlCursor& cur)
+    -> core::Result<std::string>;
+
+auto fn_attr_u32(const core::XmlCursor& cur, std::string_view str_name,
+                 std::optional<std::uint32_t>& opt_out) -> void;
+
+auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
+                std::optional<double>& opt_out) -> void;
+
+[[nodiscard]] auto fn_read_part(const ZipFile& zf, std::string_view str_name)
+    -> core::Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto fn_root(core::XmlCursor& cur) -> core::Result<void>;
+
+struct XlsxState {
+  ZipFile zf_cache{};
+  std::vector<std::string> vec_parts{};
+};
+
+[[nodiscard]] auto fn_xlsx_state(const core::Workbook& wb)
+    -> const XlsxState*;
+
+}

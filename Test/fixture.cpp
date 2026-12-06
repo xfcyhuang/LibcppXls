@@ -1,16 +1,12 @@
-#pragma once
-
-import std;
-import cppxls.core;
-import cppxls.ole;
+module;
 
 #include <zlib.h>
 
-namespace cppxls::test {
+module cppxls.test.fixture;
 
-struct ByteBuilder {
-  std::vector<std::byte> vec;
-};
+import std;
+
+namespace cppxls::test {
 
 auto fn_bb_u1(ByteBuilder& bb, std::uint8_t u1_v) -> void {
   bb.vec.push_back(static_cast<std::byte>(u1_v));
@@ -93,7 +89,6 @@ auto bof_sheet() -> std::vector<std::byte> {
   fn_bb_u2(bb, 0x0010);
   return rec(0x0809, fn_bb_take(bb));
 }
-
 auto eof_rec() -> std::vector<std::byte> { return rec(0x000A, {}); }
 
 auto pad_rec(std::size_t st_len) -> std::vector<std::byte> {
@@ -114,14 +109,6 @@ auto boundsheet(std::uint32_t u4_pos) -> std::vector<std::byte> {
   fn_bb_raw(bb, "S");
   return rec(0x0085, fn_bb_take(bb));
 }
-
-struct OleSpec {
-  std::vector<std::byte> vec_name{};
-  std::uint32_t u4_start{2};
-  std::uint64_t u8_size{0};
-  bool b_size_from_stream{true};
-  std::vector<std::byte> vec_extra_name{};
-};
 
 auto utf16le_bytes(std::u16string_view str16_v) -> std::vector<std::byte> {
   ByteBuilder bb;
@@ -257,14 +244,6 @@ auto default_spec() -> OleSpec {
   return spec;
 }
 
-
-struct ZipSpec {
-  std::string str_name;
-  std::string str_data;
-  std::uint32_t u4_crc_override{0};
-  bool b_deflate{false};
-};
-
 auto zip_crc32(std::string_view str_data) -> std::uint32_t {
   std::uint32_t u4_crc{0xFFFFFFFFu};
   for (const char ch : str_data) {
@@ -377,20 +356,6 @@ auto make_zip(const std::vector<ZipSpec>& vec_entries)
   fn_bb_u2(out, 0);
   return fn_bb_take(out);
 }
-
-struct XlsxSpec {
-  std::string str_sheet1{
-      "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>"};
-  std::string str_sheet2{};
-  std::string str_sst{};
-  std::string str_styles{};
-  std::string str_state1{};
-  std::string str_state2{};
-  std::string str_target1{"worksheets/sheet1.xml"};
-  std::optional<std::uint32_t> opt_active{};
-  bool b_1904{false};
-  bool b_deflate{false};
-};
 
 auto make_xlsx(const XlsxSpec& spec) -> std::vector<std::byte> {
   const std::string str_xml_decl{
@@ -519,7 +484,6 @@ auto make_xlsx(const XlsxSpec& spec) -> std::vector<std::byte> {
   return make_zip(vec_zip);
 }
 
-
 auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
                std::string_view str_name2, std::span<const std::byte> sp_data2)
     -> std::vector<std::byte> {
@@ -643,316 +607,4 @@ auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
   return fn_bb_take(out);
 }
 
-
-enum class CorpusShape : std::uint8_t {
-  eDense,
-  eSst,
-  eSparse,
-  eRich,
-};
-
-enum class CorpusScale : std::uint8_t {
-  eS,
-  eM,
-  eL,
-};
-
-struct CorpusParams {
-  std::size_t st_unique{0};
-  std::size_t st_runs{8};
-  std::size_t st_rows{0};
-  std::size_t st_cells{0};
-  std::uint32_t u4_row_max{0};
-  std::size_t st_cols{8};
-};
-
-auto corpus_params(CorpusShape e_shape, CorpusScale e_scale, bool b_xlsx)
-    -> CorpusParams {
-  CorpusParams params;
-  switch (e_shape) {
-    case CorpusShape::eDense:
-      params.st_rows = e_scale == CorpusScale::eS  ? 2500
-                       : e_scale == CorpusScale::eM ? 10000
-                                                    : 40000;
-      break;
-    case CorpusShape::eSst:
-      params.st_unique = e_scale == CorpusScale::eS  ? 4096
-                         : e_scale == CorpusScale::eM ? 32768
-                                                      : 262144;
-      params.st_rows = params.st_unique / 4;
-      break;
-    case CorpusShape::eSparse:
-      params.st_cells = e_scale == CorpusScale::eS  ? 16
-                        : e_scale == CorpusScale::eM ? 64
-                                                     : 256;
-      params.u4_row_max =
-          e_scale == CorpusScale::eS  ? 16384
-          : e_scale == CorpusScale::eM ? (b_xlsx ? 262144u : 65536u)
-                                       : (b_xlsx ? 1048576u : 65536u);
-      break;
-    case CorpusShape::eRich:
-      params.st_unique = e_scale == CorpusScale::eS  ? 512
-                         : e_scale == CorpusScale::eM ? 4096
-                                                      : 32768;
-      params.st_rows = params.st_unique / 8;
-      break;
-  }
-  return params;
-}
-
-auto corpus_padded_num(std::size_t st_v, int i_width) -> std::string {
-  std::array<char, 24> arr_buf{};
-  const auto res_fmt{std::to_chars(arr_buf.data(),
-                                   std::to_address(arr_buf.end()), st_v)};
-  std::string str_v{arr_buf.data(), res_fmt.ptr};
-  if (str_v.size() < static_cast<std::size_t>(i_width)) {
-    str_v.insert(0, static_cast<std::size_t>(i_width) - str_v.size(), '0');
-  }
-  return str_v;
-}
-
-auto corpus_text_sst(std::size_t st_index) -> std::string {
-  return "S-" + corpus_padded_num(st_index, 6) + "-abcdefghijklmnop";
-}
-
-auto corpus_text_run(std::size_t st_index, std::size_t st_run) -> std::string {
-  return "R" + corpus_padded_num(st_run, 2) + corpus_padded_num(st_index, 6);
-}
-
-auto corpus_strings(const CorpusParams& params, bool b_rich)
-    -> std::vector<std::string> {
-  std::vector<std::string> vec_out;
-  vec_out.reserve(params.st_unique);
-  for (std::size_t st_i{0}; st_i < params.st_unique; ++st_i) {
-    std::string str_s;
-    if (b_rich) {
-      for (std::size_t st_r{0}; st_r < params.st_runs; ++st_r) {
-        str_s += corpus_text_run(st_i, st_r);
-      }
-    } else {
-      str_s = corpus_text_sst(st_i);
-    }
-    vec_out.push_back(std::move(str_s));
-  }
-  return vec_out;
-}
-
-struct CorpusCell {
-  std::uint32_t u4_row{0};
-  std::uint32_t u4_col{0};
-  std::size_t st_sst{0};
-  double fp8_value{0.0};
-  bool b_text{false};
-};
-
-auto corpus_cells(CorpusShape e_shape, const CorpusParams& params)
-    -> std::vector<CorpusCell> {
-  std::vector<CorpusCell> vec_out;
-  if (e_shape == CorpusShape::eSparse) {
-    vec_out.reserve(params.st_cells);
-    for (std::size_t st_i{0}; st_i < params.st_cells; ++st_i) {
-      CorpusCell cell;
-      cell.u4_row =
-          params.st_cells == 1
-              ? params.u4_row_max - 1
-              : static_cast<std::uint32_t>(
-                    st_i * (static_cast<std::uint64_t>(params.u4_row_max) - 1) /
-                    (params.st_cells - 1));
-      cell.u4_col = static_cast<std::uint32_t>(st_i % params.st_cols);
-      cell.fp8_value = static_cast<double>(st_i) + 0.5;
-      vec_out.push_back(cell);
-    }
-    return vec_out;
-  }
-  vec_out.reserve(params.st_rows * params.st_cols);
-  for (std::size_t st_r{0}; st_r < params.st_rows; ++st_r) {
-    for (std::size_t st_c{0}; st_c < params.st_cols; ++st_c) {
-      CorpusCell cell;
-      cell.u4_row = static_cast<std::uint32_t>(st_r);
-      cell.u4_col = static_cast<std::uint32_t>(st_c);
-      if (e_shape == CorpusShape::eSst || e_shape == CorpusShape::eRich) {
-        cell.st_sst = (st_r * params.st_cols + st_c) % params.st_unique;
-        cell.b_text = true;
-      } else {
-        cell.fp8_value =
-            static_cast<double>(st_r * params.st_cols + st_c) + 0.5;
-      }
-      vec_out.push_back(cell);
-    }
-  }
-  return vec_out;
-}
-
-auto corpus_num_text(double fp8_v) -> std::string {
-  std::array<char, 32> arr_buf{};
-  const auto res_fmt{std::to_chars(arr_buf.data(),
-                                   std::to_address(arr_buf.end()), fp8_v)};
-  return std::string{arr_buf.data(), res_fmt.ptr};
-}
-
-auto corpus_u32_text(std::uint32_t u4_v) -> std::string {
-  std::array<char, 16> arr_buf{};
-  const auto res_fmt{std::to_chars(arr_buf.data(),
-                                   std::to_address(arr_buf.end()), u4_v)};
-  return std::string{arr_buf.data(), res_fmt.ptr};
-}
-
-auto corpus_col_name(std::uint32_t u4_col) -> std::string {
-  return std::string{static_cast<char>('A' + u4_col)};
-}
-
-auto make_corpus_xlsx(CorpusShape e_shape, const CorpusParams& params)
-    -> std::vector<std::byte> {
-  const std::vector<CorpusCell> vec_cells{corpus_cells(e_shape, params)};
-  std::string str_data{"<sheetData>"};
-  std::uint32_t u4_row_prev{static_cast<std::uint32_t>(-1)};
-  for (const CorpusCell& cell : vec_cells) {
-    if (cell.u4_row != u4_row_prev) {
-      if (u4_row_prev != static_cast<std::uint32_t>(-1)) {
-        str_data += "</row>";
-      }
-      str_data += "<row r=\"" + corpus_u32_text(cell.u4_row + 1) + "\">";
-      u4_row_prev = cell.u4_row;
-    }
-    str_data += "<c r=\"" + corpus_col_name(cell.u4_col) +
-                corpus_u32_text(cell.u4_row + 1) + "\"" +
-                (cell.b_text ? " t=\"s\"" : "") + "><v>" +
-                (cell.b_text ? corpus_u32_text(static_cast<std::uint32_t>(
-                                   cell.st_sst))
-                             : corpus_num_text(cell.fp8_value)) +
-                "</v></c>";
-  }
-  if (u4_row_prev != static_cast<std::uint32_t>(-1)) {
-    str_data += "</row>";
-  }
-  str_data += "</sheetData>";
-
-  XlsxSpec spec;
-  spec.b_deflate = true;
-  spec.str_sheet1 = std::move(str_data);
-  if (e_shape == CorpusShape::eSst || e_shape == CorpusShape::eRich) {
-    const bool b_rich{e_shape == CorpusShape::eRich};
-    const std::vector<std::string> vec_sst{corpus_strings(params, b_rich)};
-    std::string str_sst;
-    for (std::size_t st_i{0}; st_i < vec_sst.size(); ++st_i) {
-      if (!b_rich) {
-        str_sst += "<si><t>" + vec_sst[st_i] + "</t></si>";
-        continue;
-      }
-      str_sst += "<si>";
-      const std::size_t kst_run_len{vec_sst[st_i].size() / params.st_runs};
-      for (std::size_t st_r{0}; st_r < params.st_runs; ++st_r) {
-        str_sst += "<r><rPr b=\"1\"/><t>" +
-                   vec_sst[st_i].substr(st_r * kst_run_len, kst_run_len) +
-                   "</t></r>";
-      }
-      str_sst += "</si>";
-    }
-    spec.str_sst = std::move(str_sst);
-  }
-  return make_xlsx(spec);
-}
-
-auto corpus_xl_entry(const std::string& str_s, std::size_t st_runs)
-    -> std::vector<std::byte> {
-  const std::u16string str16_s{cppxls::core::encode_utf16(str_s)};
-  bool b_latin1{true};
-  for (const char16_t u2_ch : str16_s) {
-    b_latin1 = b_latin1 && u2_ch <= 0xFF;
-  }
-  const bool b_rich{st_runs > 0};
-  ByteBuilder bb_entry;
-  fn_bb_u2(bb_entry, static_cast<std::uint16_t>(str16_s.size()));
-  fn_bb_u1(bb_entry, static_cast<std::uint8_t>(b_rich ? 0x08 : 0x00) |
-                         static_cast<std::uint8_t>(b_latin1 ? 0x00 : 0x01));
-  if (b_rich) {
-    fn_bb_u2(bb_entry, static_cast<std::uint16_t>(st_runs));
-  }
-  if (b_latin1) {
-    for (const char16_t u2_ch : str16_s) {
-      fn_bb_u1(bb_entry, static_cast<std::uint8_t>(u2_ch));
-    }
-  } else {
-    fn_bb_utf16(bb_entry, str16_s);
-  }
-  if (b_rich) {
-    const std::size_t kst_run_len{str16_s.size() / st_runs};
-    for (std::size_t st_r{0}; st_r < st_runs; ++st_r) {
-      fn_bb_u2(bb_entry, static_cast<std::uint16_t>(st_r * kst_run_len));
-      fn_bb_u2(bb_entry, 1);
-    }
-  }
-  return fn_bb_take(bb_entry);
-}
-
-auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
-    -> core::Result<std::vector<std::byte>> {
-  constexpr std::size_t kStRecBodyMax{8224};
-  const bool b_text_shape{e_shape == CorpusShape::eSst ||
-                          e_shape == CorpusShape::eRich};
-  const bool b_rich{e_shape == CorpusShape::eRich};
-
-  std::vector<std::vector<std::byte>> vec_sst_recs;
-  if (b_text_shape) {
-    const std::vector<std::string> vec_sst{corpus_strings(params, b_rich)};
-    ByteBuilder body;
-    fn_bb_u4(body, static_cast<std::uint32_t>(params.st_rows * params.st_cols));
-    fn_bb_u4(body, static_cast<std::uint32_t>(vec_sst.size()));
-    const std::size_t kst_first_cap{kStRecBodyMax - 8};
-    for (std::size_t st_i{0}; st_i < vec_sst.size(); ++st_i) {
-      const std::vector<std::byte> vec_entry{
-          corpus_xl_entry(vec_sst[st_i], b_rich ? params.st_runs : 0)};
-      const std::size_t kst_cap{vec_sst_recs.empty() ? kst_first_cap
-                                                     : kStRecBodyMax};
-      if (body.vec.size() + vec_entry.size() > kst_cap) {
-        vec_sst_recs.push_back(
-            rec(vec_sst_recs.empty() ? 0x00FC : 0x003C, fn_bb_take(body)));
-        body = ByteBuilder{};
-      }
-      fn_bb_raw(body, vec_entry);
-    }
-    if (!body.vec.empty()) {
-      vec_sst_recs.push_back(
-          rec(vec_sst_recs.empty() ? 0x00FC : 0x003C, fn_bb_take(body)));
-    }
-  }
-  std::size_t st_sst_bytes{0};
-  for (const std::vector<std::byte>& vec_r : vec_sst_recs) {
-    st_sst_bytes += vec_r.size();
-  }
-
-  std::vector<std::vector<std::byte>> vec_cell_recs;
-  for (const CorpusCell& cell : corpus_cells(e_shape, params)) {
-    ByteBuilder one;
-    if (cell.b_text) {
-      fn_bb_u2(one, static_cast<std::uint16_t>(cell.u4_row));
-      fn_bb_u2(one, static_cast<std::uint16_t>(cell.u4_col));
-      fn_bb_u2(one, 0);
-      fn_bb_u4(one, static_cast<std::uint32_t>(cell.st_sst));
-      vec_cell_recs.push_back(rec(0x00FD, fn_bb_take(one)));
-    } else {
-      fn_bb_u2(one, static_cast<std::uint16_t>(cell.u4_row));
-      fn_bb_u2(one, static_cast<std::uint16_t>(cell.u4_col));
-      fn_bb_u2(one, 0);
-      fn_bb_f8(one, cell.fp8_value);
-      vec_cell_recs.push_back(rec(0x0203, fn_bb_take(one)));
-    }
-  }
-
-  const std::uint32_t ku4_sheet_pos{
-      static_cast<std::uint32_t>(bof_globals().size() + 13 + st_sst_bytes + 4)};
-  std::vector<std::vector<std::byte>> vec_parts;
-  vec_parts.push_back(bof_globals());
-  vec_parts.push_back(boundsheet(ku4_sheet_pos));
-  for (std::vector<std::byte>& vec_r : vec_sst_recs) {
-    vec_parts.push_back(std::move(vec_r));
-  }
-  vec_parts.push_back(eof_rec());
-  vec_parts.push_back(bof_sheet());
-  for (std::vector<std::byte>& vec_r : vec_cell_recs) {
-    vec_parts.push_back(std::move(vec_r));
-  }
-  vec_parts.push_back(eof_rec());
-  return cppxls::ole::build_cfb("Workbook", join(std::move(vec_parts)));
-}
 }
