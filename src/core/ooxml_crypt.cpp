@@ -6,12 +6,6 @@ namespace cppxls::core {
 
 namespace {
 
-enum class HKind : std::uint8_t {
-  eSha1,
-  eSha256,
-  eSha512,
-};
-
 constexpr std::size_t kSt_block{16};
 constexpr std::size_t kSt_segment{4096};
 constexpr std::uint32_t ku4_std_spin{50000};
@@ -26,113 +20,28 @@ constexpr std::array<std::byte, 8> karr_blk_key_val{
     std::byte{0x14}, std::byte{0x6E}, std::byte{0x0B}, std::byte{0xE7},
     std::byte{0xAB}, std::byte{0xAC}, std::byte{0xD0}, std::byte{0xD6}};
 
-struct HashFree {
-  HKind e_kind{HKind::eSha1};
-
-  auto operator()(void* p_ctx) const noexcept -> void {
-    switch (e_kind) {
-      case HKind::eSha256:
-        botanc::sha256_free(p_ctx);
-        break;
-      case HKind::eSha512:
-        botanc::sha512_free(p_ctx);
-        break;
-      case HKind::eSha1:
-        botanc::sha1_free(p_ctx);
-        break;
-    }
+auto fn_final_into(HashCtx& ctx, std::vector<std::byte>& vec_out) -> void {
+  HashDigest kd{};
+  hash_final(ctx, kd);
+  const std::span<const std::byte> sp_digest{
+      std::span<const std::byte>{kd.arr}.first(kd.st_size)};
+  if (vec_out.size() != sp_digest.size()) {
+    vec_out.resize(sp_digest.size());
   }
-};
-
-struct HashBox {
-  std::unique_ptr<void, HashFree> up{};
-  HKind e_kind{HKind::eSha1};
-  std::size_t st_size{20};
-};
-
-[[nodiscard]] constexpr auto fn_hash_size(HKind e_kind) -> std::size_t {
-  switch (e_kind) {
-    case HKind::eSha256:
-      return 32;
-    case HKind::eSha512:
-      return 64;
-    case HKind::eSha1:
-      break;
-  }
-  return 20;
+  std::ranges::copy(sp_digest, vec_out.begin());
 }
 
-[[nodiscard]] auto fn_hash_new(HKind e_kind) -> HashBox {
-  HashBox box;
-  box.e_kind = e_kind;
-  switch (e_kind) {
-    case HKind::eSha256:
-      box.up = {botanc::sha256_new(), HashFree{HKind::eSha256}};
-      box.st_size = 32;
-      break;
-    case HKind::eSha512:
-      box.up = {botanc::sha512_new(), HashFree{HKind::eSha512}};
-      box.st_size = 64;
-      break;
-    case HKind::eSha1:
-      box.up = {botanc::sha1_new(), HashFree{HKind::eSha1}};
-      break;
-  }
-  return box;
-}
-
-auto fn_hash_update(HashBox& box, std::span<const std::byte> sp_data)
-    -> void {
-  switch (box.e_kind) {
-    case HKind::eSha1:
-      botanc::sha1_update(box.up.get(),
-                          reinterpret_cast<const std::uint8_t*>(sp_data.data()),
-                          sp_data.size());
-      break;
-    case HKind::eSha256:
-      botanc::sha256_update(box.up.get(),
-                            reinterpret_cast<const std::uint8_t*>(
-                                sp_data.data()),
-                            sp_data.size());
-      break;
-    case HKind::eSha512:
-      botanc::sha512_update(box.up.get(),
-                            reinterpret_cast<const std::uint8_t*>(
-                                sp_data.data()),
-                            sp_data.size());
-      break;
-  }
-}
-
-[[nodiscard]] auto fn_hash_final(HashBox& box) -> std::vector<std::byte> {
-  std::vector<std::byte> vec_out(box.st_size);
-  switch (box.e_kind) {
-    case HKind::eSha1:
-      botanc::sha1_final(box.up.get(),
-                         reinterpret_cast<std::uint8_t*>(vec_out.data()));
-      break;
-    case HKind::eSha256:
-      botanc::sha256_final(box.up.get(),
-                           reinterpret_cast<std::uint8_t*>(vec_out.data()));
-      break;
-    case HKind::eSha512:
-      botanc::sha512_final(box.up.get(),
-                           reinterpret_cast<std::uint8_t*>(vec_out.data()));
-      break;
-  }
-  return vec_out;
-}
-
-[[nodiscard]] auto fn_hash(HKind e_kind,
-                           std::span<const std::byte> sp_a,
-                           std::span<const std::byte> sp_b = {})
+auto fn_hash(HashKind e_kind, std::span<const std::byte> sp_a,
+             std::span<const std::byte> sp_b = {})
     -> std::vector<std::byte> {
-  HashBox box{fn_hash_new(e_kind)};
-  fn_hash_update(box, sp_a);
+  HashHandle up_box{hash_new(e_kind)};
+  hash_update(*up_box, sp_a);
   if (!sp_b.empty()) {
-    fn_hash_update(box, sp_b);
+    hash_update(*up_box, sp_b);
   }
-  return fn_hash_final(box);
+  std::vector<std::byte> vec_out{};
+  fn_final_into(*up_box, vec_out);
+  return vec_out;
 }
 
 struct AesFree {
@@ -273,7 +182,7 @@ auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
 }
 
 struct AgilePlan {
-  HKind e_hash{HKind::eSha512};
+  HashKind e_hash{HashKind::kSha512};
   std::uint32_t u4_spin{0};
   std::uint32_t u4_keybits{256};
   std::vector<std::byte> vec_pw_salt;
@@ -284,13 +193,13 @@ struct AgilePlan {
 };
 
 [[nodiscard]] auto fn_hash_kind(std::string_view str_name,
-                                HKind& e_out) -> bool {
+                                HashKind& e_out) -> bool {
   if (str_name == "SHA1") {
-    e_out = HKind::eSha1;
+    e_out = HashKind::kSha1;
   } else if (str_name == "SHA256") {
-    e_out = HKind::eSha256;
+    e_out = HashKind::kSha256;
   } else if (str_name == "SHA512") {
-    e_out = HKind::eSha512;
+    e_out = HashKind::kSha512;
   } else {
     return false;
   }
@@ -347,7 +256,7 @@ struct AgilePlan {
       if (res_bits.ec != std::errc{} || res_spin.ec != std::errc{} ||
           (plan.u4_keybits != 128 && plan.u4_keybits != 192 &&
            plan.u4_keybits != 256) ||
-          fn_hash_size(plan.e_hash) < plan.u4_keybits / 8 ||
+          hash_size(plan.e_hash) < plan.u4_keybits / 8 ||
           plan.u4_spin > 10000000) {
         return fail(ErrorCode::kParse, "agile: bad spin/keyBits");
       }
@@ -451,43 +360,25 @@ struct StdPlan {
   return {};
 }
 
-auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
-  if (vec_out.size() != box.st_size) {
-    vec_out.resize(box.st_size);
-  }
-  switch (box.e_kind) {
-    case HKind::eSha1:
-      botanc::sha1_final(box.up.get(),
-                         reinterpret_cast<std::uint8_t*>(vec_out.data()));
-      break;
-    case HKind::eSha256:
-      botanc::sha256_final(box.up.get(),
-                           reinterpret_cast<std::uint8_t*>(vec_out.data()));
-      break;
-    case HKind::eSha512:
-      botanc::sha512_final(box.up.get(),
-                           reinterpret_cast<std::uint8_t*>(vec_out.data()));
-      break;
-  }
-}
-
-[[nodiscard]] auto fn_spin_hash(HKind e_hash, std::span<const std::byte> sp_pw,
+[[nodiscard]] auto fn_spin_hash(HashKind e_hash, std::span<const std::byte> sp_pw,
                                 std::span<const std::byte> sp_salt,
                                 std::uint32_t u4_spin)
     -> std::vector<std::byte> {
-  HashBox box{fn_hash_new(e_hash)};
-  fn_hash_update(box, sp_salt);
-  fn_hash_update(box, sp_pw);
-  std::vector<std::byte> vec_h{fn_hash_final(box)};
-  std::vector<std::byte> vec_buf{vec_h};
+  HashHandle up_box{hash_new(e_hash)};
+  hash_update(*up_box, sp_salt);
+  hash_update(*up_box, sp_pw);
+  HashDigest dig{};
+  hash_final(*up_box, dig);
   for (std::uint32_t u4_i{0}; u4_i < u4_spin; ++u4_i) {
     const auto arr_i{fn_u32(u4_i)};
-    fn_hash_update(box, arr_i);
-    fn_hash_update(box, vec_h);
-    fn_final_into(box, vec_buf);
-    vec_h.swap(vec_buf);
+    hash_update(*up_box, arr_i);
+    hash_update(*up_box,
+                std::span<const std::byte>{dig.arr}.first(dig.st_size));
+    hash_final(*up_box, dig);
   }
-  return vec_h;
+  const std::span<const std::byte> sp_digest{
+      std::span<const std::byte>{dig.arr}.first(dig.st_size)};
+  return std::vector<std::byte>{sp_digest.begin(), sp_digest.end()};
 }
 
 [[nodiscard]] auto fn_key_bytes(std::span<const std::byte> sp_key,
@@ -572,11 +463,11 @@ auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
   std::vector<std::byte> vec_x(64, std::byte{0x36});
   std::transform(vec_hfinal.begin(), vec_hfinal.end(), vec_x.begin(),
                  vec_x.begin(), std::bit_xor<std::byte>{});
-  const std::vector<std::byte> vec_x1{fn_hash(HKind::eSha1, vec_x)};
+  const std::vector<std::byte> vec_x1{fn_hash(HashKind::kSha1, vec_x)};
   std::vector<std::byte> vec_y(64, std::byte{0x5C});
   std::transform(vec_hfinal.begin(), vec_hfinal.end(), vec_y.begin(),
                  vec_y.begin(), std::bit_xor<std::byte>{});
-  const std::vector<std::byte> vec_x2{fn_hash(HKind::eSha1, vec_y)};
+  const std::vector<std::byte> vec_x2{fn_hash(HashKind::kSha1, vec_y)};
   std::vector<std::byte> vec_key{vec_x1};
   vec_key.insert(vec_key.end(), vec_x2.begin(), vec_x2.end());
   vec_key.resize(st_key_len);
@@ -588,10 +479,10 @@ auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
                                        std::span<const std::byte> sp_pw16)
     -> Result<std::vector<std::byte>> {
   const std::vector<std::byte> vec_h{fn_spin_hash(
-      HKind::eSha1, sp_pw16, plan.vec_salt, ku4_std_spin)};
+      HashKind::kSha1, sp_pw16, plan.vec_salt, ku4_std_spin)};
   const auto arr_zero{fn_u32(0)};
   const std::vector<std::byte> vec_hfinal{
-      fn_hash(HKind::eSha1, vec_h, arr_zero)};
+      fn_hash(HashKind::kSha1, vec_h, arr_zero)};
   const std::vector<std::byte> vec_key{
       fn_std_x2_expand(vec_hfinal, plan.u4_keybits / 8)};
 
@@ -601,7 +492,7 @@ auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
   }
   std::vector<std::byte> vec_verifier(kSt_block);
   fn_ecb_dec(box, plan.vec_verifier, vec_verifier.data());
-  const std::vector<std::byte> vec_hash_calc{fn_hash(HKind::eSha1, vec_verifier)};
+  const std::vector<std::byte> vec_hash_calc{fn_hash(HashKind::kSha1, vec_verifier)};
   std::vector<std::byte> vec_ver_hash(plan.vec_ver_hash.size());
   fn_ecb_dec(box, plan.vec_ver_hash, vec_ver_hash.data());
   if (!std::ranges::equal(
@@ -695,7 +586,7 @@ auto ooxml_agile_key(std::span<const std::byte> sp_pw_salt,
                      std::span<const std::byte> sp_enc_key_value,
                      std::string_view str_password)
     -> Result<std::vector<std::byte>> {
-  HKind e_hash{HKind::eSha512};
+  HashKind e_hash{HashKind::kSha512};
   if (!fn_hash_kind(str_hash_name, e_hash)) {
     return fail(ErrorCode::kUnsupportedEncryption,
                 "agile: hash algorithm unsupported");
@@ -703,7 +594,7 @@ auto ooxml_agile_key(std::span<const std::byte> sp_pw_salt,
   if (u4_keybits != 128 && u4_keybits != 192 && u4_keybits != 256) {
     return fail(ErrorCode::kParse, "agile: bad keyBits");
   }
-  if (fn_hash_size(e_hash) < u4_keybits / 8) {
+  if (hash_size(e_hash) < u4_keybits / 8) {
     return fail(ErrorCode::kParse, "agile: hash too short for keyBits");
   }
   if (sp_enc_key_value.size() % 16 != 0) {
@@ -733,10 +624,10 @@ auto ooxml_standard_key(std::span<const std::byte> sp_salt,
   }
   const std::vector<std::byte> vec_pw{fn_pw16(str_password)};
   const std::vector<std::byte> vec_h{
-      fn_spin_hash(HKind::eSha1, vec_pw, sp_salt, ku4_std_spin)};
+      fn_spin_hash(HashKind::kSha1, vec_pw, sp_salt, ku4_std_spin)};
   const auto arr_zero{fn_u32(0)};
   const std::vector<std::byte> vec_hfinal{
-      fn_hash(HKind::eSha1, vec_h, arr_zero)};
+      fn_hash(HashKind::kSha1, vec_h, arr_zero)};
   return fn_std_x2_expand(vec_hfinal, u4_keybits / 8);
 }
 

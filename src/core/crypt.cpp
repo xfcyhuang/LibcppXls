@@ -41,76 +41,39 @@ constexpr std::array<std::uint16_t, 105> karr_xor_matrix{
     0x1DAD, 0x3331, 0x6662, 0xCCC4, 0x89A9, 0x0373, 0x06E6, 0x0DCC, 0x1021,
     0x2042, 0x4084, 0x8108, 0x1231, 0x2462, 0x48C4};
 
-struct HashCtxFree {
-  bool b_md5{true};
-
-  auto operator()(void* p_ctx) const noexcept -> void {
-    if (b_md5) {
-      botanc::md5_free(p_ctx);
-    } else {
-      botanc::sha1_free(p_ctx);
-    }
-  }
-};
-
-struct HashCtx {
-  std::unique_ptr<void, HashCtxFree> up{};
-};
-
-auto fn_hash_update(HashCtx& ctx, std::span<const std::byte> sp_data)
-    -> void {
-  if (ctx.up.get_deleter().b_md5) {
-    botanc::md5_update(
-        ctx.up.get(), reinterpret_cast<const std::uint8_t*>(sp_data.data()),
-        sp_data.size());
-  } else {
-    botanc::sha1_update(
-        ctx.up.get(), reinterpret_cast<const std::uint8_t*>(sp_data.data()),
-        sp_data.size());
-  }
-}
-
-[[nodiscard]] auto fn_hash_final16(HashCtx& ctx)
-    -> std::array<std::byte, 16> {
-  std::array<std::byte, 16> arr_out{};
-  botanc::md5_final(ctx.up.get(),
-                    reinterpret_cast<std::uint8_t*>(arr_out.data()));
-  return arr_out;
-}
-
-[[nodiscard]] auto fn_hash_final20(HashCtx& ctx)
-    -> std::array<std::byte, 20> {
-  std::array<std::byte, 20> arr_out{};
-  botanc::sha1_final(ctx.up.get(),
-                     reinterpret_cast<std::uint8_t*>(arr_out.data()));
-  return arr_out;
-}
-
-[[nodiscard]] auto fn_hash_new(bool b_is_md5, std::span<const std::byte> sp_a,
-                               std::span<const std::byte> sp_b,
-                               std::span<const std::byte> sp_c) -> HashCtx {
-  HashCtx ctx;
-  ctx.up = {b_is_md5 ? botanc::md5_new() : botanc::sha1_new(),
-            HashCtxFree{b_is_md5}};
-  for (const std::span<const std::byte> sp_part : {sp_a, sp_b, sp_c}) {
-    if (!sp_part.empty()) {
-      fn_hash_update(ctx, sp_part);
-    }
-  }
-  return ctx;
-}
-
 auto md5_span(std::span<const std::byte> sp_a, std::span<const std::byte> sp_b,
               std::span<const std::byte> sp_c = {})
     -> std::array<std::byte, 16> {
-  HashCtx ctx{fn_hash_new(true, sp_a, sp_b, sp_c)};
-  return fn_hash_final16(ctx);
+  HashHandle up_ctx{hash_new(HashKind::kMd5)};
+  for (const std::span<const std::byte> sp_part : {sp_a, sp_b, sp_c}) {
+    if (!sp_part.empty()) {
+      hash_update(*up_ctx, sp_part);
+    }
+  }
+  HashDigest kd{};
+  hash_final(*up_ctx, kd);
+  std::array<std::byte, 16> arr_out{};
+  std::ranges::copy(
+      std::span<const std::byte>{kd.arr}.first(arr_out.size()),
+      arr_out.begin());
+  return arr_out;
 }
 
 auto sha1_span(std::span<const std::byte> sp_a, std::span<const std::byte> sp_b)
     -> std::array<std::byte, 20> {
-  HashCtx ctx{fn_hash_new(false, sp_a, sp_b, {})};
-  return fn_hash_final20(ctx);
+  HashHandle up_ctx{hash_new(HashKind::kSha1)};
+  for (const std::span<const std::byte> sp_part : {sp_a, sp_b}) {
+    if (!sp_part.empty()) {
+      hash_update(*up_ctx, sp_part);
+    }
+  }
+  HashDigest kd{};
+  hash_final(*up_ctx, kd);
+  std::array<std::byte, 20> arr_out{};
+  std::ranges::copy(
+      std::span<const std::byte>{kd.arr}.first(arr_out.size()),
+      arr_out.begin());
+  return arr_out;
 }
 
 struct Rc4CtxFree {

@@ -46,23 +46,23 @@ constexpr std::uint64_t kU8ZipFieldMax{0xFFFFFFFF};
   return st_chars;
 }
 
-[[nodiscard]] auto fn_err_text(std::uint8_t u1_code) -> const char* {
-  switch (u1_code) {
-  case 0x00:
+[[nodiscard]] auto fn_err_text(core::CellErr e_code) -> const char* {
+  switch (e_code) {
+  case core::CellErr::kNull:
     return "#NULL!";
-  case 0x07:
+  case core::CellErr::kDiv0:
     return "#DIV/0!";
-  case 0x0F:
+  case core::CellErr::kValue:
     return "#VALUE!";
-  case 0x17:
+  case core::CellErr::kRef:
     return "#REF!";
-  case 0x1D:
+  case core::CellErr::kName:
     return "#NAME?";
-  case 0x24:
+  case core::CellErr::kNum:
     return "#NUM!";
-  case 0x2A:
+  case core::CellErr::kNA:
     return "#N/A";
-  case 0x2B:
+  case core::CellErr::kGettingData:
     return "#GETTING_DATA";
   default:
     return nullptr;
@@ -178,7 +178,8 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
     if (fn_name_bad(sheet.str_name)) {
       return core::fail(core::ErrorCode::kInvalid, "bad sheet name");
     }
-    if (sheet.u1_visibility > 2) {
+    if (static_cast<std::uint8_t>(sheet.e_visibility) >
+        static_cast<std::uint8_t>(core::SheetVisibility::kVeryHidden)) {
       return core::fail(core::ErrorCode::kInvalid, "bad sheet visibility");
     }
     std::string str_lower{sheet.str_name};
@@ -214,7 +215,7 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
         }
         break;
       case WriteKind::eError:
-        if (fn_err_text(cell.u1_errcode) == nullptr) {
+        if (fn_err_text(cell.e_errcode) == nullptr) {
           return core::fail(core::ErrorCode::kInvalid, "bad error code");
         }
         break;
@@ -279,9 +280,9 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
     str_out += "\" r:id=\"rId";
     fn_value_push(str_out, static_cast<std::uint32_t>(st_i + 1));
     str_out += "\"";
-    if (sheet.u1_visibility == 1) {
+    if (sheet.e_visibility == core::SheetVisibility::kHidden) {
       str_out += " state=\"hidden\"";
-    } else if (sheet.u1_visibility == 2) {
+    } else if (sheet.e_visibility == core::SheetVisibility::kVeryHidden) {
       str_out += " state=\"veryHidden\"";
     }
     str_out += "/>";
@@ -382,7 +383,7 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
       break;
     case WriteKind::eError:
       str_out += "\" t=\"e\"><v>";
-      str_out += fn_err_text(p_cell->u1_errcode);
+      str_out += fn_err_text(p_cell->e_errcode);
       str_out += "</v></c>";
       break;
     case WriteKind::eText:
@@ -401,7 +402,7 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
 
 struct ZipMeta {
   std::size_t st_off{0};
-  std::uint16_t u2_method{0};
+  ZipMethod e_method{ZipMethod::kStore};
   std::uint32_t u4_crc{0};
   std::uint32_t u4_comp{0};
   std::uint32_t u4_uncomp{0};
@@ -470,14 +471,15 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
       sp_payload = vec_deflated;
     }
     vec_meta.push_back(ZipMeta{out.vec.size(),
-                               static_cast<std::uint16_t>(b_deflated ? 8 : 0),
+                               b_deflated ? ZipMethod::kDeflate
+                                          : ZipMethod::kStore,
                                fn_crc(item.str_data),
                                static_cast<std::uint32_t>(sp_payload.size()),
                                static_cast<std::uint32_t>(item.str_data.size())});
     core::u4_put(out, 0x04034B50);
     core::u2_put(out, 20);
     core::u2_put(out, 0);
-    core::u2_put(out, vec_meta.back().u2_method);
+    core::u2_put(out, static_cast<std::uint16_t>(vec_meta.back().e_method));
     core::u2_put(out, kU2DosTime);
     core::u2_put(out, kU2DosDate);
     core::u4_put(out, vec_meta.back().u4_crc);
@@ -499,7 +501,7 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
     core::u2_put(out, 20);
     core::u2_put(out, 20);
     core::u2_put(out, 0);
-    core::u2_put(out, meta.u2_method);
+    core::u2_put(out, static_cast<std::uint16_t>(meta.e_method));
     core::u2_put(out, kU2DosTime);
     core::u2_put(out, kU2DosDate);
     core::u4_put(out, meta.u4_crc);

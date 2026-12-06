@@ -148,11 +148,11 @@ auto fn_add_unary(Parser& ps, Ast::E e_kind, std::uint32_t u4_child)
   return fn_add_node(ps, std::move(ast_node));
 }
 
-auto fn_add_bin(Parser& ps, std::uint8_t u1_ptg, std::uint32_t u4_left,
+auto fn_add_bin(Parser& ps, Ptg e_ptg, std::uint32_t u4_left,
                 std::uint32_t u4_right) -> std::uint32_t {
   Ast ast_bin;
   ast_bin.e_kind = Ast::E::kBin;
-  ast_bin.u1_op = u1_ptg;
+  ast_bin.e_op = e_ptg;
   ast_bin.u2_unit_depth =
       std::max(fn_unit_depth(ps, u4_left), fn_unit_depth(ps, u4_right));
   ast_bin.vec_kids = {u4_left, u4_right};
@@ -170,7 +170,7 @@ auto fn_parse_concat(Parser& ps) -> core::Result<std::uint32_t> {
     if (!res_right) {
       return res_right;
     }
-    u4_node = fn_add_bin(ps, ku1_ptg_concat, u4_node, *res_right);
+    u4_node = fn_add_bin(ps, Ptg::kConcat, u4_node, *res_right);
   }
   return u4_node;
 }
@@ -182,11 +182,11 @@ auto fn_parse_add(Parser& ps) -> core::Result<std::uint32_t> {
   }
   std::uint32_t u4_node{*res_left};
   while (true) {
-    std::uint8_t u1_ptg{0};
+    Ptg e_ptg{};
     if (fn_match_op(ps, "+")) {
-      u1_ptg = ku1_ptg_add;
+      e_ptg = Ptg::kAdd;
     } else if (fn_match_op(ps, "-")) {
-      u1_ptg = ku1_ptg_sub;
+      e_ptg = Ptg::kSub;
     } else {
       break;
     }
@@ -194,7 +194,7 @@ auto fn_parse_add(Parser& ps) -> core::Result<std::uint32_t> {
     if (!res_right) {
       return res_right;
     }
-    u4_node = fn_add_bin(ps, u1_ptg, u4_node, *res_right);
+    u4_node = fn_add_bin(ps, e_ptg, u4_node, *res_right);
   }
   return u4_node;
 }
@@ -206,11 +206,11 @@ auto fn_parse_term(Parser& ps) -> core::Result<std::uint32_t> {
   }
   std::uint32_t u4_node{*res_left};
   while (true) {
-    std::uint8_t u1_ptg{0};
+    Ptg e_ptg{};
     if (fn_match_op(ps, "*")) {
-      u1_ptg = ku1_ptg_mul;
+      e_ptg = Ptg::kMul;
     } else if (fn_match_op(ps, "/")) {
-      u1_ptg = ku1_ptg_div;
+      e_ptg = Ptg::kDiv;
     } else {
       break;
     }
@@ -218,7 +218,7 @@ auto fn_parse_term(Parser& ps) -> core::Result<std::uint32_t> {
     if (!res_right) {
       return res_right;
     }
-    u4_node = fn_add_bin(ps, u1_ptg, u4_node, *res_right);
+    u4_node = fn_add_bin(ps, e_ptg, u4_node, *res_right);
   }
   return u4_node;
 }
@@ -234,7 +234,7 @@ auto fn_parse_pow(Parser& ps) -> core::Result<std::uint32_t> {
     if (!res_right) {
       return res_right;
     }
-    u4_node = fn_add_bin(ps, ku1_ptg_pow, u4_node, *res_right);
+    u4_node = fn_add_bin(ps, Ptg::kPow, u4_node, *res_right);
   }
   return u4_node;
 }
@@ -292,7 +292,7 @@ auto fn_parse_paren(Parser& ps) -> core::Result<std::uint32_t> {
     if (!res_next) {
       return res_next;
     }
-    u4_node = fn_add_bin(ps, ku1_ptg_list, u4_node, *res_next);
+    u4_node = fn_add_bin(ps, Ptg::kList, u4_node, *res_next);
   }
   if (fn_peek(ps).e_kind != Tok::E::kRP) {
     return fn_fail_msg("formula right paren missing");
@@ -380,7 +380,7 @@ auto fn_parse_range(Parser& ps, const RefField& ref)
     right.e_kind = Ast::E::kRef;
     right.ref_a = *o_next;
     const std::uint32_t ku4_right{fn_add_node(ps, std::move(right))};
-    u4_node = fn_add_bin(ps, ku1_ptg_range, u4_node, ku4_right);
+    u4_node = fn_add_bin(ps, Ptg::kRange, u4_node, ku4_right);
   }
   return u4_node;
 }
@@ -437,7 +437,7 @@ auto fn_parse_primary(Parser& ps) -> core::Result<std::uint32_t> {
     case Tok::E::kErr: {
       Ast node;
       node.e_kind = Ast::E::kErr;
-      node.u1_err = tok.u1_err;
+      node.e_err = tok.e_err;
       ps.st_pos += 1;
       return fn_add_node(ps, std::move(node));
     }
@@ -470,19 +470,19 @@ auto fn_parse_cmp(Parser& ps) -> core::Result<std::uint32_t> {
   std::uint32_t u4_node{*res_left};
   while (fn_peek(ps).e_kind == Tok::E::kOp) {
     const std::string& kstr_op{fn_peek(ps).str_text};
-    std::uint8_t u1_ptg{0};
+    Ptg e_ptg{};
     if (kstr_op == "=") {
-      u1_ptg = ku1_ptg_eq;
+      e_ptg = Ptg::kEq;
     } else if (kstr_op == "<>") {
-      u1_ptg = ku1_ptg_ne;
+      e_ptg = Ptg::kNe;
     } else if (kstr_op == "<") {
-      u1_ptg = ku1_ptg_lt;
+      e_ptg = Ptg::kLt;
     } else if (kstr_op == "<=") {
-      u1_ptg = ku1_ptg_le;
+      e_ptg = Ptg::kLe;
     } else if (kstr_op == ">") {
-      u1_ptg = ku1_ptg_gt;
+      e_ptg = Ptg::kGt;
     } else if (kstr_op == ">=") {
-      u1_ptg = ku1_ptg_ge;
+      e_ptg = Ptg::kGe;
     } else {
       break;
     }
@@ -491,7 +491,7 @@ auto fn_parse_cmp(Parser& ps) -> core::Result<std::uint32_t> {
     if (!res_right) {
       return res_right;
     }
-    u4_node = fn_add_bin(ps, u1_ptg, u4_node, *res_right);
+    u4_node = fn_add_bin(ps, e_ptg, u4_node, *res_right);
   }
   return u4_node;
 }

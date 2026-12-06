@@ -275,9 +275,10 @@ auto case_formula_nan() -> int {
     return 1;
   }
   const cppxls::core::Cell* p{sheet_cell(*res, 0, 0)};
-  if (p == nullptr || !p->b_err || p->u1_errcode != 0xBE) {
+  if (p == nullptr || !p->b_err
+      || p->e_errcode != static_cast<cppxls::core::CellErr>(0xBE)) {
     std::println("cell err={} code={}", p == nullptr ? -1 : p->b_err,
-                 p == nullptr ? 0 : p->u1_errcode);
+                 p == nullptr ? 0 : static_cast<int>(p->e_errcode));
     return 1;
   }
   return 0;
@@ -1028,7 +1029,8 @@ auto case_bool_err_cell() -> int {
   const cppxls::core::Cell* p_err{sheet_cell(*res, 0, 2)};
   if (p_true == nullptr || !p_true->b_bool || p_true->fp8_value != 1.0
       || p_false == nullptr || !p_false->b_bool || p_false->fp8_value != 0.0
-      || p_err == nullptr || !p_err->b_err || p_err->u1_errcode != 0x07) {
+      || p_err == nullptr || !p_err->b_err
+      || p_err->e_errcode != cppxls::core::CellErr::kDiv0) {
     std::println("boolerr cells malformed");
     return 1;
   }
@@ -1157,7 +1159,8 @@ auto case_meta_fields() -> int {
       || res->vec_colinfo[0].u2_last != 3
       || res->vec_colinfo[0].u2_width != 2000
       || res->vec_colinfo[0].u2_xf != 5
-      || res->vec_colinfo[0].u2_flags != 1) {
+      || res->vec_colinfo[0].e_flags
+             != cppxls::core::ColFlags::kHidden) {
     std::println("meta fields mismatch active {} defcol {} cols {}",
                  wb.u2_active_sheet, res->u2_defcolwidth,
                  res->vec_colinfo.size());
@@ -1362,7 +1365,7 @@ auto cells_equal(const cppxls::core::Cell& cell_a,
          && cell_a.u4_colspan == cell_b.u4_colspan
          && cell_a.u4_rowspan == cell_b.u4_rowspan
          && cell_a.b_bool == cell_b.b_bool && cell_a.b_err == cell_b.b_err
-         && cell_a.u1_errcode == cell_b.u1_errcode;
+         && cell_a.e_errcode == cell_b.e_errcode;
 }
 
 auto worksheets_equal(const cppxls::core::Worksheet& ws_a,
@@ -1387,7 +1390,7 @@ auto worksheets_equal(const cppxls::core::Worksheet& ws_a,
     const cppxls::core::ColInfoRec& cb{ws_b.vec_colinfo[st_i]};
     if (ca.u2_first != cb.u2_first || ca.u2_last != cb.u2_last
         || ca.u2_width != cb.u2_width || ca.u2_xf != cb.u2_xf
-        || ca.u2_flags != cb.u2_flags) {
+        || ca.e_flags != cb.e_flags) {
       return false;
     }
   }
@@ -2694,13 +2697,19 @@ auto case_font_attrs() -> int {
     return 1;
   }
   const cppxls::core::FontInfo& f{wb.vec_fonts[0]};
-  if (f.str_name != "FontX" || f.u2_height != 240 || f.u2_attr != 0x003A ||
-      f.u2_color != 10 || f.u2_bold != 0x02BC || f.u2_escapement != 1 ||
-      f.u1_underline != 2 || f.u1_family != 3 || f.u1_charset != 134) {
+  if (f.str_name != "FontX" || f.u2_height != 240 ||
+      f.e_attr != static_cast<cppxls::core::FontAttr>(0x003A) ||
+      f.u2_color != 10 || f.u2_bold != 0x02BC ||
+      f.e_escapement != cppxls::core::FontEscapement::kSuperscript ||
+      f.e_underline != cppxls::core::FontUnderline::kDouble ||
+      f.u1_family != 3 || f.u1_charset != 134) {
     std::println("font fields wrong: name {} h {} attr {} col {} bold {} esc {}"
                  " ul {} fam {} cs {}",
-                 f.str_name, f.u2_height, f.u2_attr, f.u2_color, f.u2_bold,
-                 f.u2_escapement, f.u1_underline, f.u1_family, f.u1_charset);
+                 f.str_name, f.u2_height,
+                 static_cast<std::uint16_t>(f.e_attr), f.u2_color, f.u2_bold,
+                 static_cast<std::uint16_t>(f.e_escapement),
+                 static_cast<std::uint8_t>(f.e_underline), f.u1_family,
+                 f.u1_charset);
     return 1;
   }
   return 0;
@@ -2715,15 +2724,15 @@ auto font_case_workbook() -> cppxls::xls::WriteWorkbook {
   cppxls::xls::WriteFont font1;
   font1.str_name = "\xE5\xAE\x8B\xE4\xBD\x93";
   font1.u2_height = 240;
-  font1.u2_attr = 0x0002;
+  font1.e_attr = cppxls::core::FontAttr::kItalic;
   font1.u2_color = 10;
   font1.u2_bold = 0x02BC;
   font1.u1_charset = 134;
   font1.u1_family = 3;
   cppxls::xls::WriteFont font2;
   font2.str_name = "Calibri";
-  font2.u2_attr = 0x0008;
-  font2.u1_underline = 1;
+  font2.e_attr = static_cast<cppxls::core::FontAttr>(0x0008);
+  font2.e_underline = cppxls::core::FontUnderline::kSingle;
   wb.vec_fonts = {std::move(font0), std::move(font1), std::move(font2)};
   cppxls::xls::WriteSheet sheet;
   sheet.str_name = "S";
@@ -2759,24 +2768,29 @@ auto case_write_font_roundtrip() -> int {
   const cppxls::core::FontInfo& f1{wb2.vec_fonts[1]};
   const cppxls::core::FontInfo& f2{wb2.vec_fonts[2]};
   if (f0.str_name != "Arial" || f0.u2_height != 220 || f0.u2_color != 0x7FFF ||
-      f0.u2_bold != 0x0190 || f0.u2_attr != 0 || f0.u1_underline != 0 ||
+      f0.u2_bold != 0x0190 || f0.e_attr != cppxls::core::FontAttr::kNone ||
+      f0.e_underline != cppxls::core::FontUnderline::kNone ||
       f0.u1_family != 0 || f0.u1_charset != 0) {
     std::println("font0 wrong: {} {} {} {}", f0.str_name, f0.u2_height,
                  f0.u2_color, f0.u2_bold);
     return 1;
   }
   if (f1.str_name != "\xE5\xAE\x8B\xE4\xBD\x93" || f1.u2_height != 240 ||
-      f1.u2_attr != 0x0002 || f1.u2_color != 10 || f1.u2_bold != 0x02BC ||
-      f1.u1_charset != 134 || f1.u1_family != 3) {
+      f1.e_attr != cppxls::core::FontAttr::kItalic || f1.u2_color != 10 ||
+      f1.u2_bold != 0x02BC || f1.u1_charset != 134 || f1.u1_family != 3) {
     std::println("font1 wrong: {} {} {} {} {} {} {}", f1.str_name,
-                 f1.u2_height, f1.u2_attr, f1.u2_color, f1.u2_bold,
+                 f1.u2_height, static_cast<std::uint16_t>(f1.e_attr),
+                 f1.u2_color, f1.u2_bold,
                  f1.u1_charset, f1.u1_family);
     return 1;
   }
-  if (f2.str_name != "Calibri" || f2.u2_attr != 0x0008 ||
-      f2.u1_underline != 1 || f2.u2_bold != 0x0190) {
-    std::println("font2 wrong: {} {} {} {}", f2.str_name, f2.u2_attr,
-                 f2.u1_underline, f2.u2_bold);
+  if (f2.str_name != "Calibri" ||
+      f2.e_attr != static_cast<cppxls::core::FontAttr>(0x0008) ||
+      f2.e_underline != cppxls::core::FontUnderline::kSingle ||
+      f2.u2_bold != 0x0190) {
+    std::println("font2 wrong: {} {} {} {}", f2.str_name,
+                 static_cast<std::uint16_t>(f2.e_attr),
+                 static_cast<std::uint8_t>(f2.e_underline), f2.u2_bold);
     return 1;
   }
   if (wb2.vec_xfs.size() != 16 || wb2.vec_xfs[0].u2_font != 0 ||
@@ -2807,7 +2821,7 @@ auto case_write_font_roundtrip() -> int {
   if (pf0 == nullptr || pf0->str_name != "Arial" || pf1 == nullptr ||
       pf1->str_name != "\xE5\xAE\x8B\xE4\xBD\x93" || pf1->u2_bold != 0x02BC ||
       pf2 == nullptr || pf2->str_name != "Calibri" ||
-      pf2->u1_underline != 1) {
+      pf2->e_underline != cppxls::core::FontUnderline::kSingle) {
     std::println("cell_font wrong: {} {} {}",
                  pf0 ? pf0->str_name : "?", pf1 ? pf1->str_name : "?",
                  pf2 ? pf2->str_name : "?");
@@ -6829,10 +6843,12 @@ auto case_xlsx_bool_err() -> int {
   if (p_b1 == nullptr || !p_b1->b_bool || p_b1->fp8_value != 0.0) {
     return 1;
   }
-  if (p_c1 == nullptr || !p_c1->b_err || p_c1->u1_errcode != 0x07) {
+  if (p_c1 == nullptr || !p_c1->b_err
+      || p_c1->e_errcode != cppxls::core::CellErr::kDiv0) {
     return 1;
   }
-  if (p_d1 == nullptr || !p_d1->b_err || p_d1->u1_errcode != 0xFF) {
+  if (p_d1 == nullptr || !p_d1->b_err
+      || p_d1->e_errcode != cppxls::core::CellErr::kUnknown) {
     return 1;
   }
   return cppxls::core::cell_text(wb, *p_a1).str_value == "true" &&
@@ -7006,8 +7022,11 @@ auto case_xlsx_hidden() -> int {
     return 1;
   }
   const cppxls::core::Workbook wb{std::move(*res_wb)};
-  if (wb.vec_sheets.size() != 2 || wb.vec_sheets[1].u1_visibility != 1 ||
-      wb.vec_sheets[0].u1_visibility != 0) {
+  if (wb.vec_sheets.size() != 2 ||
+      wb.vec_sheets[1].e_visibility !=
+          cppxls::core::SheetVisibility::kHidden ||
+      wb.vec_sheets[0].e_visibility !=
+          cppxls::core::SheetVisibility::kVisible) {
     return 1;
   }
   return 0;
@@ -7023,7 +7042,7 @@ auto case_xlsx_active_tab() -> int {
   }
   const cppxls::core::Workbook wb{std::move(*res_wb)};
   return wb.u2_active_sheet == 1 &&
-                 wb.vec_sheets[1].u1_type == 0
+                 wb.vec_sheets[1].e_type == cppxls::core::SheetKind::kWorksheet
              ? 0
              : 1;
 }
@@ -7067,11 +7086,15 @@ auto case_xlsx_fonts() -> int {
     std::println("font0 wrong");
     return 1;
   }
-  if ((wb.vec_fonts[1].u2_attr & 0x0012) != 0x0012 ||
-      wb.vec_fonts[1].u1_underline != 2 ||
+  const cppxls::core::FontAttr ke_want{
+      cppxls::core::FontAttr::kItalic | cppxls::core::FontAttr::kStrike};
+  if ((wb.vec_fonts[1].e_attr & ke_want) != ke_want ||
+      wb.vec_fonts[1].e_underline != cppxls::core::FontUnderline::kDouble ||
       wb.vec_fonts[1].u2_height != 280) {
-    std::println("font1 wrong {:x} {} {}", wb.vec_fonts[1].u2_attr,
-                 wb.vec_fonts[1].u1_underline, wb.vec_fonts[1].u2_height);
+    std::println("font1 wrong {:x} {} {}",
+                 static_cast<std::uint16_t>(wb.vec_fonts[1].e_attr),
+                 static_cast<std::uint8_t>(wb.vec_fonts[1].e_underline),
+                 wb.vec_fonts[1].u2_height);
     return 1;
   }
   const auto res{cppxls::xlsx::parse_xlsx_worksheet(wb, 0)};
@@ -7189,44 +7212,18 @@ auto t_u32b(std::uint32_t u4_v) -> std::vector<std::byte> {
           static_cast<std::byte>((u4_v >> 24) & 0xFF)};
 }
 
-auto t_sha(int i_kind, std::span<const std::byte> sp_a,
+auto t_sha(cppxls::core::HashKind e_kind, std::span<const std::byte> sp_a,
            std::span<const std::byte> sp_b = {}) -> std::vector<std::byte> {
-  std::vector<std::byte> vec_out(i_kind == 64 ? 32 : (i_kind == 51 ? 20 : 64));
-  if (i_kind == 51) {
-    void* p_h{cppxls::core::botanc::sha1_new()};
-    cppxls::core::botanc::sha1_update(
-        p_h, reinterpret_cast<const std::uint8_t*>(sp_a.data()), sp_a.size());
-    if (!sp_b.empty()) {
-      cppxls::core::botanc::sha1_update(
-          p_h, reinterpret_cast<const std::uint8_t*>(sp_b.data()), sp_b.size());
-    }
-    cppxls::core::botanc::sha1_final(
-        p_h, reinterpret_cast<std::uint8_t*>(vec_out.data()));
-    cppxls::core::botanc::sha1_free(p_h);
-  } else if (i_kind == 64) {
-    void* p_h{cppxls::core::botanc::sha256_new()};
-    cppxls::core::botanc::sha256_update(
-        p_h, reinterpret_cast<const std::uint8_t*>(sp_a.data()), sp_a.size());
-    if (!sp_b.empty()) {
-      cppxls::core::botanc::sha256_update(
-          p_h, reinterpret_cast<const std::uint8_t*>(sp_b.data()), sp_b.size());
-    }
-    cppxls::core::botanc::sha256_final(
-        p_h, reinterpret_cast<std::uint8_t*>(vec_out.data()));
-    cppxls::core::botanc::sha256_free(p_h);
-  } else {
-    void* p_h{cppxls::core::botanc::sha512_new()};
-    cppxls::core::botanc::sha512_update(
-        p_h, reinterpret_cast<const std::uint8_t*>(sp_a.data()), sp_a.size());
-    if (!sp_b.empty()) {
-      cppxls::core::botanc::sha512_update(
-          p_h, reinterpret_cast<const std::uint8_t*>(sp_b.data()), sp_b.size());
-    }
-    cppxls::core::botanc::sha512_final(
-        p_h, reinterpret_cast<std::uint8_t*>(vec_out.data()));
-    cppxls::core::botanc::sha512_free(p_h);
+  cppxls::core::HashHandle up_h{cppxls::core::hash_new(e_kind)};
+  cppxls::core::hash_update(*up_h, sp_a);
+  if (!sp_b.empty()) {
+    cppxls::core::hash_update(*up_h, sp_b);
   }
-  return vec_out;
+  cppxls::core::HashDigest kd{};
+  cppxls::core::hash_final(*up_h, kd);
+  const std::span<const std::byte> sp_out{
+      std::span<const std::byte>{kd.arr}.first(kd.st_size)};
+  return {sp_out.begin(), sp_out.end()};
 }
 
 auto t_ecb(bool b_enc, std::span<const std::byte> sp_key,
@@ -7310,9 +7307,9 @@ constexpr std::array<std::byte, 8> kt_blk_key_val{
 
 auto t_spin(std::span<const std::byte> sp_pw, std::span<const std::byte> sp_salt,
             std::uint32_t u4_spin) -> std::vector<std::byte> {
-  std::vector<std::byte> vec_h{t_sha(512, sp_salt, sp_pw)};
+  std::vector<std::byte> vec_h{t_sha(cppxls::core::HashKind::kSha512, sp_salt, sp_pw)};
   for (std::uint32_t u4_i{0}; u4_i < u4_spin; ++u4_i) {
-    vec_h = t_sha(512, t_u32b(u4_i), vec_h);
+    vec_h = t_sha(cppxls::core::HashKind::kSha512, t_u32b(u4_i), vec_h);
   }
   return vec_h;
 }
@@ -7334,17 +7331,17 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
   const std::vector<std::byte> vec_h{
       t_spin(t_pw16(str_pw), vec_pw_salt, u4_spin)};
   const std::vector<std::byte> vec_k1{
-      t_sha(512, vec_h, std::span<const std::byte>{kt_blk_ver_in})};
+      t_sha(cppxls::core::HashKind::kSha512, vec_h, std::span<const std::byte>{kt_blk_ver_in})};
   const std::vector<std::byte> vec_k2{
-      t_sha(512, vec_h, std::span<const std::byte>{kt_blk_ver_val})};
+      t_sha(cppxls::core::HashKind::kSha512, vec_h, std::span<const std::byte>{kt_blk_ver_val})};
   const std::vector<std::byte> vec_k3{
-      t_sha(512, vec_h, std::span<const std::byte>{kt_blk_key_val})};
+      t_sha(cppxls::core::HashKind::kSha512, vec_h, std::span<const std::byte>{kt_blk_key_val})};
   const std::vector<std::byte> vec_enc_in{
       t_cbc_enc(std::span<const std::byte>{vec_k1}.first(32), vec_pw_salt,
                 vec_ver_in)};
   const std::vector<std::byte> vec_enc_val{t_cbc_enc(
       std::span<const std::byte>{vec_k2}.first(32), vec_pw_salt,
-      t_sha(512, vec_ver_in))};
+      t_sha(cppxls::core::HashKind::kSha512, vec_ver_in))};
   const std::vector<std::byte> vec_enc_key{t_cbc_enc(
       std::span<const std::byte>{vec_k3}.first(32), vec_pw_salt, vec_secret)};
 
@@ -7356,7 +7353,7 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
   }
   for (std::size_t st_off{0}; st_off < sp_zip.size(); st_off += 4096) {
     const std::vector<std::byte> vec_iv{t_sha(
-        512, vec_key_salt, t_u32b(static_cast<std::uint32_t>(st_off / 4096)))};
+        cppxls::core::HashKind::kSha512, vec_key_salt, t_u32b(static_cast<std::uint32_t>(st_off / 4096)))};
     fn_bb_raw(pkg, t_cbc_enc(
         std::span<const std::byte>{vec_secret}.first(
             std::min<std::size_t>(vec_secret.size(), 32)),
@@ -7411,7 +7408,7 @@ auto t_std_ole(std::span<const std::byte> sp_zip, std::string_view str_pw)
   }
   const std::vector<std::byte> vec_key{*res_key};
   const std::vector<std::byte> vec_enc_ver{t_ecb(true, vec_key, vec_ver)};
-  std::vector<std::byte> vec_hash{t_sha(51, vec_ver)};
+  std::vector<std::byte> vec_hash{t_sha(cppxls::core::HashKind::kSha1, vec_ver)};
   vec_hash.resize(32, std::byte{0});
   const std::vector<std::byte> vec_enc_hash{t_ecb(true, vec_key, vec_hash)};
 
@@ -7655,7 +7652,8 @@ auto case_xlsx_seq_types() -> int {
     return 1;
   }
   const auto c4{cppxls::xlsx::seq_cell_next(stream)};
-  if (!c4 || !*c4 || !(*c4)->b_err || (*c4)->u1_errcode != 0x07) {
+  if (!c4 || !*c4 || !(*c4)->b_err
+      || (*c4)->e_errcode != cppxls::core::CellErr::kDiv0) {
     return 1;
   }
   const auto c5{cppxls::xlsx::seq_cell_next(stream)};
@@ -8182,11 +8180,11 @@ auto case_xlsx_write_types() -> int {
       cppxls::xlsx::WriteCell{.u4_row = 1,
                               .u4_col = 2,
                               .e_kind = cppxls::xlsx::WriteKind::eError,
-                              .u1_errcode = 0x07},
+                              .e_errcode = cppxls::core::CellErr::kDiv0},
       cppxls::xlsx::WriteCell{.u4_row = 1,
                               .u4_col = 3,
                               .e_kind = cppxls::xlsx::WriteKind::eError,
-                              .u1_errcode = 0x2B},
+                              .e_errcode = cppxls::core::CellErr::kGettingData},
       cppxls::xlsx::WriteCell{.u4_row = 2,
                               .u4_col = 0,
                               .e_kind = cppxls::xlsx::WriteKind::eText,
@@ -8236,11 +8234,13 @@ auto case_xlsx_write_types() -> int {
     std::println("bool false wrong");
     return 1;
   }
-  if (p_div == nullptr || !p_div->b_err || p_div->u1_errcode != 0x07) {
+  if (p_div == nullptr || !p_div->b_err
+      || p_div->e_errcode != cppxls::core::CellErr::kDiv0) {
     std::println("error div wrong");
     return 1;
   }
-  if (p_get == nullptr || !p_get->b_err || p_get->u1_errcode != 0x2B) {
+  if (p_get == nullptr || !p_get->b_err
+      || p_get->e_errcode != cppxls::core::CellErr::kGettingData) {
     std::println("error getting wrong");
     return 1;
   }
@@ -8264,12 +8264,12 @@ auto case_xlsx_write_structure() -> int {
                                                .fp8_value = 2.5}};
   cppxls::xlsx::WriteSheet sheet_b;
   sheet_b.str_name = "隐藏表";
-  sheet_b.u1_visibility = 1;
+  sheet_b.e_visibility = cppxls::core::SheetVisibility::kHidden;
   sheet_b.vec_cells = {cppxls::xlsx::WriteCell{.u4_row = 1, .u4_col = 1,
                                                .fp8_value = 7.0}};
   cppxls::xlsx::WriteSheet sheet_c;
   sheet_c.str_name = "深度隐藏";
-  sheet_c.u1_visibility = 2;
+  sheet_c.e_visibility = cppxls::core::SheetVisibility::kVeryHidden;
   wb.vec_sheets = {sheet_a, sheet_b, sheet_c};
   const auto res{cppxls::xlsx::write_workbook_bytes(wb)};
   if (!res) {
@@ -8283,11 +8283,14 @@ auto case_xlsx_write_structure() -> int {
   const cppxls::core::Workbook wb2{std::move(*res_wb2)};
   if (!wb2.b_1904 || wb2.vec_sheets.size() != 3 ||
       wb2.vec_sheets[0].str_name != "总表" ||
-      wb2.vec_sheets[0].u1_visibility != 0 ||
+      wb2.vec_sheets[0].e_visibility !=
+          cppxls::core::SheetVisibility::kVisible ||
       wb2.vec_sheets[1].str_name != "隐藏表" ||
-      wb2.vec_sheets[1].u1_visibility != 1 ||
+      wb2.vec_sheets[1].e_visibility !=
+          cppxls::core::SheetVisibility::kHidden ||
       wb2.vec_sheets[2].str_name != "深度隐藏" ||
-      wb2.vec_sheets[2].u1_visibility != 2) {
+      wb2.vec_sheets[2].e_visibility !=
+          cppxls::core::SheetVisibility::kVeryHidden) {
     std::println("globals wrong");
     return 1;
   }
@@ -8366,7 +8369,8 @@ auto case_xlsx_write_invalid() -> int {
     return 1;
   }
   wb_bad = wb_ok;
-  wb_bad.vec_sheets[0].u1_visibility = 3;
+  wb_bad.vec_sheets[0].e_visibility =
+      static_cast<cppxls::core::SheetVisibility>(3);
   if (!write_rejects(wb_bad)) {
     std::println("bad visibility accepted");
     return 1;
@@ -8392,7 +8396,8 @@ auto case_xlsx_write_invalid() -> int {
   }
   wb_bad = wb_ok;
   wb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eError;
-  wb_bad.vec_sheets[0].vec_cells[0].u1_errcode = 0x99;
+  wb_bad.vec_sheets[0].vec_cells[0].e_errcode =
+      static_cast<cppxls::core::CellErr>(0x99);
   if (!write_rejects(wb_bad)) {
     std::println("bad error code accepted");
     return 1;
@@ -11238,11 +11243,11 @@ auto case_xlsx_read_semantics() -> int {
       for (std::size_t st_i{0}; st_i < karr_col_flag_rows.size(); ++st_i) {
         const cppxls::core::ColInfoRec& info{res_ws->vec_colinfo[st_i]};
         const std::uint16_t ku2_want{karr_col_flag_rows[st_i].u2_want};
-        if (info.u2_flags != ku2_want) {
+        if (info.e_flags != static_cast<cppxls::core::ColFlags>(ku2_want)) {
           std::println(std::cerr,
                        "full mode {} col flags {}: got {:#06x} want {:#06x}",
                        kstr_mode, karr_col_flag_rows[st_i].str_label,
-                       info.u2_flags, ku2_want);
+                       static_cast<std::uint16_t>(info.e_flags), ku2_want);
           b_ok = false;
         }
       }

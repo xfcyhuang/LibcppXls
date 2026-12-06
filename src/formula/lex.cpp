@@ -35,11 +35,11 @@ namespace {
 
 [[nodiscard]] auto fn_lex_error(std::string_view str_in, std::size_t& st_i)
     -> core::Result<Tok> {
-  const auto o_code{[&]() -> std::optional<std::uint8_t> {
+  const auto o_code{[&]() -> std::optional<core::CellErr> {
     for (std::uint16_t u2_n{0}; u2_n <= 0x7F; ++u2_n) {
-      const auto o_text{err_text(static_cast<std::uint8_t>(u2_n))};
+      const auto o_text{err_text(static_cast<core::CellErr>(u2_n))};
       if (o_text && str_in.substr(st_i, o_text->size()) == *o_text) {
-        return static_cast<std::uint8_t>(u2_n);
+        return static_cast<core::CellErr>(u2_n);
       }
     }
     return std::nullopt;
@@ -50,7 +50,7 @@ namespace {
   }
   const auto o_text{err_text(*o_code)};
   st_i += o_text->size();
-  return Tok{.e_kind = Tok::E::kErr, .u1_err = *o_code};
+  return Tok{.e_kind = Tok::E::kErr, .e_err = *o_code};
 }
 
 [[nodiscard]] auto fn_lex_number(std::string_view str_in, std::size_t& st_i)

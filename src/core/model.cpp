@@ -4,6 +4,46 @@ import std;
 
 namespace cppxls::core {
 
+auto operator|(FontAttr e_a, FontAttr e_b) -> FontAttr {
+  return static_cast<FontAttr>(static_cast<std::uint16_t>(e_a) |
+                               static_cast<std::uint16_t>(e_b));
+}
+
+auto operator|=(FontAttr& e_a, FontAttr e_b) -> FontAttr& {
+  e_a = e_a | e_b;
+  return e_a;
+}
+
+auto operator&(FontAttr e_a, FontAttr e_b) -> FontAttr {
+  return static_cast<FontAttr>(static_cast<std::uint16_t>(e_a) &
+                               static_cast<std::uint16_t>(e_b));
+}
+
+auto operator&=(FontAttr& e_a, FontAttr e_b) -> FontAttr& {
+  e_a = e_a & e_b;
+  return e_a;
+}
+
+auto operator|(ColFlags e_a, ColFlags e_b) -> ColFlags {
+  return static_cast<ColFlags>(static_cast<std::uint16_t>(e_a) |
+                               static_cast<std::uint16_t>(e_b));
+}
+
+auto operator|=(ColFlags& e_a, ColFlags e_b) -> ColFlags& {
+  e_a = e_a | e_b;
+  return e_a;
+}
+
+auto operator&(ColFlags e_a, ColFlags e_b) -> ColFlags {
+  return static_cast<ColFlags>(static_cast<std::uint16_t>(e_a) &
+                               static_cast<std::uint16_t>(e_b));
+}
+
+auto operator&=(ColFlags& e_a, ColFlags e_b) -> ColFlags& {
+  e_a = e_a & e_b;
+  return e_a;
+}
+
 auto workbook_set_attachment(Workbook& wb, void* p_state,
                              std::function<void(void*)> fn_release) -> void {
   wb.up_attachment = FormatAttachment{p_state, std::move(fn_release)};

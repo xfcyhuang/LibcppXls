@@ -37,13 +37,13 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
         if (kFp >= 0.0 && kFp <= 65535.0 &&
             kFp == std::floor(kFp) &&
             kFp == static_cast<double>(static_cast<std::int64_t>(kFp))) {
-          core::u1_put(out, ku1_ptg_int);
+          core::u1_put(out, static_cast<std::uint8_t>(Ptg::kInt));
           core::u2_put(
               out, static_cast<std::uint16_t>(static_cast<std::int64_t>(kFp)));
           vec_stack.pop_back();
           continue;
         }
-        core::u1_put(out, ku1_ptg_num);
+        core::u1_put(out, static_cast<std::uint8_t>(Ptg::kNum));
         core::f8_put(out, kFp);
         vec_stack.pop_back();
         continue;
@@ -54,7 +54,7 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
           return core::fail(core::ErrorCode::kInvalid,
                             "formula string literal too long");
         }
-        core::u1_put(out, ku1_ptg_str);
+        core::u1_put(out, static_cast<std::uint8_t>(Ptg::kStr));
         core::u1_put(out, static_cast<std::uint8_t>(str16.size()));
         core::u1_put(out, 0x01);
         core::u16s_put(out, str16);
@@ -62,22 +62,22 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
         continue;
       }
       case Ast::E::kBool:
-        core::u1_put(out, ku1_ptg_bool);
+        core::u1_put(out, static_cast<std::uint8_t>(Ptg::kBool));
         core::u1_put(out, ast_node.b_bool ? 1 : 0);
         vec_stack.pop_back();
         continue;
       case Ast::E::kErr:
-        core::u1_put(out, ku1_ptg_err);
-        core::u1_put(out, ast_node.u1_err);
+        core::u1_put(out, static_cast<std::uint8_t>(Ptg::kErr));
+        core::u1_put(out, static_cast<std::uint8_t>(ast_node.e_err));
         vec_stack.pop_back();
         continue;
       case Ast::E::kMissArg:
-        core::u1_put(out, ku1_ptg_missarg);
+        core::u1_put(out, static_cast<std::uint8_t>(Ptg::kMissarg));
         vec_stack.pop_back();
         continue;
       case Ast::E::kRef: {
         const auto [ku2_rw, ku2_cl] = ref_word_flags(ast_node.ref_a);
-        core::u1_put(out, 0x24);
+        core::u1_put(out, static_cast<std::uint8_t>(Ptg::kRefReference));
         core::u2_put(out, ku2_rw);
         core::u2_put(out, ku2_cl);
         vec_stack.pop_back();
@@ -86,7 +86,7 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
       case Ast::E::kRange: {
         const auto [ku2_rw1, ku2_cl1] = ref_word_flags(ast_node.ref_a);
         const auto [ku2_rw2, ku2_cl2] = ref_word_flags(ast_node.ref_b);
-        core::u1_put(out, 0x25);
+        core::u1_put(out, static_cast<std::uint8_t>(Ptg::kAreaReference));
         core::u2_put(out, ku2_rw1);
         core::u2_put(out, ku2_rw2);
         core::u2_put(out, ku2_cl1);
@@ -101,7 +101,7 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
               Frame{ast_node.vec_args[ku4_step], 0});
           continue;
         }
-        core::u1_put(out, 0x42);
+        core::u1_put(out, static_cast<std::uint8_t>(Ptg::kFuncVarValue));
         core::u1_put(out, static_cast<std::uint8_t>(ast_node.vec_args.size()));
         core::u2_put(out, ast_node.u2_func);
         vec_stack.pop_back();
@@ -118,16 +118,16 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
         }
         switch (ast_node.e_kind) {
           case Ast::E::kUnPos:
-            core::u1_put(out, ku1_ptg_uplus);
+            core::u1_put(out, static_cast<std::uint8_t>(Ptg::kUplus));
             break;
           case Ast::E::kUnNeg:
-            core::u1_put(out, ku1_ptg_uminus);
+            core::u1_put(out, static_cast<std::uint8_t>(Ptg::kUminus));
             break;
           case Ast::E::kPct:
-            core::u1_put(out, ku1_ptg_percent);
+            core::u1_put(out, static_cast<std::uint8_t>(Ptg::kPercent));
             break;
           default:
-            core::u1_put(out, ku1_ptg_paren);
+            core::u1_put(out, static_cast<std::uint8_t>(Ptg::kParen));
             break;
         }
         vec_stack.pop_back();
@@ -144,7 +144,7 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
           vec_stack.push_back(Frame{ast_node.vec_kids.back(), 0});
           continue;
         }
-        core::u1_put(out, ast_node.u1_op);
+        core::u1_put(out, static_cast<std::uint8_t>(ast_node.e_op));
         vec_stack.pop_back();
         continue;
       }

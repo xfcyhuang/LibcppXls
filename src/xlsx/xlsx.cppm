@@ -5,9 +5,14 @@ import cppxls.core;
 
 export namespace cppxls::xlsx {
 
+enum class ZipMethod : std::uint16_t {
+  kStore = 0,
+  kDeflate = 8,
+};
+
 struct ZipEntry {
   std::string str_name;
-  std::uint16_t u2_method{0};
+  ZipMethod e_method{ZipMethod::kStore};
   std::uint32_t u4_crc{0};
   std::uint32_t u4_size_comp{0};
   std::uint32_t u4_size_uncomp{0};
@@ -75,7 +80,7 @@ struct SeqCell {
   double fp8_value{0.0};
   std::string_view str_text{};
   std::string_view str_formula{};
-  std::uint8_t u1_errcode{0};
+  core::CellErr e_errcode{core::CellErr::kNull};
   std::uint16_t u2_xf{0};
   bool b_bool{false};
   bool b_err{false};
@@ -135,12 +140,12 @@ struct WriteCell {
   WriteKind e_kind{WriteKind::eNumber};
   double fp8_value{0.0};
   std::string str_text{};
-  std::uint8_t u1_errcode{0};
+  core::CellErr e_errcode{core::CellErr::kNull};
 };
 
 struct WriteSheet {
   std::string str_name{};
-  std::uint8_t u1_visibility{0};
+  core::SheetVisibility e_visibility{core::SheetVisibility::kVisible};
   std::vector<WriteCell> vec_cells{};
 };
 

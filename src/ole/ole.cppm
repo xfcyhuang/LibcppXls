@@ -5,9 +5,18 @@ import cppxls.core;
 
 export namespace cppxls::ole {
 
+enum class OleEntryKind : std::uint8_t {
+  kInvalid = 0x00,
+  kStorage = 0x01,
+  kStream = 0x02,
+  kLockBytes = 0x03,
+  kProperty = 0x04,
+  kRoot = 0x05,
+};
+
 struct OleEntry {
   std::string str_name;
-  std::uint8_t u1_type{0};
+  OleEntryKind e_type{OleEntryKind::kInvalid};
   std::uint32_t u4_start{0};
   std::uint64_t u8_size{0};
 };

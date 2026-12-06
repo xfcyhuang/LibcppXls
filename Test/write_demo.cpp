@@ -14,14 +14,14 @@ auto fixture() -> cppxls::xls::WriteWorkbook {
   cppxls::xls::WriteFont font_title;
   font_title.str_name = "\xE5\xAE\x8B\xE4\xBD\x93";
   font_title.u2_height = 280;
-  font_title.u2_attr = 0x0002;
+  font_title.e_attr = cppxls::core::FontAttr::kItalic;
   font_title.u2_bold = 0x02BC;
   font_title.u1_charset = 134;
   font_title.u1_family = 3;
   cppxls::xls::WriteFont font_note;
   font_note.str_name = "Calibri";
-  font_note.u2_attr = 0x0008;
-  font_note.u1_underline = 1;
+  font_note.e_attr = static_cast<cppxls::core::FontAttr>(0x0008);
+  font_note.e_underline = cppxls::core::FontUnderline::kSingle;
   wb.vec_fonts = {std::move(font_body), std::move(font_title),
                   std::move(font_note)};
   cppxls::xls::WriteSheet sheet_data;

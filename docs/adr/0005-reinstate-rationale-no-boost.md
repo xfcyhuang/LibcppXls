@@ -15,7 +15,7 @@ ADR-0002 把旧 ADR 表整表删除且不迁移，`cpp26.md` 要求的「自研�
 | 小端读写助手 | 只有原语（`memcpy`、`byteswap`、`endian`），集中的助手是薄封装，内部实现改用 std 原语 | std 已覆盖，不引入 `boost::endian` |
 | 手写用例调度（不引入 Catch2 / GTest） | `cpp26.md` 对测试框架是推荐而非强制 | 同左 |
 
-Botan 薄封装是 C ABI 垫层：句柄以裸指针在工厂函数返回值处交出，属 `cpp26.md` 允许与 C 接口交接的场景；库内其余资源一律 `unique_ptr`。
+Botan 薄封装是 C ABI 垫层：摘要句柄是不完整类型 `HashCtx` 加 `std::unique_ptr`（删除器 `HashCtxFree` 只含 `operator()`），Botan 对象只出现在垫层的完整定义里，调用方只见到 `cppxls::core::HashHandle`；算法种类是枚举 `HashKind`，创建、更新、取摘要各只有一个入口（`hash_new`、`hash_update`、`hash_final`），种类到算法名与摘要长度放在垫层的一张表里——新增一种摘要只改 `core.cppm` 的 `HashKind` 与 `botan.cpp` 的表各一处；表尾的静态断言锁住表的行数与最后一个成员的序号，在中间插入成员、改动取值、只加表行不加成员三种情形都会编译失败，在末尾加成员却忘了加表行的情形拦不住。AES 与 RC4 的句柄仍以裸指针 `void*` 在工厂函数返回值处交出，属 `cpp26.md` 允许与 C 接口交接的场景；库内其余资源一律 `unique_ptr`。
 
 ## Considered Options
 

@@ -91,7 +91,7 @@ auto zip_open_owned(std::vector<std::byte> vec_data) -> core::Result<ZipFile> {
       return core::fail(core::ErrorCode::kParse, "zip: entry overruns file");
     }
     ZipEntry entry;
-    entry.u2_method = fn_u2(sp, st_pos + 10);
+    entry.e_method = static_cast<ZipMethod>(fn_u2(sp, st_pos + 10));
     entry.u4_crc = fn_u4(sp, st_pos + 16);
     entry.u4_size_comp = fn_u4(sp, st_pos + 20);
     entry.u4_size_uncomp = fn_u4(sp, st_pos + 24);
@@ -155,13 +155,13 @@ auto zip_read(const ZipFile& zf, const ZipEntry& entry)
       sp.subspan(st_data, entry.u4_size_comp)};
   std::vector<std::byte> vec_out(entry.u4_size_uncomp);
   const std::span<const std::byte> sp_out{vec_out};
-  if (entry.u2_method == 0) {
+  if (entry.e_method == ZipMethod::kStore) {
     if (entry.u4_size_comp != entry.u4_size_uncomp) {
       return core::fail(core::ErrorCode::kParse,
                         "zip: stored size mismatch");
     }
     std::copy(sp_comp.begin(), sp_comp.end(), vec_out.begin());
-  } else if (entry.u2_method == 8) {
+  } else if (entry.e_method == ZipMethod::kDeflate) {
     z_stream stm{};
     stm.next_in = reinterpret_cast<Bytef*>(
         const_cast<std::byte*>(sp_comp.data()));

@@ -50,32 +50,32 @@ struct A1Ref {
   return A1Ref{u4_row - 1, u4_col - 1};
 }
 
-[[nodiscard]] auto fn_err_code(std::string_view str_err) -> std::uint8_t {
+[[nodiscard]] auto fn_err_code(std::string_view str_err) -> core::CellErr {
   if (str_err == "#NULL!") {
-    return 0x00;
+    return core::CellErr::kNull;
   }
   if (str_err == "#DIV/0!") {
-    return 0x07;
+    return core::CellErr::kDiv0;
   }
   if (str_err == "#VALUE!") {
-    return 0x0F;
+    return core::CellErr::kValue;
   }
   if (str_err == "#REF!") {
-    return 0x17;
+    return core::CellErr::kRef;
   }
   if (str_err == "#NAME?") {
-    return 0x1D;
+    return core::CellErr::kName;
   }
   if (str_err == "#NUM!") {
-    return 0x24;
+    return core::CellErr::kNum;
   }
   if (str_err == "#N/A") {
-    return 0x2A;
+    return core::CellErr::kNA;
   }
   if (str_err == "#GETTING_DATA") {
-    return 0x2B;
+    return core::CellErr::kGettingData;
   }
-  return 0xFF;
+  return core::CellErr::kUnknown;
 }
 
 [[nodiscard]] auto fn_attr_set(const core::XmlCursor& cur,
@@ -207,7 +207,7 @@ struct CellParts {
   } else if (str_type == "e") {
     cell.e_id = core::Record::kBoolErr;
     cell.b_err = true;
-    cell.u1_errcode = fn_err_code(str_v);
+    cell.e_errcode = fn_err_code(str_v);
   } else {
     if (!str_v.empty()) {
       double fp_val{0.0};
@@ -474,13 +474,13 @@ struct SheetWalk {
               *opt_width * 256.0 + 0.5, 65535.0));
         }
         if (fn_attr_set(cur, "hidden")) {
-          info.u2_flags |= 0x0001;
+          info.e_flags |= core::ColFlags::kHidden;
         }
         if (fn_attr_set(cur, "customWidth")) {
-          info.u2_flags |= 0x0002;
+          info.e_flags |= core::ColFlags::kUserSet;
         }
         if (fn_attr_set(cur, "bestFit")) {
-          info.u2_flags |= 0x0004;
+          info.e_flags |= core::ColFlags::kBestFit;
         }
         ws.vec_colinfo.push_back(info);
       }

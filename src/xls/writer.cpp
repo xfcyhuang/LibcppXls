@@ -79,11 +79,11 @@ auto font_rec(const WriteFont& font) -> core::Result<std::vector<std::byte>> {
   }
   OutBytes body;
   core::u2_put(body, font.u2_height);
-  core::u2_put(body, font.u2_attr);
+  core::u2_put(body, static_cast<std::uint16_t>(font.e_attr));
   core::u2_put(body, font.u2_color);
   core::u2_put(body, font.u2_bold);
-  core::u2_put(body, font.u2_escapement);
-  core::u1_put(body, font.u1_underline);
+  core::u2_put(body, static_cast<std::uint16_t>(font.e_escapement));
+  core::u1_put(body, static_cast<std::uint8_t>(font.e_underline));
   core::u1_put(body, font.u1_family);
   core::u1_put(body, font.u1_charset);
   core::u1_put(body, 0);
@@ -514,8 +514,9 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
   for (std::size_t st_s{0}; st_s < vec_names.size(); ++st_s) {
     OutBytes bs;
     core::u4_put(bs, vec_positions[st_s]);
-    core::u1_put(bs, 0);
-    core::u1_put(bs, 0);
+    core::u1_put(
+        bs, static_cast<std::uint8_t>(core::SheetVisibility::kVisible));
+    core::u1_put(bs, static_cast<std::uint8_t>(core::SheetKind::kWorksheet));
     core::u1_put(bs, static_cast<std::uint8_t>(vec_names[st_s].size()));
     core::u1_put(bs, 0x01);
     core::u16s_put(bs, vec_names[st_s]);

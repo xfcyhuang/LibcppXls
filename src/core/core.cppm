@@ -76,21 +76,57 @@ enum class Record : std::uint16_t {
 
 constexpr std::uint32_t kU4SstNone{0xFFFFFFFF};
 
+enum class SheetKind : std::uint8_t {
+  kWorksheet = 0x00,
+  kChart = 0x02,
+};
+
+enum class SheetVisibility : std::uint8_t {
+  kVisible = 0x00,
+  kHidden = 0x01,
+  kVeryHidden = 0x02,
+};
+
 struct SheetInfo {
   std::string str_name;
   std::uint32_t u4_filepos{0};
-  std::uint8_t u1_type{0};
-  std::uint8_t u1_visibility{0};
+  SheetKind e_type{SheetKind::kWorksheet};
+  SheetVisibility e_visibility{SheetVisibility::kVisible};
+};
+
+enum class FontAttr : std::uint16_t {
+  kNone = 0x0000,
+  kItalic = 0x0002,
+  kStrike = 0x0010,
+  kOutline = 0x0020,
+  kShadow = 0x0040,
+};
+
+[[nodiscard]] auto operator|(FontAttr e_a, FontAttr e_b) -> FontAttr;
+auto operator|=(FontAttr& e_a, FontAttr e_b) -> FontAttr&;
+[[nodiscard]] auto operator&(FontAttr e_a, FontAttr e_b) -> FontAttr;
+auto operator&=(FontAttr& e_a, FontAttr e_b) -> FontAttr&;
+
+enum class FontUnderline : std::uint8_t {
+  kNone = 0x00,
+  kSingle = 0x01,
+  kDouble = 0x02,
+};
+
+enum class FontEscapement : std::uint16_t {
+  kNone = 0x0000,
+  kSuperscript = 0x0001,
+  kSubscript = 0x0002,
 };
 
 struct FontInfo {
   std::string str_name;
   std::uint16_t u2_height{0};
-  std::uint16_t u2_attr{0};
+  FontAttr e_attr{FontAttr::kNone};
   std::uint16_t u2_color{0};
   std::uint16_t u2_bold{0};
-  std::uint16_t u2_escapement{0};
-  std::uint8_t u1_underline{0};
+  FontEscapement e_escapement{FontEscapement::kNone};
+  FontUnderline e_underline{FontUnderline::kNone};
   std::uint8_t u1_family{0};
   std::uint8_t u1_charset{0};
 };
@@ -103,6 +139,18 @@ struct FormatInfo {
 struct XfInfo {
   std::uint16_t u2_font{0};
   std::uint16_t u2_format{0};
+};
+
+enum class CellErr : std::uint8_t {
+  kNull = 0x00,
+  kDiv0 = 0x07,
+  kValue = 0x0F,
+  kRef = 0x17,
+  kName = 0x1D,
+  kNum = 0x24,
+  kNA = 0x2A,
+  kGettingData = 0x2B,
+  kUnknown = 0xFF,
 };
 
 struct Cell {
@@ -118,7 +166,7 @@ struct Cell {
   std::uint32_t u4_rowspan{0};
   bool b_bool{false};
   bool b_err{false};
-  std::uint8_t u1_errcode{0};
+  CellErr e_errcode{CellErr::kNull};
 };
 
 struct RowData {
@@ -126,12 +174,24 @@ struct RowData {
   std::vector<Cell> vec_cells;
 };
 
+enum class ColFlags : std::uint16_t {
+  kNone = 0x0000,
+  kHidden = 0x0001,
+  kUserSet = 0x0002,
+  kBestFit = 0x0004,
+};
+
+[[nodiscard]] auto operator|(ColFlags e_a, ColFlags e_b) -> ColFlags;
+auto operator|=(ColFlags& e_a, ColFlags e_b) -> ColFlags&;
+[[nodiscard]] auto operator&(ColFlags e_a, ColFlags e_b) -> ColFlags;
+auto operator&=(ColFlags& e_a, ColFlags e_b) -> ColFlags&;
+
 struct ColInfoRec {
   std::uint16_t u2_first{0};
   std::uint16_t u2_last{0};
   std::uint16_t u2_width{0};
   std::uint16_t u2_xf{0};
-  std::uint16_t u2_flags{0};
+  ColFlags e_flags{ColFlags::kNone};
 };
 
 struct Worksheet {
@@ -386,29 +446,39 @@ enum class OoxmlCryptKind : std::uint8_t {
                                       std::uint32_t u4_keybits,
                                       std::string_view str_password)
     -> Result<std::vector<std::byte>>;
+
+enum class HashKind : std::uint8_t {
+  kMd5,
+  kSha1,
+  kSha256,
+  kSha512,
+};
+
+inline constexpr std::size_t kStHashDigestMax{64};
+
+struct HashCtx;
+
+struct HashCtxFree {
+  auto operator()(HashCtx* p_ctx) const noexcept -> void;
+};
+
+using HashHandle = std::unique_ptr<HashCtx, HashCtxFree>;
+
+struct HashDigest {
+  std::array<std::byte, kStHashDigestMax> arr{};
+  std::size_t st_size{0};
+};
+
+[[nodiscard]] auto hash_size(HashKind e_kind) -> std::size_t;
+
+[[nodiscard]] auto hash_new(HashKind e_kind) -> HashHandle;
+
+auto hash_update(HashCtx& ctx, std::span<const std::byte> sp_data) -> void;
+
+auto hash_final(HashCtx& ctx, HashDigest& dig) -> void;
 }
 
 export namespace cppxls::core::botanc {
-
-[[nodiscard]] void* md5_new();
-void md5_free(void* p_ctx);
-void md5_update(void* p_ctx, const std::uint8_t* p_data, std::size_t st_len);
-void md5_final(void* p_ctx, std::uint8_t* p_out16);
-
-[[nodiscard]] void* sha1_new();
-void sha1_free(void* p_ctx);
-void sha1_update(void* p_ctx, const std::uint8_t* p_data, std::size_t st_len);
-void sha1_final(void* p_ctx, std::uint8_t* p_out20);
-
-[[nodiscard]] void* sha256_new();
-void sha256_free(void* p_ctx);
-void sha256_update(void* p_ctx, const std::uint8_t* p_data, std::size_t st_len);
-void sha256_final(void* p_ctx, std::uint8_t* p_out32);
-
-[[nodiscard]] void* sha512_new();
-void sha512_free(void* p_ctx);
-void sha512_update(void* p_ctx, const std::uint8_t* p_data, std::size_t st_len);
-void sha512_final(void* p_ctx, std::uint8_t* p_out64);
 
 [[nodiscard]] void* aes_new(const std::uint8_t* p_key, std::size_t st_key_len);
 void aes_free(void* p_ctx);

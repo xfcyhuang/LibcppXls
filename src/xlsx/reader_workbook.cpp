@@ -190,11 +190,11 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
           core::SheetInfo info;
           info.str_name = opt_name ? std::move(*opt_name) : std::string{};
           if (opt_state && *opt_state == "hidden") {
-            info.u1_visibility = 1;
+            info.e_visibility = core::SheetVisibility::kHidden;
           } else if (opt_state && *opt_state == "veryHidden") {
-            info.u1_visibility = 2;
+            info.e_visibility = core::SheetVisibility::kVeryHidden;
           }
-          info.u1_type = 2;
+          info.e_type = core::SheetKind::kChart;
           wb.vec_sheets.push_back(std::move(info));
           vec_ids.push_back(*opt_id);
         }
@@ -339,27 +339,27 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
         }
       } else if (str_name == "i") {
         if (fn_attr_flag(cur, "val")) {
-          font.u2_attr |= 0x0002;
+          font.e_attr |= core::FontAttr::kItalic;
         }
       } else if (str_name == "strike") {
         if (fn_attr_flag(cur, "val")) {
-          font.u2_attr |= 0x0010;
+          font.e_attr |= core::FontAttr::kStrike;
         }
       } else if (str_name == "outline") {
         if (fn_attr_flag(cur, "val")) {
-          font.u2_attr |= 0x0020;
+          font.e_attr |= core::FontAttr::kOutline;
         }
       } else if (str_name == "shadow") {
         if (fn_attr_flag(cur, "val")) {
-          font.u2_attr |= 0x0040;
+          font.e_attr |= core::FontAttr::kShadow;
         }
       } else if (str_name == "u") {
         const auto opt_val{core::xml_attr(cur, "val")};
         if (opt_val && (*opt_val == "double" || *opt_val == "doubleAccounting")) {
-          font.u1_underline = 2;
+          font.e_underline = core::FontUnderline::kDouble;
         } else if (!opt_val || *opt_val == "single" ||
                    *opt_val == "singleAccounting") {
-          font.u1_underline = 1;
+          font.e_underline = core::FontUnderline::kSingle;
         }
       } else if (str_name == "family") {
         std::optional<std::uint32_t> opt_val;
@@ -382,9 +382,9 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
       } else if (str_name == "vertAlign") {
         const auto opt_val{core::xml_attr(cur, "val")};
         if (opt_val && *opt_val == "superscript") {
-          font.u2_escapement = 1;
+          font.e_escapement = core::FontEscapement::kSuperscript;
         } else if (opt_val && *opt_val == "subscript") {
-          font.u2_escapement = 2;
+          font.e_escapement = core::FontEscapement::kSubscript;
         }
       }
     }
@@ -750,7 +750,7 @@ auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
     const auto it_type{map_types.find(it_find->second)};
     if (it_type != map_types.end() &&
         it_type->second.ends_with("worksheet+xml")) {
-      wb.vec_sheets[vec_parts.size()].u1_type = 0;
+      wb.vec_sheets[vec_parts.size()].e_type = core::SheetKind::kWorksheet;
     }
     vec_parts.push_back(it_find->second);
   }

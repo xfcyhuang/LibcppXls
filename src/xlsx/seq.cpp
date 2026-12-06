@@ -449,23 +449,23 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
     cell.e_id = core::Record::kBoolErr;
     cell.b_err = true;
     if (str_v == "#NULL!") {
-      cell.u1_errcode = 0x00;
+      cell.e_errcode = core::CellErr::kNull;
     } else if (str_v == "#DIV/0!") {
-      cell.u1_errcode = 0x07;
+      cell.e_errcode = core::CellErr::kDiv0;
     } else if (str_v == "#VALUE!") {
-      cell.u1_errcode = 0x0F;
+      cell.e_errcode = core::CellErr::kValue;
     } else if (str_v == "#REF!") {
-      cell.u1_errcode = 0x17;
+      cell.e_errcode = core::CellErr::kRef;
     } else if (str_v == "#NAME?") {
-      cell.u1_errcode = 0x1D;
+      cell.e_errcode = core::CellErr::kName;
     } else if (str_v == "#NUM!") {
-      cell.u1_errcode = 0x24;
+      cell.e_errcode = core::CellErr::kNum;
     } else if (str_v == "#N/A") {
-      cell.u1_errcode = 0x2A;
+      cell.e_errcode = core::CellErr::kNA;
     } else if (str_v == "#GETTING_DATA") {
-      cell.u1_errcode = 0x2B;
+      cell.e_errcode = core::CellErr::kGettingData;
     } else {
-      cell.u1_errcode = 0xFF;
+      cell.e_errcode = core::CellErr::kUnknown;
     }
     return true;
   }

@@ -10,13 +10,13 @@
 
 ## API 形态
 
-自有代码全部是 C++ 命名模块，`src` 下没有首方头文件：五个模块 `cppxls.core`、`cppxls.ole`、`cppxls.formula`、`cppxls.xls`、`cppxls.xlsx` 与 `src` 下五个模块目录一一对应，每目录一个接口单元（`src/<目录>/<目录>.cppm`，放导出声明，以及 `export` 块之外供同模块多个实现单元共用的内部声明，不放函数定义）加若干按职责划分的实现单元（`.cpp`）。使用方按需导入：读 `.xls` 写 `import cppxls.xls;`，读 `.xlsx` 或用顺序流式入口写 `import cppxls.xlsx;`，直接用到共享模型与工具、OLE 容器、公式编解码时再各自写 `import cppxls.core;`、`import cppxls.ole;`、`import cppxls.formula;`——导入方看不到接口单元传递引入的模块，用到哪个就显式导入哪个。依赖方向见 ADR-0006：`core` 不依赖其他模块，`ole` 与 `formula` 只依赖 `core`，`xls` 与 `xlsx` 各自依赖 `core`、`ole`、`formula`，两个引擎互不依赖。读侧两种格式共享同一套数据模型（`cppxls::core::Workbook`/`Worksheet`/`Cell`；`OpenMode` 与 `cell_text`/`cell_font`/行列计数等消费端同在 `cppxls::core`）：
+自有代码全部是 C++ 命名模块，`src` 下没有首方头文件：五个模块 `cppxls.core`、`cppxls.ole`、`cppxls.formula`、`cppxls.xls`、`cppxls.xlsx` 与 `src` 下五个模块目录一一对应，每目录一个接口单元（`src/<目录>/<目录>.cppm`，放导出声明，以及 `export` 块之外供同模块多个实现单元共用的内部声明，不放函数定义）加若干按职责划分的实现单元（`.cpp`）。使用方按需导入：读 `.xls` 写 `import cppxls.xls;`，读 `.xlsx` 或用顺序流式入口写 `import cppxls.xlsx;`，直接用到共享模型与工具、OLE 容器、公式编解码时再各自写 `import cppxls.core;`、`import cppxls.ole;`、`import cppxls.formula;`——导入方看不到接口单元传递引入的模块，用到哪个就显式导入哪个。依赖方向见 ADR-0006：`core` 不依赖其他模块，`ole` 与 `formula` 只依赖 `core`，`xls` 与 `xlsx` 各自依赖 `core`、`ole`、`formula`，两个引擎互不依赖。读侧两种格式共享同一套数据模型（`cppxls::core::Workbook`/`Worksheet`/`Cell`；`OpenMode` 与 `cell_text`/`cell_font`/行列计数等消费端同在 `cppxls::core`）。模型上的种类字段都是 `enum class`，成员以 `e_` 为前缀：`Cell::e_errcode`（`CellErr`）、`SheetInfo::e_visibility`（`SheetVisibility`：`kVisible`/`kHidden`/`kVeryHidden`）与 `e_type`（`SheetKind`）、`ColInfoRec::e_flags`（位标志 `ColFlags`）、`FontInfo` 的 `e_attr`（位标志 `FontAttr`）、`e_underline`（`FontUnderline`）与 `e_escapement`（`FontEscapement`）；位标志带按位运算符重载。从文件读入的字节经显式转换进入模型，没有对应成员的取值（未知的错误码、BIFF 保留位）原样保留，写出时显式转回无符号整型，写出字节不变：
 
 - `.xls` 读取：`cppxls::xls::open_workbook_file/buffer/owned`（可选 `OpenMode` 快速模式、密码）
 - `.xls` 写出：`cppxls::xls::write_workbook_bytes/file`（可选 `SaveMode`、密码）
 - `.xlsx` 读取：`cppxls::xlsx::open_xlsx_file/buffer/owned`，三者同一签名，首参分别为路径、内存缓冲（拷贝一份）与数据所有权（零拷贝移交），其后 `OpenMode e_mode = OpenMode::eFull`（同一 `OpenMode` 语义）与 `std::string_view str_password = {}` 均可省略；三个入口共用同一份实现，均能解密 ECMA-376 加密工作簿：数据是 zip 容器即按明文解析，否则按加密包（OLE 容器）用密码解密后进同一管线；容器嗅探 `looks_like_zip`/`looks_like_xlsx`
 - `.xlsx` 打开密码：`open_xlsx_*` 与 `seq_*` 六个入口同一套规则——密码为空串（`open_xlsx_*` 亦可省略该参数）按未给密码处理；给明文工作簿传非空密码报 `kUnsupportedEncryption`，加密工作簿不给密码报 `kUnsupportedEncryption`、密码错误报 `kWrongPassword`，密码含非法 UTF-8 报 `kInvalid`（不以 U+FFFD 替换后的密码参与解密）；两个文件入口在读文件之前先校验密码，路径不存在而密码非法时同样报 `kInvalid`
-- `.xlsx` 写出：`cppxls::xlsx::write_workbook_bytes/file`（`WriteWorkbook` 写侧模型：值四型 + 表名/可见性/date1904 结构必需件；`SaveMode`/密码重载随后续能力落地）
+- `.xlsx` 写出：`cppxls::xlsx::write_workbook_bytes/file`（`WriteWorkbook` 写侧模型：值四型 + 表名/可见性（`WriteSheet::e_visibility`，`core::SheetVisibility`）/date1904 结构必需件；`SaveMode`/密码重载随后续能力落地）
 - 工作表解析按格式各自调用：xls 用 `cppxls::xls::parse_worksheet(wb, idx)`，只解析 BIFF，不转调 xlsx 管线；xlsx 用 `cppxls::xlsx::parse_xlsx_worksheet(wb, idx)`。工作簿由哪个引擎打开就调用哪个引擎的解析入口——`Workbook::b_xlsx` 是模型上的格式标签，通用消费端（如 `xls_csv_dump`）要兼顾两种格式时由调用方自己据此分派；`cppxls::core::cell_text`/`cell_font`/行列计数（`worksheet_row_count`/`worksheet_col_count`）等消费端对两种格式通用
 
 ## 已完成部分
@@ -25,7 +25,7 @@
 
 - ZIP 容器解包：EOCD 尾部扫描、中央目录遍历、stored/deflate 两种压缩（deflate 走 zlib 裸流 `inflateInit2(-15)`）、解压后 CRC32 校验、单部件 512MB 上限防解压炸弹、ZIP64 明确报不支持、条目名大小写不敏感回落
 - OOXML 部件解析：`[Content_Types].xml` Override 表、`xl/workbook.xml`（表名/顺序/可见性/activeTab/date1904）、`xl/_rels/workbook.xml.rels`（相对/绝对/`..`/百分号编码路径归一化）、`sharedStrings.xml`（含富文本 `<r>` runs 拼接、实体解码；注音段 `<rPh>` 子树是读音标注，不计入单元格文本，内联字符串 `<is>` 同此，与 openpyxl 读取一致）、`styles.xml`（fonts/numFmts/cellXfs 映射到 `FontInfo`/`FormatInfo`/`XfInfo`；快速模式 `eFastRead` 仅解析 numFmts+cellXfs、跳过字体——记录计数与体积大头，格式链保留）
-- 工作表：A1 坐标解析（行至 1048576、列至 XFD）、`t` 六型（n/s/str/inlineStr/b/e）、OOXML 错误串到 BIFF 错误码映射（未知错误 0xFF）、`<f>` 公式文本（去前导 `=`）、共享公式主从回填（encode_rpn→decode_rpn_member 相对引用重锚定，BIFF 256 列外引用降级为主公式原文）、`<mergeCell>` 锚点 span、`<cols>`/`sheetFormatPr` 列宽（×256 存储惯例），`<col>` 旗标按 BIFF COLINFO 的 Grbit 位含义落 `ColInfoRec::u2_flags`——`hidden` 置 0x0001（fHidden），`customWidth` 置 0x0002（fUserSet），`bestFit` 置 0x0004（fBestFit），三者缺省均为 false
+- 工作表：A1 坐标解析（行至 1048576、列至 XFD）、`t` 六型（n/s/str/inlineStr/b/e）、OOXML 错误串到 BIFF 错误码映射（未知错误 `CellErr::kUnknown`，即 0xFF）、`<f>` 公式文本（去前导 `=`）、共享公式主从回填（encode_rpn→decode_rpn_member 相对引用重锚定，BIFF 256 列外引用降级为主公式原文）、`<mergeCell>` 锚点 span、`<cols>`/`sheetFormatPr` 列宽（×256 存储惯例），`<col>` 旗标按 BIFF COLINFO 的 Grbit 位含义落 `ColInfoRec::e_flags`（位标志枚举 `ColFlags`）——`hidden` 置 `kHidden`（0x0001，fHidden），`customWidth` 置 `kUserSet`（0x0002，fUserSet），`bestFit` 置 `kBestFit`（0x0004，fBestFit），三者缺省均为 false
 - 产出结构与 BIFF 管线逐项同构：行升序连续、行内列升序、`b_empty` 0×0 空表、稀疏网格、`cell_text`/`cell_font` 直接可用
 - **顺序流式极速读取（模块 `cppxls.xlsx`，接口单元 `src/xlsx/xlsx.cppm`；入口 `cppxls::xlsx::seq_open_file/buffer/owned` + `seq_sheet_next` + `seq_cell_next`）**：forward-only 游标，只许顺序消费、无随机访问。跳过网格构建（无有序 map/连续行向量）、样式、共享公式重锚定与 `</sheetData>` 之后全部内容；属性零拷贝、数值 `<v>` 即时 `from_chars` 解析不落字符串、SST 文本以 `string_view` 直读。视图契约（视图有效期至下一次 `seq_*` 调用）：`SeqCell` 里只有 `str_text` 与 `str_formula` 两个是借用视图，其余字段（行列号、类型、数值、错误码、XF 索引与三个布尔）都按值返回。`str_text` 按单元格类型分两处借：`t="s"` 指向 `SeqStream::vec_sst` 的元素，`t="str"` 与内联字符串 `<is>` 指向 `SeqStream::str_scratch`；`str_formula` 指向 `SeqStream::str_scratch_f`。两个 scratch 串在下一次 `seq_cell_next` 里遇到同类型的后继单元格时即被改写；`vec_sst` 是打开时预载、其后不再改动——契约不区分这几处，一律只保证到下一次 `seq_*` 调用为止，之后不得继续使用，消费方须即时拷贝。`seq_sheet_next` 返回的表名是 `SeqStream::vec_sheet_names` 元素的视图（同样预载后不再改动），契约相同。以上均以 `SeqStream` 对象存活且未被移动或销毁为前提。这一契约来自扫描器：名字、属性与文本视图（`core::xml_local_name`、`xml_attr_view`、`xml_attr_pick3`、`xml_value`）只对当前事件有效，游标推进后不再保证可用；完整管线里取完元素名字还要进子树的分支，同样先把名字比较的结果固化成布尔再推进游标。分层基准见下文读管线分层基准一节（L 档 full/seq：数值稠密 1.63×、稀疏远端 82×、SST 1.38×、富文本 1.08×），全/快语义与完整管线一致（单测覆盖）；带密码即解密打开 ECMA-376 加密工作簿，密码规则与 `open_xlsx_*` 一致
 - 内存与性能基线：xlsx 打开仅持压缩包单份副本（`Workbook` 以类型擦除的格式附件句柄 `FormatAttachment`——`std::unique_ptr<void, std::function<void(void*)>>`——持有该引擎的格式附件，由 xlsx 引擎在打开时经 `cppxls::core::workbook_set_attachment` 挂入 zip 缓存（已解析的中央目录）与各表部件路径并设置删除器，`cppxls::core` 不认识引擎类型，引擎侧经 `cppxls::core::workbook_attachment` 取用；多表解析零重拷；句柄是单一所有权，`Workbook` 因此可移动、不可拷贝）；网格构建按"deque 收集 + 稳定排序 + 重复坐标末胜去重"单遍完成（无逐格树节点分配）；ECMA-376 KDF 全程复用单一哈希器、包解密复用单一 AES 密钥表并整段批量 ECB；已知边界：`vec_rows` 连续到最大行，xlsx 尺度下远端单格最坏可致 ~32MB 空 RowData（与 BIFF 语义对齐的既定权衡）；xlsx 路径下 `vec_stream` 为空
@@ -35,7 +35,7 @@
 
 **写出管线（`src/xlsx`，.xlsx 写出一期·仅值）**
 
-- 值四型：数值（`to_chars` 最短往返表示）、字符串（inlineStr 单元格现场内联，规范五实体转义，回车另以字符引用 `&#13;` 写出——原始回车在读侧会被 XML 的行尾规范化成换行，换行与制表符在元素内容里原样写出；`xml:space="preserve"` 保留首尾空白）、布尔（`t="b"`）、错误（`t="e"`，BIFF 错误码↔OOXML 错误串双向映射）；写侧模型无公式字段——公式格由消费方落缓存值
+- 值四型：数值（`to_chars` 最短往返表示）、字符串（inlineStr 单元格现场内联，规范五实体转义，回车另以字符引用 `&#13;` 写出——原始回车在读侧会被 XML 的行尾规范化成换行，换行与制表符在元素内容里原样写出；`xml:space="preserve"` 保留首尾空白）、布尔（`t="b"`）、错误（`t="e"`，`WriteCell::e_errcode` 取 `core::CellErr`，BIFF 错误码↔OOXML 错误串双向映射）；写侧模型无公式字段——公式格由消费方落缓存值
 - 结构必需件：表名 / 可见性（visible/hidden/veryHidden）/ `date1904` / 最小 styles 骨架（1 font + 1 cellXf）；`docProps` 不写
 - ZIP 打包自研构造：本地头 + 中央目录 + EOCD 全量生成，逐部件 deflate（zlib 裸流 -15 窗口，与读侧 `inflateInit2(-15)` 对偶；压缩不利自动回落 stored）+ CRC32 + 固定 DOS 时间戳；条目长度、条目偏移与中央目录的偏移和大小都写在 32 位字段里，任一超过上限即报 `kInvalid`、不产出截断了字段的包（读侧对 ZIP64 明确不支持，写侧也就不越过 32 位）
 - 校验门（一律 `kInvalid`，物理可开性优先）：空工作簿；表数 > 65000；表名空/超 31 字符（按码点）/禁则字符 `[]:*?/\` 与控制符/首尾 `'`/查重（不区分大小写）/非法 UTF-8；可见性越界；行 ≥1048576 / 列 ≥16384；非有限数值（含布尔格）；字符串须是合法 UTF-8 序列（过长编码、代理区、截断、裸续字节拒绝，判定复用 `core::utf8_valid`，制表、换行、回车之后的字节照常校验）且逐码点属于 XML 1.0 的 Char（与读侧扫描器共用 `core::xml_char_ok`：制表、换行、回车以外的控制字符与 U+FFFE、U+FFFF 拒绝，写出的字符串本库自己读得回）；字符串超 32767 字符（按码点计，CJK 不误伤）；未知错误码；重复单元格坐标（稳定排序后相邻判重）；ZIP 条目长度或偏移、中央目录偏移或大小超 32 位（约 4 GiB，与 xls 写出侧的工作簿流偏移门对齐）
@@ -49,7 +49,7 @@
 - 编码：UTF-16LE（代理对配对、非法码元 U+FFFD 兜底）、BIFF8 压缩串恒 Latin-1、BIFF5 按 CODEPAGE 码页解码（cp1252 查内置码表；其余码页在 Windows 上走系统码页转换，非法字节出一个 U+FFFD 且不吞掉后续字节；非 Windows 平台回落 Latin-1，ADR-0007）
 - 稀疏网格存储（内存正比于实际单元格数）、单元覆写末胜语义、空表 0×0 维度；行上界取实际出现的单元格、ROW 记录与合并区的最大行号，列上界取单元格与合并区的最大列号，DIMENSIONS 记录不参与，缺失或声明的范围与实际单元格不符时单元格照常读出，与 xlrd 一致（[MS-XLS] 2.1.7.20.5 把 Dimensions 列为工作表子流的必选记录，但读取方对不合规文件的处理规范未作规定）；只有 ROW 记录、没有单元格的表本库计为非空并按 ROW 行号给出行数，xlrd 为 0×0，见 ARCHITECTURE 第六节
 - 只读快速模式 `OpenMode::eFastRead`：跳过 FONT 与 FONTAlt 记录的解码（FORMAT/XF 保留，格式链完整），双模式单元格数据一致。耗时按统一口径重测（`Test/bench_open.cpp` → `xls_bench`，预热 1 轮取 20 轮最小值，测的是文件入口端到端：读文件 + 打开 + 解析全部工作表 + 逐格取文本；2026-12-06，Test/files 六个夹具各运行 5 次）：eFull 0.046–0.950 ms、eFastRead 0.049–0.946 ms，两者之比 0.81–1.12×，差异在噪声内——这六个夹具各只有 8–23 条 FONT 记录、记录体合计 184–672 字节，快速模式能省的解码只有微秒级。原记的「1.1–2.6 倍」出自 2026-10-24 的均值口径（当时的程序为 20 轮平均、不预热），与现行口径不可比，已撤下；快速模式的收益取决于文件的字体表大小，本仓库没有字体表大的夹具，暂无代表性的实测数字
-- 字体读取：`FontInfo`（名称/高度/粗细/颜色/属性位 italic·strike·outline·shadow/上下标/下划线/字族/字符集）+ `cell_font()` 经 XF 索引解析单元格字体
+- 字体读取：`FontInfo`（名称/高度/粗细/颜色/属性位 italic·strike·outline·shadow（位标志枚举 `FontAttr`）/上下标（`FontEscapement`）/下划线（`FontUnderline`）/字族/字符集）+ `cell_font()` 经 XF 索引解析单元格字体
 
 **写入管线（`src/xls`，.xls 写出）**
 
@@ -66,7 +66,7 @@
 
 - 读取带打开密码的 .xls：FILEPASS 三种方案全支持——XOR 混淆（BIFF5/8）、RC4（v1.1，MD5 派生）、RC4 CryptoAPI（SHA-1 派生，40/128 位）；`open_workbook_*` 追加 `str_password` 重载，密码错误报 `kWrongPassword`、未给密码报 `kUnsupportedEncryption`、密码长度超出方案合法范围或含非法 UTF-8 报 `kInvalid`（空串仍视为未给密码），加密流先整段解密再进原解析管线（明文区豁免：BOF/FILEPASS/InterfaceHdr/UsrExcl/FileLock/RRDInfo/RRDHead 记录头与 BOUNDSHEET lbPlyPos）
 - 写入带打开密码的 .xls：`write_workbook_*` 追加 `str_password` 重载，RC4 标准加密（v1.1）——随机盐/验证子、FILEPASS 紧随全局 BOF、其余流按 1024 字节分块重键加密，全/快两种 SaveMode 均可，Excel 97+ 与 LibreOffice 可直接打开；密码先过 UTF-8 合法性校验，非法序列报 `kInvalid`，不以 U+FFFD 替换后的密码加密
-- 摘要/流密码走 Botan（`src/third_party/botan` 最小化 amalgamation，经 `cppxls::core::botanc` 这层 C ABI 薄封装与 `import std;` 翻译单元隔离——声明导出自模块接口单元 `src/core/core.cppm`，实现在实现单元 `src/core/botan.cpp`，Botan 头只出现在该单元的全局模块片段），密钥派生带规范已知答案向量测试；密码长度以 UTF-16 码元计：写出须 1–255 个码元，空密码、超长或非法 UTF-8 一律 `kInvalid`；读取侧 XOR 方案限 1–15 个码元，超出即属参数错误报 `kInvalid`（空串经 `open_workbook_*` 视为未给密码），长度合法而验证不过才是 `kWrongPassword`
+- 摘要/流密码走 Botan（`src/third_party/botan` 最小化 amalgamation，与 `import std;` 翻译单元隔离——声明导出自模块接口单元 `src/core/core.cppm`，实现在实现单元 `src/core/botan.cpp`，Botan 头只出现在该单元的全局模块片段）：摘要句柄是不完整类型 `HashCtx` 加 `std::unique_ptr`（`HashHandle`），算法种类是枚举 `HashKind`（`kMd5`/`kSha1`/`kSha256`/`kSha512`），创建、更新、取摘要各只有一个入口（`hash_new`/`hash_update`/`hash_final`），种类到算法名与摘要长度放在垫层的一张表里；AES 与 RC4 仍经 `cppxls::core::botanc` 这层 C ABI 薄封装交出裸指针句柄。密钥派生带规范已知答案向量测试；密码长度以 UTF-16 码元计：写出须 1–255 个码元，空密码、超长或非法 UTF-8 一律 `kInvalid`；读取侧 XOR 方案限 1–15 个码元，超出即属参数错误报 `kInvalid`（空串经 `open_workbook_*` 视为未给密码），长度合法而验证不过才是 `kWrongPassword`
 
 **读管线分层基准（`Test/bench_xlsx.cpp` → `xls_bench_xlsx`，issue #1/#2）**
 
@@ -106,4 +106,4 @@
 - 加密交叉对拍：msoffcrypto-tool 独立解密本库写出的加密文件，Workbook 流与明文写出逐字节一致（lbPlyPos 位移除外）；msoffcrypto 仓库两枚真实 Excel 加密样本（XOR、RC4 CryptoAPI）解析输出与解密后明文逐行一致
 - 与 xlrd 2.0.2 交叉对拍：单元格值、类型、合并区、字体表/单元格字体映射/公式缓存值与写出文件回读逐项 1:1 一致；行列计数的取值口径与 xlrd 有一处已知差异（只有 ROW 记录的表），见 ARCHITECTURE 第六节
 - xlwt 1.3.0 真文件公式冒烟：SUM/IF/ROUND/MAX/MIN/COUNT、一元负号、百分比、比较、字符串连接等 RPN 解码与源公式一致
-- 二十三轮结构化代码审查（14 维度扫描 + 边界穷举），记录见 `code_review.md`（第十九轮为 ro 门面批：#62 错误码映射错位、#63 numFmt formatCode 属性漏读两处实证缺陷修复；第二十、二十一轮为 WebKit 内存安全法专项与修复批；第二十二轮为 `-Wunsafe-buffer-usage` 基线批：旗标进三编排、自有诊断改写清零，并勘误「探针新 TU 零诊断」与「68 条基线」两处旧记载；第二十三轮为两轴审查修复批，各票各记一小节，首节是按职责拆文件（issue #33））
+- 二十三轮结构化代码审查（14 维度扫描 + 边界穷举），记录见 `code_review.md`（第十九轮为 ro 门面批：#62 错误码映射错位、#63 numFmt formatCode 属性漏读两处实证缺陷修复；第二十、二十一轮为 WebKit 内存安全法专项与修复批；第二十二轮为 `-Wunsafe-buffer-usage` 基线批：旗标进三编排、自有诊断改写清零，并勘误「探针新 TU 零诊断」与「68 条基线」两处旧记载；第二十三轮为两轴审查修复批，各票各记一小节，首节是按职责拆文件（issue #33），其次是类型化——枚举、句柄与分派归并（issue #34））

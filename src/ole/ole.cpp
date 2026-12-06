@@ -164,12 +164,13 @@ constexpr std::size_t kStDirEntry = 128;
        st_off += kStDirEntry) {
     const std::span<const std::byte> sp_ent{
         std::span<const std::byte>{vec_dir}.subspan(st_off, kStDirEntry)};
-    const std::uint8_t ku1_type{u1_at(sp_ent, 66)};
+    const OleEntryKind ke_type{static_cast<OleEntryKind>(u1_at(sp_ent, 66))};
     const std::uint16_t ku2_name_len{u2_at(sp_ent, 64)};
+    const std::uint8_t ku1_type{static_cast<std::uint8_t>(ke_type)};
     if (ku1_type < 1 || ku1_type > 5) {
       continue;
     }
-    if (ku1_type == 5) {
+    if (ke_type == OleEntryKind::kRoot) {
       ole.u4_root_start = u4_at(sp_ent, 116);
       ole.u8_root_size = u8_at(sp_ent, 120);
     }
@@ -180,7 +181,7 @@ constexpr std::size_t kStDirEntry = 128;
     entry.str_name = core::decode_utf16_span(
         sp_ent.first(static_cast<std::size_t>(ku2_name_len - 2)));
     core::strip_trailing_nulls(entry.str_name);
-    entry.u1_type = ku1_type;
+    entry.e_type = ke_type;
     entry.u4_start = u4_at(sp_ent, 116);
     entry.u8_size = u8_at(sp_ent, 120);
     ole.vec_entries.push_back(std::move(entry));
@@ -227,7 +228,8 @@ auto read_stream(const OleFile& ole, std::string_view str_name)
     -> core::Result<std::vector<std::byte>> {
   const OleEntry* p_entry{nullptr};
   for (const OleEntry& entry : ole.vec_entries) {
-    if (entry.u1_type == 2 && names_equal_ci(entry.str_name, str_name)) {
+    if (entry.e_type == OleEntryKind::kStream &&
+        names_equal_ci(entry.str_name, str_name)) {
       p_entry = &entry;
       break;
     }

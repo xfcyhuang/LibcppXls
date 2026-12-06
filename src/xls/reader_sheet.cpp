@@ -357,7 +357,7 @@ auto fn_sheet_on_formula(SheetState& sh, std::span<const std::byte> sp)
         p->fp8_value = (u1_at(sp, 7) & 0x01) != 0 ? 1.0 : 0.0;
       } else {
         p->b_err = true;
-        p->u1_errcode = u1_at(sp, 7);
+        p->e_errcode = static_cast<core::CellErr>(u1_at(sp, 7));
       }
     } else {
       p->fp8_value = f8_at(sp, 6);
@@ -511,9 +511,9 @@ auto fn_sheet_on_defcolwidth(SheetState& sh, std::span<const std::byte> sp)
 auto fn_sheet_on_colinfo(SheetState& sh, std::span<const std::byte> sp)
     -> void {
   if (sp.size() >= 12) {
-    sh.ws.vec_colinfo.push_back(core::ColInfoRec{u2_at(sp, 0), u2_at(sp, 2),
-                                                 u2_at(sp, 4), u2_at(sp, 6),
-                                                 u2_at(sp, 8)});
+    sh.ws.vec_colinfo.push_back(core::ColInfoRec{
+        u2_at(sp, 0), u2_at(sp, 2), u2_at(sp, 4), u2_at(sp, 6),
+        static_cast<core::ColFlags>(u2_at(sp, 8))});
   }
 }
 
@@ -667,7 +667,7 @@ auto parse_worksheet(const core::Workbook& wb, std::size_t st_idx)
   if (st_idx >= wb.vec_sheets.size()) {
     return core::fail(core::ErrorCode::kParse, "worksheet index out of range");
   }
-  if (wb.vec_sheets[st_idx].u1_type != 0) {
+  if (wb.vec_sheets[st_idx].e_type != core::SheetKind::kWorksheet) {
     return core::fail(core::ErrorCode::kParse, "not a worksheet substream");
   }
   const std::uint32_t ku4_pos{wb.vec_sheets[st_idx].u4_filepos};
@@ -816,7 +816,7 @@ auto parse_worksheet(const core::Workbook& wb, std::size_t st_idx)
           p->u2_xf = u2_at(sp, 4);
           p->b_err = u1_at(sp, 7) != 0;
           if (p->b_err) {
-            p->u1_errcode = u1_at(sp, 6);
+            p->e_errcode = static_cast<core::CellErr>(u1_at(sp, 6));
           } else {
             p->b_bool = true;
             p->fp8_value = u1_at(sp, 6) != 0 ? 1.0 : 0.0;

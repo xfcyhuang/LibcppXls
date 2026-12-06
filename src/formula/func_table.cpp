@@ -149,21 +149,21 @@ auto fn_def_name(std::string_view str_name) -> const FuncDef* {
   return nullptr;
 }
 
-auto err_text(std::uint8_t u1_code) -> std::optional<std::string_view> {
-  switch (u1_code) {
-    case 0x00:
+auto err_text(core::CellErr e_code) -> std::optional<std::string_view> {
+  switch (e_code) {
+    case core::CellErr::kNull:
       return "#NULL!";
-    case 0x07:
+    case core::CellErr::kDiv0:
       return "#DIV/0!";
-    case 0x0F:
+    case core::CellErr::kValue:
       return "#VALUE!";
-    case 0x17:
+    case core::CellErr::kRef:
       return "#REF!";
-    case 0x1D:
+    case core::CellErr::kName:
       return "#NAME?";
-    case 0x24:
+    case core::CellErr::kNum:
       return "#NUM!";
-    case 0x2A:
+    case core::CellErr::kNA:
       return "#N/A";
     default:
       return std::nullopt;

@@ -48,34 +48,113 @@ auto fn_def(std::uint16_t u2_index) -> const FuncDef*;
 
 auto fn_def_name(std::string_view str_name) -> const FuncDef*;
 
-auto err_text(std::uint8_t u1_code) -> std::optional<std::string_view>;
+auto err_text(core::CellErr e_code) -> std::optional<std::string_view>;
 
-constexpr std::uint8_t ku1_ptg_add = 0x03;
-constexpr std::uint8_t ku1_ptg_sub = 0x04;
-constexpr std::uint8_t ku1_ptg_mul = 0x05;
-constexpr std::uint8_t ku1_ptg_div = 0x06;
-constexpr std::uint8_t ku1_ptg_pow = 0x07;
-constexpr std::uint8_t ku1_ptg_concat = 0x08;
-constexpr std::uint8_t ku1_ptg_lt = 0x09;
-constexpr std::uint8_t ku1_ptg_le = 0x0A;
-constexpr std::uint8_t ku1_ptg_eq = 0x0B;
-constexpr std::uint8_t ku1_ptg_ge = 0x0C;
-constexpr std::uint8_t ku1_ptg_gt = 0x0D;
-constexpr std::uint8_t ku1_ptg_ne = 0x0E;
+enum class Ptg : std::uint8_t {
+  kExp = 0x01,
+  kTbl = 0x02,
+  kAdd = 0x03,
+  kSub = 0x04,
+  kMul = 0x05,
+  kDiv = 0x06,
+  kPow = 0x07,
+  kConcat = 0x08,
+  kLt = 0x09,
+  kLe = 0x0A,
+  kEq = 0x0B,
+  kGe = 0x0C,
+  kGt = 0x0D,
+  kNe = 0x0E,
+  kIsect = 0x0F,
+  kList = 0x10,
+  kRange = 0x11,
+  kUplus = 0x12,
+  kUminus = 0x13,
+  kPercent = 0x14,
+  kParen = 0x15,
+  kMissarg = 0x16,
+  kStr = 0x17,
+  kSpace = 0x18,
+  kAttr = 0x19,
+  kErr = 0x1C,
+  kBool = 0x1D,
+  kInt = 0x1E,
+  kNum = 0x1F,
+  kRefReference = 0x24,
+  kAreaReference = 0x25,
+  kFuncVarValue = 0x42,
+};
 
-constexpr std::uint8_t ku1_ptg_list = 0x10;
-constexpr std::uint8_t ku1_ptg_range = 0x11;
-constexpr std::uint8_t ku1_ptg_uplus = 0x12;
-constexpr std::uint8_t ku1_ptg_uminus = 0x13;
-constexpr std::uint8_t ku1_ptg_percent = 0x14;
-constexpr std::uint8_t ku1_ptg_paren = 0x15;
-constexpr std::uint8_t ku1_ptg_missarg = 0x16;
-constexpr std::uint8_t ku1_ptg_str = 0x17;
+static_assert(static_cast<std::uint8_t>(Ptg::kExp) == 0x01);
+static_assert(static_cast<std::uint8_t>(Ptg::kTbl) == 0x02);
+static_assert(static_cast<std::uint8_t>(Ptg::kAdd) == 0x03);
+static_assert(static_cast<std::uint8_t>(Ptg::kSub) == 0x04);
+static_assert(static_cast<std::uint8_t>(Ptg::kMul) == 0x05);
+static_assert(static_cast<std::uint8_t>(Ptg::kDiv) == 0x06);
+static_assert(static_cast<std::uint8_t>(Ptg::kPow) == 0x07);
+static_assert(static_cast<std::uint8_t>(Ptg::kConcat) == 0x08);
+static_assert(static_cast<std::uint8_t>(Ptg::kLt) == 0x09);
+static_assert(static_cast<std::uint8_t>(Ptg::kLe) == 0x0A);
+static_assert(static_cast<std::uint8_t>(Ptg::kEq) == 0x0B);
+static_assert(static_cast<std::uint8_t>(Ptg::kGe) == 0x0C);
+static_assert(static_cast<std::uint8_t>(Ptg::kGt) == 0x0D);
+static_assert(static_cast<std::uint8_t>(Ptg::kNe) == 0x0E);
+static_assert(static_cast<std::uint8_t>(Ptg::kIsect) == 0x0F);
+static_assert(static_cast<std::uint8_t>(Ptg::kList) == 0x10);
+static_assert(static_cast<std::uint8_t>(Ptg::kRange) == 0x11);
+static_assert(static_cast<std::uint8_t>(Ptg::kUplus) == 0x12);
+static_assert(static_cast<std::uint8_t>(Ptg::kUminus) == 0x13);
+static_assert(static_cast<std::uint8_t>(Ptg::kPercent) == 0x14);
+static_assert(static_cast<std::uint8_t>(Ptg::kParen) == 0x15);
+static_assert(static_cast<std::uint8_t>(Ptg::kMissarg) == 0x16);
+static_assert(static_cast<std::uint8_t>(Ptg::kStr) == 0x17);
+static_assert(static_cast<std::uint8_t>(Ptg::kSpace) == 0x18);
+static_assert(static_cast<std::uint8_t>(Ptg::kAttr) == 0x19);
+static_assert(static_cast<std::uint8_t>(Ptg::kErr) == 0x1C);
+static_assert(static_cast<std::uint8_t>(Ptg::kBool) == 0x1D);
+static_assert(static_cast<std::uint8_t>(Ptg::kInt) == 0x1E);
+static_assert(static_cast<std::uint8_t>(Ptg::kNum) == 0x1F);
+static_assert(static_cast<std::uint8_t>(Ptg::kRefReference) == 0x24);
+static_assert(static_cast<std::uint8_t>(Ptg::kAreaReference) == 0x25);
+static_assert(static_cast<std::uint8_t>(Ptg::kFuncVarValue) == 0x42);
 
-constexpr std::uint8_t ku1_ptg_err = 0x1C;
-constexpr std::uint8_t ku1_ptg_bool = 0x1D;
-constexpr std::uint8_t ku1_ptg_int = 0x1E;
-constexpr std::uint8_t ku1_ptg_num = 0x1F;
+enum class PtgKind : std::uint8_t {
+  kArray = 0x00,
+  kFunc = 0x01,
+  kFuncVar = 0x02,
+  kName = 0x03,
+  kRef = 0x04,
+  kArea = 0x05,
+  kMemArea = 0x06,
+  kMemErr = 0x07,
+  kMemNoMem = 0x08,
+  kMemFunc = 0x09,
+  kRefErr = 0x0A,
+  kAreaErr = 0x0B,
+  kRefN = 0x0C,
+  kAreaN = 0x0D,
+};
+
+static_assert(static_cast<std::uint8_t>(PtgKind::kArray) == 0x00);
+static_assert(static_cast<std::uint8_t>(PtgKind::kFunc) == 0x01);
+static_assert(static_cast<std::uint8_t>(PtgKind::kFuncVar) == 0x02);
+static_assert(static_cast<std::uint8_t>(PtgKind::kName) == 0x03);
+static_assert(static_cast<std::uint8_t>(PtgKind::kRef) == 0x04);
+static_assert(static_cast<std::uint8_t>(PtgKind::kArea) == 0x05);
+static_assert(static_cast<std::uint8_t>(PtgKind::kMemArea) == 0x06);
+static_assert(static_cast<std::uint8_t>(PtgKind::kMemErr) == 0x07);
+static_assert(static_cast<std::uint8_t>(PtgKind::kMemNoMem) == 0x08);
+static_assert(static_cast<std::uint8_t>(PtgKind::kMemFunc) == 0x09);
+static_assert(static_cast<std::uint8_t>(PtgKind::kRefErr) == 0x0A);
+static_assert(static_cast<std::uint8_t>(PtgKind::kAreaErr) == 0x0B);
+static_assert(static_cast<std::uint8_t>(PtgKind::kRefN) == 0x0C);
+static_assert(static_cast<std::uint8_t>(PtgKind::kAreaN) == 0x0D);
+static_assert((static_cast<std::uint8_t>(Ptg::kRefReference) & 0x1F) ==
+              static_cast<std::uint8_t>(PtgKind::kRef));
+static_assert((static_cast<std::uint8_t>(Ptg::kAreaReference) & 0x1F) ==
+              static_cast<std::uint8_t>(PtgKind::kArea));
+static_assert((static_cast<std::uint8_t>(Ptg::kFuncVarValue) & 0x1F) ==
+              static_cast<std::uint8_t>(PtgKind::kFuncVar));
 
 struct RefField {
   std::uint32_t u4_row{0};
@@ -102,7 +181,7 @@ struct Tok {
   double fp8_num{0.0};
   std::string str_text{};
   bool b_bool{false};
-  std::uint8_t u1_err{0};
+  core::CellErr e_err{core::CellErr::kNull};
 };
 
 auto lex(std::string_view str_in) -> core::Result<std::vector<Tok>>;
@@ -127,9 +206,9 @@ struct Ast {
   double fp8_num{0.0};
   std::string str_text{};
   bool b_bool{false};
-  std::uint8_t u1_err{0};
+  core::CellErr e_err{core::CellErr::kNull};
   std::uint16_t u2_func{0};
-  std::uint8_t u1_op{0};
+  Ptg e_op{};
   std::uint16_t u2_unit_depth{0};
   RefField ref_a{};
   RefField ref_b{};

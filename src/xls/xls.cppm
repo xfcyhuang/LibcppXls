@@ -63,11 +63,11 @@ export namespace cppxls::xls {
 struct WriteFont {
   std::string str_name{};
   std::uint16_t u2_height{200};
-  std::uint16_t u2_attr{0};
+  core::FontAttr e_attr{core::FontAttr::kNone};
   std::uint16_t u2_color{0};
   std::uint16_t u2_bold{0x0190};
-  std::uint16_t u2_escapement{0};
-  std::uint8_t u1_underline{0};
+  core::FontEscapement e_escapement{core::FontEscapement::kNone};
+  core::FontUnderline e_underline{core::FontUnderline::kNone};
   std::uint8_t u1_family{0};
   std::uint8_t u1_charset{0};
 };

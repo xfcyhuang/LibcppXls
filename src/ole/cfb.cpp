@@ -24,7 +24,7 @@ constexpr std::size_t kst_dir_name_area = 64;
 constexpr std::size_t kst_dir_start_field = 116;
 constexpr std::size_t kst_name_units_max = 31;
 
-auto dir_entry(std::u16string_view str16_name, std::uint8_t u1_type,
+auto dir_entry(std::u16string_view str16_name, OleEntryKind e_type,
                std::uint32_t u4_child, std::uint32_t u4_start,
                std::uint64_t u8_size) -> std::vector<std::byte> {
   OutBytes ent;
@@ -34,7 +34,7 @@ auto dir_entry(std::u16string_view str16_name, std::uint8_t u1_type,
   core::u2_put(ent, 0);
   ent.vec.resize(kst_dir_name_area);
   core::u2_put(ent, static_cast<std::uint16_t>((str16_name.size() + 1) * 2));
-  core::u1_put(ent, u1_type);
+  core::u1_put(ent, static_cast<std::uint8_t>(e_type));
   core::u1_put(ent, 1);
   core::u4_put(ent, ku4Free);
   core::u4_put(ent, ku4Free);
@@ -158,11 +158,11 @@ auto fn_cfb_fat(const CfbLayout& layout) -> std::vector<std::uint32_t> {
 auto fn_cfb_dir(const CfbLayout& layout, const std::u16string& str16_name)
     -> std::vector<std::byte> {
   OutBytes dir;
-  core::bytes_put(dir, dir_entry(u"Root Entry", 5, 1,
+  core::bytes_put(dir, dir_entry(u"Root Entry", OleEntryKind::kRoot, 1,
                                  layout.b_mini ? layout.u4_store_start : ku4End,
                                  layout.b_mini ? layout.st_store * kStSector
                                                : 0));
-  core::bytes_put(dir, dir_entry(str16_name, 2, ku4Free,
+  core::bytes_put(dir, dir_entry(str16_name, OleEntryKind::kStream, ku4Free,
                                  layout.b_mini ? 0U : layout.u4_store_start,
                                  layout.st_stream));
   core::pad_to(dir, layout.st_dir * kStSector);

@@ -45,10 +45,10 @@ auto main(int argc, char** argv) -> int {
           .str_text = std::string{" \r "}},
       cppxls::xlsx::WriteCell{.u4_row = 6, .u4_col = 4,
                               .e_kind = cppxls::xlsx::WriteKind::eError,
-                              .u1_errcode = 0x17}};
+                              .e_errcode = cppxls::core::CellErr::kRef}};
   cppxls::xlsx::WriteSheet sheet_hidden;
   sheet_hidden.str_name = "\xE9\x9A\x90\xE8\x97\x8F\xE8\xA1\xA8";
-  sheet_hidden.u1_visibility = 1;
+  sheet_hidden.e_visibility = cppxls::core::SheetVisibility::kHidden;
   sheet_hidden.vec_cells = {
       cppxls::xlsx::WriteCell{
           .u4_row = 0, .u4_col = 0, .e_kind = cppxls::xlsx::WriteKind::eText,

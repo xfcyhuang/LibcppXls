@@ -89,8 +89,8 @@ auto fn_globals_on_boundsheet(GlobalsState& gl,
   }
   core::SheetInfo sheet;
   sheet.u4_filepos = u4_at(sp, 0);
-  sheet.u1_visibility = u1_at(sp, 4);
-  sheet.u1_type = u1_at(sp, 5);
+  sheet.e_visibility = static_cast<core::SheetVisibility>(u1_at(sp, 4));
+  sheet.e_type = static_cast<core::SheetKind>(u1_at(sp, 5));
   if (gl.wb.b_biff5) {
     const std::uint8_t ku1_cch{u1_at(sp, 6)};
     if (sp.size() >= 7 + std::size_t{ku1_cch}) {
@@ -158,12 +158,12 @@ auto fn_globals_on_font(GlobalsState& gl, std::span<const std::byte> sp)
   }
   core::FontInfo font;
   font.u2_height = u2_at(sp, 0);
-  font.u2_attr = u2_at(sp, 2);
+  font.e_attr = static_cast<core::FontAttr>(u2_at(sp, 2));
   font.u2_color = u2_at(sp, 4);
   font.u2_bold = u2_at(sp, 6);
   if (sp.size() >= 14) {
-    font.u2_escapement = u2_at(sp, 8);
-    font.u1_underline = u1_at(sp, 10);
+    font.e_escapement = static_cast<core::FontEscapement>(u2_at(sp, 8));
+    font.e_underline = static_cast<core::FontUnderline>(u1_at(sp, 10));
     font.u1_family = u1_at(sp, 11);
     font.u1_charset = u1_at(sp, 12);
   }

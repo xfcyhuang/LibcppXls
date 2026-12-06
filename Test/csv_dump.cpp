@@ -92,7 +92,7 @@ auto main(int argc, char** argv) -> int {
                wb.vec_sheets.size(), wb.b_xlsx, wb.b_biff5, wb.u2_codepage,
                wb.u2_active_sheet);
   for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
-    if (wb.vec_sheets[st_i].u1_type != 0) {
+    if (wb.vec_sheets[st_i].e_type != cppxls::core::SheetKind::kWorksheet) {
       continue;
     }
     const auto res_ws{

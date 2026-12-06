@@ -7,28 +7,6 @@ namespace cppxls::formula {
 
 namespace {
 
-constexpr std::uint8_t ku1_ptg_exp = 0x01;
-constexpr std::uint8_t ku1_ptg_tbl = 0x02;
-
-constexpr std::uint8_t ku1_ptg_isect = 0x0F;
-
-constexpr std::uint8_t ku1_ptg_space = 0x18;
-constexpr std::uint8_t ku1_ptg_attr = 0x19;
-
-constexpr std::uint8_t ku1_ptg_func = 0x01;
-constexpr std::uint8_t ku1_ptg_funcvar = 0x02;
-constexpr std::uint8_t ku1_ptg_name = 0x03;
-constexpr std::uint8_t ku1_ptg_ref = 0x04;
-constexpr std::uint8_t ku1_ptg_area = 0x05;
-constexpr std::uint8_t ku1_ptg_mem_area = 0x06;
-constexpr std::uint8_t ku1_ptg_mem_err = 0x07;
-constexpr std::uint8_t ku1_ptg_mem_nomem = 0x08;
-constexpr std::uint8_t ku1_ptg_mem_func = 0x09;
-constexpr std::uint8_t ku1_ptg_ref_err = 0x0A;
-constexpr std::uint8_t ku1_ptg_area_err = 0x0B;
-constexpr std::uint8_t ku1_ptg_refn = 0x0C;
-constexpr std::uint8_t ku1_ptg_arean = 0x0D;
-constexpr std::uint8_t ku1_ptg_array = 0x00;
 constexpr int kInt4_prec_cmp = 1;
 constexpr int kInt4_prec_concat = 2;
 constexpr int kInt4_prec_add = 3;
@@ -633,7 +611,7 @@ auto fn_array_text(RpnReader& rd) -> std::string {
             rd.b_ok = false;
             return {};
           }
-          const auto o_text{err_text(static_cast<std::uint8_t>(ku2_code))};
+          const auto o_text{err_text(static_cast<core::CellErr>(ku2_code))};
           if (!o_text) {
             rd.b_ok = false;
             return {};
@@ -679,8 +657,8 @@ enum class RunStep : std::uint8_t {
   kAgain,
 };
 
-auto fn_run_control(RpnReader& rd, std::uint8_t u1_ptg) -> bool {
-  if (u1_ptg == ku1_ptg_exp || u1_ptg == ku1_ptg_tbl) {
+auto fn_run_control(RpnReader& rd, Ptg e_ptg) -> bool {
+  if (e_ptg == Ptg::kExp || e_ptg == Ptg::kTbl) {
     if (rd.st_pos != 1 || !fn_need(rd, 4)) {
       rd.b_ok = false;
       return true;
@@ -690,14 +668,14 @@ auto fn_run_control(RpnReader& rd, std::uint8_t u1_ptg) -> bool {
     rd.result.u4_base_col = fn_u2_next(rd);
     return true;
   }
-  if (u1_ptg == ku1_ptg_space) {
+  if (e_ptg == Ptg::kSpace) {
     if (!fn_need(rd, 2)) {
       return true;
     }
     rd.st_pos += 2;
     return true;
   }
-  if (u1_ptg == ku1_ptg_attr) {
+  if (e_ptg == Ptg::kAttr) {
     if (!fn_need(rd, 3)) {
       return true;
     }
@@ -712,7 +690,7 @@ auto fn_run_control(RpnReader& rd, std::uint8_t u1_ptg) -> bool {
     }
     return true;
   }
-  if (u1_ptg == ku1_ptg_str) {
+  if (e_ptg == Ptg::kStr) {
     fn_push_str_token(rd);
     return true;
   }
@@ -790,7 +768,7 @@ auto fn_push_paren(RpnReader& rd) -> void {
   if (!fn_need(rd, 1)) {
     return RunStep::kAgain;
   }
-  const auto o_text{err_text(fn_u1_next(rd))};
+  const auto o_text{err_text(static_cast<core::CellErr>(fn_u1_next(rd)))};
   if (!o_text) {
     rd.b_ok = false;
     return RunStep::kAgain;
@@ -833,78 +811,78 @@ auto fn_push_int(RpnReader& rd) -> void {
   return RunStep::kNext;
 }
 
-[[nodiscard]] auto fn_run_operator(RpnReader& rd, std::uint8_t u1_ptg)
+[[nodiscard]] auto fn_run_operator(RpnReader& rd, Ptg e_ptg)
     -> RunStep {
-  switch (u1_ptg) {
-    case ku1_ptg_add:
+  switch (e_ptg) {
+    case Ptg::kAdd:
       fn_push_binary(rd, "+", kInt4_prec_add);
       return RunStep::kNext;
-    case ku1_ptg_sub:
+    case Ptg::kSub:
       fn_push_binary(rd, "-", kInt4_prec_add);
       return RunStep::kNext;
-    case ku1_ptg_mul:
+    case Ptg::kMul:
       fn_push_binary(rd, "*", kInt4_prec_mul);
       return RunStep::kNext;
-    case ku1_ptg_div:
+    case Ptg::kDiv:
       fn_push_binary(rd, "/", kInt4_prec_mul);
       return RunStep::kNext;
-    case ku1_ptg_pow:
+    case Ptg::kPow:
       fn_push_binary(rd, "^", kInt4_prec_pow);
       return RunStep::kNext;
-    case ku1_ptg_concat:
+    case Ptg::kConcat:
       fn_push_binary(rd, "&", kInt4_prec_concat);
       return RunStep::kNext;
-    case ku1_ptg_lt:
+    case Ptg::kLt:
       fn_push_binary(rd, "<", kInt4_prec_cmp);
       return RunStep::kNext;
-    case ku1_ptg_le:
+    case Ptg::kLe:
       fn_push_binary(rd, "<=", kInt4_prec_cmp);
       return RunStep::kNext;
-    case ku1_ptg_eq:
+    case Ptg::kEq:
       fn_push_binary(rd, "=", kInt4_prec_cmp);
       return RunStep::kNext;
-    case ku1_ptg_ge:
+    case Ptg::kGe:
       fn_push_binary(rd, ">=", kInt4_prec_cmp);
       return RunStep::kNext;
-    case ku1_ptg_gt:
+    case Ptg::kGt:
       fn_push_binary(rd, ">", kInt4_prec_cmp);
       return RunStep::kNext;
-    case ku1_ptg_ne:
+    case Ptg::kNe:
       fn_push_binary(rd, "<>", kInt4_prec_cmp);
       return RunStep::kNext;
-    case ku1_ptg_isect:
+    case Ptg::kIsect:
       fn_push_isect(rd);
       return RunStep::kNext;
-    case ku1_ptg_list:
+    case Ptg::kList:
       fn_push_list(rd);
       return RunStep::kNext;
-    case ku1_ptg_range:
+    case Ptg::kRange:
       fn_push_range(rd);
       return RunStep::kNext;
-    case ku1_ptg_uplus:
+    case Ptg::kUplus:
       fn_push_uplus(rd);
       return RunStep::kNext;
-    case ku1_ptg_uminus:
+    case Ptg::kUminus:
       fn_push_uminus(rd);
       return RunStep::kNext;
-    case ku1_ptg_percent:
+    case Ptg::kPercent:
       fn_push_percent(rd);
       return RunStep::kNext;
-    case ku1_ptg_paren:
+    case Ptg::kParen:
       fn_push_paren(rd);
       return RunStep::kNext;
-    case ku1_ptg_missarg:
+    case Ptg::kMissarg:
       fn_push(rd, Node{"", kInt4_prec_atom});
       return RunStep::kNext;
-    case ku1_ptg_err:
+    case Ptg::kErr:
       return fn_push_err(rd);
-    case ku1_ptg_bool:
+    case Ptg::kBool:
       fn_push_bool(rd);
       return RunStep::kNext;
-    case ku1_ptg_int:
+    case Ptg::kInt:
       fn_push_int(rd);
       return RunStep::kNext;
-    case ku1_ptg_num:
+    case Ptg::kNum:
       return fn_push_num(rd);
     default:
       break;
@@ -1047,9 +1025,9 @@ auto fn_read_arean(RpnReader& rd) -> void {
   fn_push_area_rel(rd, ku2_r1, ku2_r2, ku2_c1, ku2_c2);
 }
 
-auto fn_run_ref(RpnReader& rd, std::uint8_t u1_id) -> void {
-  switch (u1_id) {
-    case ku1_ptg_array: {
+auto fn_run_ref(RpnReader& rd, PtgKind e_id) -> void {
+  switch (e_id) {
+    case PtgKind::kArray: {
       if (!fn_need(rd, 7)) {
         return;
       }
@@ -1057,38 +1035,38 @@ auto fn_run_ref(RpnReader& rd, std::uint8_t u1_id) -> void {
       fn_push(rd, Node{fn_array_text(rd), kInt4_prec_atom});
       return;
     }
-    case ku1_ptg_func:
+    case PtgKind::kFunc:
       fn_read_func(rd);
       return;
-    case ku1_ptg_funcvar:
+    case PtgKind::kFuncVar:
       fn_read_funcvar(rd);
       return;
-    case ku1_ptg_name:
+    case PtgKind::kName:
       rd.b_ok = false;
       return;
-    case ku1_ptg_ref:
+    case PtgKind::kRef:
       fn_read_ref(rd);
       return;
-    case ku1_ptg_area:
+    case PtgKind::kArea:
       fn_read_area(rd);
       return;
-    case ku1_ptg_mem_area:
-    case ku1_ptg_mem_nomem:
-    case ku1_ptg_mem_err: {
+    case PtgKind::kMemArea:
+    case PtgKind::kMemNoMem:
+    case PtgKind::kMemErr: {
       if (!fn_need(rd, 6)) {
         return;
       }
       rd.st_pos += 6;
       return;
     }
-    case ku1_ptg_mem_func: {
+    case PtgKind::kMemFunc: {
       if (!fn_need(rd, 2)) {
         return;
       }
       rd.st_pos += 2;
       return;
     }
-    case ku1_ptg_ref_err: {
+    case PtgKind::kRefErr: {
       if (!fn_need(rd, 4)) {
         return;
       }
@@ -1096,7 +1074,7 @@ auto fn_run_ref(RpnReader& rd, std::uint8_t u1_id) -> void {
       fn_push(rd, Node{"#REF!", kInt4_prec_atom});
       return;
     }
-    case ku1_ptg_area_err: {
+    case PtgKind::kAreaErr: {
       if (!fn_need(rd, 8)) {
         return;
       }
@@ -1104,10 +1082,10 @@ auto fn_run_ref(RpnReader& rd, std::uint8_t u1_id) -> void {
       fn_push(rd, Node{"#REF!", kInt4_prec_atom});
       return;
     }
-    case ku1_ptg_refn:
+    case PtgKind::kRefN:
       fn_read_refn(rd);
       return;
-    case ku1_ptg_arean:
+    case PtgKind::kAreaN:
       fn_read_arean(rd);
       return;
     default:
@@ -1118,23 +1096,24 @@ auto fn_run_ref(RpnReader& rd, std::uint8_t u1_id) -> void {
 
 auto fn_run(RpnReader& rd) -> std::optional<RpnText> {
   while (rd.b_ok && rd.st_pos < rd.sp.size()) {
-    const std::uint8_t ku1_ptg{
-        std::to_integer<std::uint8_t>(rd.sp[rd.st_pos])};
+    const Ptg ke_ptg{
+        static_cast<Ptg>(std::to_integer<std::uint8_t>(rd.sp[rd.st_pos]))};
     rd.st_pos += 1;
-    if (fn_run_control(rd, ku1_ptg)) {
+    if (fn_run_control(rd, ke_ptg)) {
       continue;
     }
-    if (fn_run_operator(rd, ku1_ptg) != RunStep::kAgain) {
+    if (fn_run_operator(rd, ke_ptg) != RunStep::kAgain) {
       continue;
     }
     if (!rd.b_ok) {
       break;
     }
-    if (ku1_ptg < 0x20) {
+    if (static_cast<std::uint8_t>(ke_ptg) < 0x20) {
       rd.b_ok = false;
       break;
     }
-    fn_run_ref(rd, static_cast<std::uint8_t>(ku1_ptg & 0x1F));
+    fn_run_ref(rd, static_cast<PtgKind>(
+                         static_cast<std::uint8_t>(ke_ptg) & 0x1F));
     if (!rd.b_ok) {
       break;
     }
