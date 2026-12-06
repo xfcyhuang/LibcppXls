@@ -50,34 +50,6 @@ struct A1Ref {
   return A1Ref{u4_row - 1, u4_col - 1};
 }
 
-[[nodiscard]] auto fn_err_code(std::string_view str_err) -> core::CellErr {
-  if (str_err == "#NULL!") {
-    return core::CellErr::kNull;
-  }
-  if (str_err == "#DIV/0!") {
-    return core::CellErr::kDiv0;
-  }
-  if (str_err == "#VALUE!") {
-    return core::CellErr::kValue;
-  }
-  if (str_err == "#REF!") {
-    return core::CellErr::kRef;
-  }
-  if (str_err == "#NAME?") {
-    return core::CellErr::kName;
-  }
-  if (str_err == "#NUM!") {
-    return core::CellErr::kNum;
-  }
-  if (str_err == "#N/A") {
-    return core::CellErr::kNA;
-  }
-  if (str_err == "#GETTING_DATA") {
-    return core::CellErr::kGettingData;
-  }
-  return core::CellErr::kUnknown;
-}
-
 [[nodiscard]] auto fn_attr_set(const core::XmlCursor& cur,
                                std::string_view str_name) -> bool {
   const auto opt_val{core::xml_attr(cur, str_name)};

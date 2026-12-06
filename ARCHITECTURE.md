@@ -42,7 +42,7 @@ LibcppXls/
 │   ├── core/              # 模块 `cppxls.core`，接口单元 core.cppm：公共基础——错误类型、单元格/坐标模型、读侧共享数据模型（Workbook / Worksheet / Cell 与格式附件句柄）、字符串与编码转换、加密、Botan C ABI 垫层
 │   ├── ole/               # 模块 `cppxls.ole`，接口单元 ole.cppm：OLE2/CFB 复合文档容器读写（xls 与 xlsx 两个引擎共用，xlsx 的加密包也是 OLE 容器）
 │   ├── xls/               # 模块 `cppxls.xls`，接口单元 xls.cppm：.xls 读取与写出（BIFF5/8）
-│   ├── xlsx/              # 模块 `cppxls.xlsx`，接口单元 xlsx.cppm：.xlsx 读取与写出（读：完整管线 + 顺序流式两套；写：值四型一期）
+│   ├── xlsx/              # 模块 `cppxls.xlsx`，接口单元 xlsx.cppm：.xlsx 读取与写出（读：完整管线 + 顺序流式两套，共用同一份内部层；写：值四型一期）；实现单元：`reader_common.cpp`（两条读路径共用的内部层——部件读取、内容类型与关系遍历、共享串、OOXML 错误码表）、`reader_workbook.cpp`（工作簿部件与打开入口）、`reader_sheet.cpp`（工作表与共享公式回填）、`seq.cpp`（顺序流式）、`writer.cpp`（写出）、`zip.cpp`（容器）
 │   ├── formula/           # 模块 `cppxls.formula`，接口单元 formula.cppm：公式：RPN↔A1 文本编解码（读写共用）
 │   └── third_party/       # 第三方开源库（Botan / zlib 两份 vendored 副本）
 ├── Build/                 # 编译生成目录（CMake 构建输出，不入库）

@@ -46,29 +46,6 @@ constexpr std::uint64_t kU8ZipFieldMax{0xFFFFFFFF};
   return st_chars;
 }
 
-[[nodiscard]] auto fn_err_text(core::CellErr e_code) -> const char* {
-  switch (e_code) {
-  case core::CellErr::kNull:
-    return "#NULL!";
-  case core::CellErr::kDiv0:
-    return "#DIV/0!";
-  case core::CellErr::kValue:
-    return "#VALUE!";
-  case core::CellErr::kRef:
-    return "#REF!";
-  case core::CellErr::kName:
-    return "#NAME?";
-  case core::CellErr::kNum:
-    return "#NUM!";
-  case core::CellErr::kNA:
-    return "#N/A";
-  case core::CellErr::kGettingData:
-    return "#GETTING_DATA";
-  default:
-    return nullptr;
-  }
-}
-
 [[nodiscard]] auto fn_text_bad(std::string_view str) -> bool {
   if (!core::utf8_valid(str)) {
     return true;

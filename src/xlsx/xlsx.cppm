@@ -197,6 +197,29 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
 
 [[nodiscard]] auto fn_root(core::XmlCursor& cur) -> core::Result<void>;
 
+[[nodiscard]] auto fn_err_code(std::string_view str_err) -> core::CellErr;
+
+[[nodiscard]] auto fn_err_text(core::CellErr e_code) -> const char*;
+
+[[nodiscard]] auto fn_xml_open_part(const ZipFile& zf,
+                                    std::string_view str_part)
+    -> core::Result<core::XmlCursor>;
+
+[[nodiscard]] auto fn_walk_content_types(
+    core::XmlCursor& cur, std::map<std::string, std::string>& map_types)
+    -> core::Result<void>;
+
+[[nodiscard]] auto fn_walk_rels(core::XmlCursor& cur,
+                                std::map<std::string, std::string>& map_rels)
+    -> core::Result<void>;
+
+[[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur,
+                               std::vector<std::string>& vec_sst)
+    -> core::Result<void>;
+
+[[nodiscard]] auto fn_check_password(std::string_view str_password)
+    -> core::Result<void>;
+
 struct XlsxState {
   ZipFile zf_cache{};
   std::vector<std::string> vec_parts{};

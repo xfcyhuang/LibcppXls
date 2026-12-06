@@ -139,7 +139,7 @@ add_library(cppxls STATIC
   src/xlsx/zip.cpp
   src/xlsx/reader_sheet.cpp
   src/xlsx/reader_workbook.cpp
-  src/xlsx/reader_xml.cpp
+  src/xlsx/reader_common.cpp
   src/xlsx/seq.cpp
   src/xlsx/writer.cpp
   src/ole/cfb.cpp

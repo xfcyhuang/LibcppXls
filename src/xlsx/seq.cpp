@@ -6,109 +6,6 @@ import cppxls.core;
 namespace cppxls::xlsx {
 
 namespace {
-[[nodiscard]] auto fn_hex_val(char ch) -> int {
-  if (ch >= '0' && ch <= '9') {
-    return ch - '0';
-  }
-  if (ch >= 'a' && ch <= 'f') {
-    return ch - 'a' + 10;
-  }
-  if (ch >= 'A' && ch <= 'F') {
-    return ch - 'A' + 10;
-  }
-  return -1;
-}
-
-[[nodiscard]] auto fn_percent_decode(std::string_view str_in) -> std::string {
-  std::string str_out;
-  str_out.reserve(str_in.size());
-  for (std::size_t st_i{0}; st_i < str_in.size(); ++st_i) {
-    if (str_in[st_i] == '%' && st_i + 2 < str_in.size()) {
-      const int i_hi{fn_hex_val(str_in[st_i + 1])};
-      const int i_lo{fn_hex_val(str_in[st_i + 2])};
-      if (i_hi >= 0 && i_lo >= 0) {
-        str_out.push_back(static_cast<char>(i_hi * 16 + i_lo));
-        st_i += 2;
-        continue;
-      }
-    }
-    str_out.push_back(str_in[st_i]);
-  }
-  return str_out;
-}
-
-[[nodiscard]] auto fn_norm_part(std::string_view str_base,
-                                std::string_view str_target) -> std::string {
-  std::string str_full;
-  if (!str_target.empty() && str_target.front() == '/') {
-    str_full = std::string{str_target.substr(1)};
-  } else {
-    str_full = std::string{str_base} + "/" + std::string{str_target};
-  }
-  std::vector<std::string_view> vec_seg;
-  std::size_t st_pos{0};
-  const std::string_view str_all{str_full};
-  while (st_pos <= str_all.size()) {
-    const std::size_t st_cut{str_all.find('/', st_pos)};
-    const std::string_view str_seg{
-        str_all.substr(st_pos, st_cut == std::string_view::npos
-                                   ? std::string_view::npos
-                                   : st_cut - st_pos)};
-    if (str_seg == ".." && !vec_seg.empty()) {
-      vec_seg.pop_back();
-    } else if (!str_seg.empty() && str_seg != ".") {
-      vec_seg.push_back(str_seg);
-    }
-    if (st_cut == std::string_view::npos) {
-      break;
-    }
-    st_pos = st_cut + 1;
-  }
-  std::string str_out;
-  for (const std::string_view str_seg : vec_seg) {
-    if (!str_out.empty()) {
-      str_out.push_back('/');
-    }
-    str_out.append(str_seg);
-  }
-  return str_out;
-}
-
-[[nodiscard]] auto fn_zip_part(const ZipFile& zf, std::string_view str_name)
-    -> const ZipEntry* {
-  if (const ZipEntry* p_exact{zip_find(zf, str_name)}) {
-    return p_exact;
-  }
-  std::string str_lower;
-  str_lower.reserve(str_name.size());
-  for (const char ch : str_name) {
-    str_lower.push_back(ch >= 'A' && ch <= 'Z'
-                            ? static_cast<char>(ch - 'A' + 'a')
-                            : ch);
-  }
-  for (std::size_t st_i{0}; st_i < zf.vec_entries.size(); ++st_i) {
-    if (zf.vec_lower[st_i] == str_lower) {
-      return &zf.vec_entries[st_i];
-    }
-  }
-  return nullptr;
-}
-
-[[nodiscard]] auto fn_open_part(const ZipFile& zf, std::string_view str_part,
-                                std::vector<std::byte>& vec_store)
-    -> core::Result<core::XmlCursor> {
-  const ZipEntry* p_entry{fn_zip_part(zf, str_part)};
-  if (p_entry == nullptr) {
-    return fn_fail(core::ErrorCode::kStreamNotFound,
-                   "xlsx: part not found: " + std::string{str_part});
-  }
-  auto res_bytes{zip_read(zf, *p_entry)};
-  if (!res_bytes) {
-    return std::unexpected{res_bytes.error()};
-  }
-  vec_store = std::move(*res_bytes);
-  return core::xml_open(vec_store);
-}
 
 [[nodiscard]] auto fn_walk_sheets(core::XmlCursor& cur, SeqStream& stream,
                                   std::vector<std::string>& vec_ids)
@@ -168,138 +65,6 @@ namespace {
   return {};
 }
 
-[[nodiscard]] auto fn_walk_rels(core::XmlCursor& cur,
-                                std::map<std::string, std::string>& map_rels)
-    -> core::Result<void> {
-  while (true) {
-    const auto res_kind{core::xml_next(cur)};
-    if (!res_kind) {
-      return std::unexpected{res_kind.error()};
-    }
-    if (*res_kind == core::XmlKind::eEnd) {
-      break;
-    }
-    if (*res_kind != core::XmlKind::eElem ||
-        core::xml_local_name(cur) != "Relationship") {
-      continue;
-    }
-    const auto opt_id{core::xml_attr(cur, "Id")};
-    const auto opt_target{core::xml_attr(cur, "Target")};
-    if (opt_id && opt_target) {
-      map_rels[*opt_id] =
-          fn_percent_decode(fn_norm_part("xl", *opt_target));
-    }
-  }
-  return {};
-}
-
-[[nodiscard]] auto fn_walk_types(core::XmlCursor& cur,
-                                 std::map<std::string, std::string>& map_types)
-    -> core::Result<void> {
-  while (true) {
-    const auto res_kind{core::xml_next(cur)};
-    if (!res_kind) {
-      return std::unexpected{res_kind.error()};
-    }
-    if (*res_kind == core::XmlKind::eEnd) {
-      break;
-    }
-    if (*res_kind != core::XmlKind::eElem ||
-        core::xml_local_name(cur) != "Override") {
-      continue;
-    }
-    const auto opt_part{core::xml_attr(cur, "PartName")};
-    const auto opt_type{core::xml_attr(cur, "ContentType")};
-    if (opt_part && opt_type) {
-      const std::string_view str_part{*opt_part};
-      map_types[fn_percent_decode(
-          str_part.front() == '/' ? str_part.substr(1) : str_part)] = *opt_type;
-    }
-  }
-  return {};
-}
-
-constexpr std::uint32_t ku4SstReserveCap{1000000};
-
-[[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur, SeqStream& stream)
-    -> core::Result<void> {
-  bool b_reserved{false};
-  while (true) {
-    const auto res_kind{core::xml_next(cur)};
-    if (!res_kind) {
-      return std::unexpected{res_kind.error()};
-    }
-    if (*res_kind == core::XmlKind::eEnd) {
-      break;
-    }
-    if (*res_kind != core::XmlKind::eElem) {
-      continue;
-    }
-    const std::string_view str_name{core::xml_local_name(cur)};
-    if (str_name == "sst" && !b_reserved) {
-      b_reserved = true;
-      if (const auto opt_count{core::xml_attr_view(cur, "uniqueCount")}) {
-        std::uint32_t u4_count{0};
-        const auto res_num{
-            std::from_chars(opt_count->data(),
-                            std::to_address(opt_count->end()), u4_count)};
-        if (res_num.ec == std::errc{} &&
-            res_num.ptr == std::to_address(opt_count->end())) {
-          stream.vec_sst.reserve(
-              std::min(u4_count, ku4SstReserveCap));
-        }
-      }
-      continue;
-    }
-    if (str_name != "si") {
-      continue;
-    }
-    std::string str_text;
-    if (!core::xml_empty(cur)) {
-      const int i_depth{core::xml_depth(cur)};
-      while (true) {
-        const auto res_in{core::xml_next(cur)};
-        if (!res_in) {
-          return std::unexpected{res_in.error()};
-        }
-        if (*res_in == core::XmlKind::eEnd) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
-        }
-        if (*res_in == core::XmlKind::eEndElem &&
-            core::xml_depth(cur) <= i_depth) {
-          break;
-        }
-        if (*res_in == core::XmlKind::eElem &&
-            core::xml_local_name(cur) == "rPh") {
-          if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
-            return std::unexpected{res_skip.error()};
-          }
-          continue;
-        }
-        if (*res_in == core::XmlKind::eElem &&
-            core::xml_local_name(cur) == "t") {
-          const auto res_text{fn_read_text(cur)};
-          if (!res_text) {
-            return std::unexpected{res_text.error()};
-          }
-          str_text.append(*res_text);
-        }
-      }
-    }
-    stream.vec_sst.push_back(std::move(str_text));
-  }
-  return {};
-}
-
-[[nodiscard]] auto fn_check_password(std::string_view str_password)
-    -> core::Result<void> {
-  if (str_password.empty() || core::utf8_valid(str_password)) {
-    return {};
-  }
-  return fn_fail(core::ErrorCode::kInvalid,
-                 "xlsx: password has invalid utf-8");
-}
-
 [[nodiscard]] auto fn_seq_prepare(std::vector<std::byte> vec_data,
                                   std::string_view str_password)
     -> core::Result<std::vector<std::byte>> {
@@ -321,18 +86,18 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
 
   std::map<std::string, std::string> map_types;
   {
-    auto res_cur{fn_open_part(zf, "[Content_Types].xml", stream.vec_part)};
+    auto res_cur{fn_xml_open_part(zf, "[Content_Types].xml")};
     if (!res_cur) {
       return std::unexpected{res_cur.error()};
     }
-    if (const auto res_walk{fn_walk_types(*res_cur, map_types)};
+    if (const auto res_walk{fn_walk_content_types(*res_cur, map_types)};
         !res_walk) {
       return std::unexpected{res_walk.error()};
     }
   }
   std::vector<std::string> vec_ids;
   {
-    auto res_cur{fn_open_part(zf, "xl/workbook.xml", stream.vec_part)};
+    auto res_cur{fn_xml_open_part(zf, "xl/workbook.xml")};
     if (!res_cur) {
       return std::unexpected{res_cur.error()};
     }
@@ -346,8 +111,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   }
   std::map<std::string, std::string> map_rels;
   {
-    auto res_cur{
-        fn_open_part(zf, "xl/_rels/workbook.xml.rels", stream.vec_part)};
+    auto res_cur{fn_xml_open_part(zf, "xl/_rels/workbook.xml.rels")};
     if (!res_cur) {
       return std::unexpected{res_cur.error()};
     }
@@ -379,11 +143,11 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
         return kv.second.ends_with("sharedStrings+xml");
       })};
   if (it_sst != map_types.end()) {
-    auto res_cur{fn_open_part(zf, it_sst->first, stream.vec_part)};
+    auto res_cur{fn_xml_open_part(zf, it_sst->first)};
     if (!res_cur) {
       return std::unexpected{res_cur.error()};
     }
-    if (const auto res_walk{fn_walk_sst(*res_cur, stream)}; !res_walk) {
+    if (const auto res_walk{fn_walk_sst(*res_cur, stream.vec_sst)}; !res_walk) {
       return std::unexpected{res_walk.error()};
     }
   }
@@ -398,8 +162,6 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
       return std::unexpected{res_styles.error()};
     }
   }
-  stream.vec_part.clear();
-  stream.vec_part.shrink_to_fit();
   stream.opt_cur.reset();
   return {};
 }
@@ -448,25 +210,7 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
   if (str_type == "e") {
     cell.e_id = core::Record::kBoolErr;
     cell.b_err = true;
-    if (str_v == "#NULL!") {
-      cell.e_errcode = core::CellErr::kNull;
-    } else if (str_v == "#DIV/0!") {
-      cell.e_errcode = core::CellErr::kDiv0;
-    } else if (str_v == "#VALUE!") {
-      cell.e_errcode = core::CellErr::kValue;
-    } else if (str_v == "#REF!") {
-      cell.e_errcode = core::CellErr::kRef;
-    } else if (str_v == "#NAME?") {
-      cell.e_errcode = core::CellErr::kName;
-    } else if (str_v == "#NUM!") {
-      cell.e_errcode = core::CellErr::kNum;
-    } else if (str_v == "#N/A") {
-      cell.e_errcode = core::CellErr::kNA;
-    } else if (str_v == "#GETTING_DATA") {
-      cell.e_errcode = core::CellErr::kGettingData;
-    } else {
-      cell.e_errcode = core::CellErr::kUnknown;
-    }
+    cell.e_errcode = fn_err_code(str_v);
     return true;
   }
   if (str_v.empty()) {
@@ -769,8 +513,7 @@ auto seq_sheet_next(SeqStream& stream)
   ++stream.st_sheet;
   stream.opt_cur.reset();
   auto res_cur{
-      fn_open_part(*stream.opt_zf, stream.vec_sheet_parts[st_idx],
-                   stream.vec_part)};
+      fn_xml_open_part(*stream.opt_zf, stream.vec_sheet_parts[st_idx])};
   if (!res_cur) {
     return std::unexpected{res_cur.error()};
   }
