@@ -438,7 +438,7 @@ auto parse_rounds(std::string_view str_arg) -> int {
   return i_v;
 }
 
-}  // namespace
+}
 
 auto main(int argc, char** argv) -> int {
   const std::vector<std::string_view> vec_args{
@@ -466,8 +466,12 @@ auto main(int argc, char** argv) -> int {
   const std::vector<std::byte> vec_salt(16, std::byte{0x41});
   const auto tk0{now_ms()};
   for (int i{0}; i < 3; ++i) {
-    (void)cppxls::core::ooxml_agile_key(vec_salt, "SHA512", 100000, 256,
-                                        vec_salt, "bench-pw");
+    const auto res_key{cppxls::core::ooxml_agile_key(
+        vec_salt, "SHA512", 100000, 256, vec_salt, "bench-pw")};
+    if (!res_key) {
+      std::println("agile key failed: {}", res_key.error().str_message);
+      std::exit(1);
+    }
   }
   const auto tk1{now_ms()};
   std::println("agile kdf spin=100000: {:.1f} ms/run", (tk1 - tk0) / 3);

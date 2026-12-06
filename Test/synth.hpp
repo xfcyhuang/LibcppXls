@@ -438,8 +438,12 @@ auto make_xlsx(const XlsxSpec& spec) -> std::vector<std::byte> {
     str_workbook += "<workbookPr date1904=\"1\"/>";
   }
   if (spec.opt_active) {
+    std::array<char, 16> arr_active{};
+    const auto res_fmt{std::to_chars(arr_active.data(),
+                                     std::to_address(arr_active.end()),
+                                     *spec.opt_active)};
     str_workbook += "<bookViews><workbookView activeTab=\"" +
-                    std::to_string(*spec.opt_active) +
+                    std::string{arr_active.data(), res_fmt.ptr} +
                     "\"/></bookViews>";
   }
   str_workbook += "<sheets>" + str_sheets + "</sheets></workbook>";
@@ -636,11 +640,11 @@ enum class CorpusScale : std::uint8_t {
 };
 
 struct CorpusParams {
-  std::size_t st_unique{0};    // sst/rich：唯一串数
-  std::size_t st_runs{8};      // rich：每串 run 数
-  std::size_t st_rows{0};      // dense/sst/rich：行数（列恒 st_cols）
-  std::size_t st_cells{0};     // sparse：单格数
-  std::uint32_t u4_row_max{0}; // sparse：末行（1 起）
+  std::size_t st_unique{0};
+  std::size_t st_runs{8};
+  std::size_t st_rows{0};
+  std::size_t st_cells{0};
+  std::uint32_t u4_row_max{0};
   std::size_t st_cols{8};
 };
 
@@ -716,8 +720,8 @@ auto corpus_strings(const CorpusParams& params, bool b_rich)
 }
 
 struct CorpusCell {
-  std::uint32_t u4_row{0}; // 0 起
-  std::uint32_t u4_col{0}; // 0 起
+  std::uint32_t u4_row{0};
+  std::uint32_t u4_col{0};
   std::size_t st_sst{0};
   double fp8_value{0.0};
   bool b_text{false};
@@ -863,8 +867,6 @@ auto corpus_xl_entry(const std::string& str_s, std::size_t st_runs)
   return bb_entry.take();
 }
 
-// BIFF8：SST 记录链（0x00FC 首记录 + 0x003C 续，整串切分不跨记录）+
-// LABELSST/NUMBER 单格；经 build_cfb 打包（大流 FAT/DIFAT 由库侧处理）
 auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
     -> core::Result<std::vector<std::byte>> {
   constexpr std::size_t kStRecBodyMax{8224};

@@ -77,13 +77,12 @@ auto globals_then(std::vector<std::byte> vec_tail) -> std::vector<std::byte> {
 }
 
 auto open_wb(const std::vector<std::byte>& vec_ole)
-    -> cppxls::xls::Workbook {
+    -> cppxls::core::Result<cppxls::xls::Workbook> {
   auto res{cppxls::xls::open_workbook_buffer(vec_ole)};
   if (!res) {
     std::println("open_workbook_buffer failed: {}", res.error().str_message);
-    std::exit(1);
   }
-  return std::move(*res);
+  return res;
 }
 
 auto sheet_cell(const cppxls::xls::Worksheet& ws, std::uint32_t u4_row,
@@ -105,7 +104,11 @@ auto sheet_cell(const cppxls::xls::Worksheet& ws, std::uint32_t u4_row,
 auto case_label_oob() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0204, ByteBuilder().u2(0).u2(0).u2(0).u2(0).take())}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -130,7 +133,11 @@ auto case_font_oob() -> int {
   }
   const std::vector<std::byte> vec_stream{
       join({bof_globals(), pad_rec(kStPad), rec(0x0231, font.take())})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_fonts.size() != 1 || !wb.vec_fonts[0].str_name.empty()) {
     std::println("font count {} name {}", wb.vec_fonts.size(),
                  wb.vec_fonts.empty() ? "?" : wb.vec_fonts[0].str_name);
@@ -147,7 +154,11 @@ auto case_boundsheet_oob() -> int {
   }
   const std::vector<std::byte> vec_stream{
       join({bof_globals(), pad_rec(kStPad), rec(0x0085, bs.take())})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sheets.size() != 1 || !wb.vec_sheets[0].str_name.empty()) {
     std::println("sheet count {}", wb.vec_sheets.size());
     return 1;
@@ -163,7 +174,11 @@ auto case_format_oob() -> int {
   }
   const std::vector<std::byte> vec_stream{
       join({bof_globals(), pad_rec(kStPad), rec(0x041E, fmt.take())})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_formats.size() != 1 || !wb.vec_formats[0].str_value.empty()) {
     std::println("format count {}", wb.vec_formats.size());
     return 1;
@@ -179,7 +194,11 @@ auto case_sst_cont_flag() -> int {
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
        rec(0x003C, cont.take()), eof_rec()})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sst.size() != 1 || wb.vec_sst[0] != "ABCDEFGH") {
     std::println("sst size {} [0]={}", wb.vec_sst.size(),
                  wb.vec_sst.empty() ? "?" : wb.vec_sst[0]);
@@ -218,7 +237,11 @@ auto case_formula_nan() -> int {
   formula.u2(0).u2(0).u2(0).f8(kFpNan).u2(0).u4(0).u2(0);
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0006, formula.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -260,7 +283,11 @@ auto case_dims_extent() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0200, dims.take()), rec(0x0203, number.take()),
        eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -282,7 +309,11 @@ auto case_grid_sparse() -> int {
   mul.u2(255);
   const std::vector<std::byte> vec_stream{
       globals_then(join({bof_sheet(), rec(0x00BE, mul.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -307,7 +338,11 @@ auto case_merged_underflow() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0203, anchor.take()), rec(0x00E5, merged.take()),
        eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -330,7 +365,11 @@ auto case_bof_check() -> int {
   number.u2(0).u2(0).u2(0).f8(1.5);
   const std::vector<std::byte> vec_stream{globals_then(
       join({rec(0x0203, number.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (res) {
     std::println("parse unexpectedly ok, rows {}", res->vec_rows.size());
@@ -350,7 +389,11 @@ auto case_sst_continue_oob() -> int {
       {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()),
        rec(0x003C, c1.take()), rec(0x003C, c2.take()), eof_rec(),
        pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sst.size() != 1 || wb.vec_sst[0] != "AB") {
     std::println("sst size {} [0]={}", wb.vec_sst.size(),
                  wb.vec_sst.empty() ? "?" : wb.vec_sst[0]);
@@ -367,7 +410,11 @@ auto case_sst_richrun_continue() -> int {
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()),
        rec(0x003C, cont.take()), eof_rec(), pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sst.size() != 2 || wb.vec_sst[0] != "AAA" || wb.vec_sst[1] != "BB") {
     std::println("sst size {} [0]={} [1]={}", wb.vec_sst.size(),
                  wb.vec_sst.size() > 0 ? wb.vec_sst[0] : std::string{"?"},
@@ -386,7 +433,11 @@ auto case_sst_phonetic_continue() -> int {
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()),
        rec(0x003C, cont.take()), eof_rec(), pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sst.size() != 2 || wb.vec_sst[0] != "AAA" || wb.vec_sst[1] != "CC") {
     std::println("sst size {} [0]={} [1]={}", wb.vec_sst.size(),
                  wb.vec_sst.size() > 0 ? wb.vec_sst[0] : std::string{"?"},
@@ -404,7 +455,11 @@ auto case_sst_astral() -> int {
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()), eof_rec(),
        pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sst.size() != 2 || wb.vec_sst[0] != "\xF0\x9F\x98\x80"
       || wb.vec_sst[1] != "BB") {
     std::println("sst size {} [0]={} [1]={}", wb.vec_sst.size(),
@@ -431,7 +486,11 @@ auto case_biff5_formula_string() -> int {
       {rec(0x0809, bof5g.take()), boundsheet(ku4_pos), eof_rec(),
        rec(0x0809, bof5s.take()), rec(0x0006, formula.take()),
        rec(0x0207, str.take()), eof_rec(), pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -453,7 +512,11 @@ auto case_datemode() -> int {
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), rec(0x0022, dm.take()), boundsheet(0), eof_rec(),
        pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (!wb.b_1904) {
     std::println("b_1904 false");
     return 1;
@@ -469,7 +532,11 @@ auto case_merge_fullcol() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0203, number.take()), rec(0x00E5, merged.take()),
        eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -494,7 +561,11 @@ auto case_merge_fullrow() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0203, number.take()), rec(0x00E5, merged.take()),
        eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -516,7 +587,11 @@ auto case_blank_cell() -> int {
   blank.u2(1).u2(2).u2(77);
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0201, blank.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -552,7 +627,11 @@ auto case_sheet_type_gate() -> int {
   bs.u4(0).u1(0).u1(2).u1(1).u1(0).raw("C");
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), rec(0x0085, bs.take()), eof_rec(), pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
     std::println("error code {}", res ? 0 : static_cast<int>(res.error().u1_code));
@@ -597,7 +676,11 @@ auto case_sst_flag_only_cont() -> int {
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
        rec(0x003C, c1.take()), rec(0x003C, c2.take()), eof_rec()})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sst.size() != 1 || wb.vec_sst[0] != "AB") {
     std::println("sst size {} [0]={}", wb.vec_sst.size(),
                  wb.vec_sst.empty() ? "?" : wb.vec_sst[0]);
@@ -614,7 +697,11 @@ auto case_sst_lone_hi_surrogate() -> int {
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
        eof_rec()})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sst.size() != 2 || wb.vec_sst[0] != "\xEF\xBF\xBD"
       || wb.vec_sst[1] != "XY") {
     std::println("sst size {} [0]={} [1]={}", wb.vec_sst.size(),
@@ -635,7 +722,11 @@ auto case_truncated_record() -> int {
   }
   const std::vector<std::byte> vec_stream{globals_then(
       join({bof_sheet(), rec(0x0203, number.take()), trunc.take()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
     std::println("parse rc {}", res ? 0 : static_cast<int>(res.error().u1_code));
@@ -649,7 +740,11 @@ auto case_sheet_bof_dt() -> int {
   wrong_bof.u2(0x0600).u2(0x0005);
   const std::vector<std::byte> vec_stream{
       globals_then(join({rec(0x0809, wrong_bof.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
     std::println("parse rc {}", res ? 0 : static_cast<int>(res.error().u1_code));
@@ -688,7 +783,11 @@ auto case_biff5_cp1252() -> int {
       join({rec(0x0809, bof5g.take()), rec(0x0085, sheet5.take()),
             rec(0x0042, cp.take()), eof_rec(),
             rec(0x0809, bof5s.take()), rec(0x0204, label.take()), eof_rec()})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sheets.size() != 1 || wb.vec_sheets[0].str_name != "S") {
     std::println("sheet name mismatch");
     return 1;
@@ -717,7 +816,11 @@ auto case_small_stream() -> int {
       join({bof_globals(), boundsheet(ku4_pos), eof_rec(), bof_sheet(),
             rec(0x0203, number.take()), eof_rec()})};
   const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
-  const cppxls::xls::Workbook wb{open_wb(vec_ole)};
+  auto res_wb{open_wb(vec_ole)};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -741,7 +844,11 @@ auto case_bool_err_cell() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0205, b_true.take()), rec(0x0205, b_false.take()),
        rec(0x0205, b_err.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -769,7 +876,11 @@ auto case_rstring_cell() -> int {
   rstring.u2(0).u2(0).u2(0).u2(2).u1(0).raw("QQ").u2(0);
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x00D6, rstring.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -799,7 +910,11 @@ auto case_biff8_formula_string() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0006, formula.take()), rec(0x0207, str.take()),
        eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -831,7 +946,11 @@ auto case_meta_fields() -> int {
       join({bof_globals(), boundsheet(ku4_pos), vec_window1, eof_rec(),
             pad_rec(kStPad), bof_sheet(), rec(0x0055, defcol.take()),
             rec(0x007D, colinfo.take()), eof_rec()})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -868,7 +987,11 @@ auto case_cell_overwrite() -> int {
       {bof_sheet(), rec(0x0204, label1.take()), rec(0x0203, num1.take()),
        rec(0x0204, label2.take()), rec(0x0201, blank2.take()),
        rec(0x0203, num3.take()), rec(0x0204, label3.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -918,7 +1041,11 @@ auto case_boundsheet5_empty_name() -> int {
       {rec(0x0809, bof5g.take()), rec(0x0085, bs.take()), eof_rec(),
        rec(0x0809, bof5s.take()), rec(0x0203, number.take()), eof_rec(),
        pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sheets.size() != 1 || !wb.vec_sheets[0].str_name.empty()) {
     std::println("sheets {} name {}", wb.vec_sheets.size(),
                  wb.vec_sheets.empty() ? "?" : wb.vec_sheets[0].str_name);
@@ -948,7 +1075,11 @@ auto case_font5_empty_name() -> int {
   const std::vector<std::byte> vec_stream{join(
       {rec(0x0809, bof5g.take()), rec(0x0031, font.take()), eof_rec(),
        pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_fonts.size() != 1 || !wb.vec_fonts[0].str_name.empty()) {
     std::println("fonts {} name {}", wb.vec_fonts.size(),
                  wb.vec_fonts.empty() ? "?" : wb.vec_fonts[0].str_name);
@@ -965,7 +1096,11 @@ auto case_format5_empty_name() -> int {
   const std::vector<std::byte> vec_stream{join(
       {rec(0x0809, bof5g.take()), rec(0x041E, fmt.take()), eof_rec(),
        pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_formats.size() != 1 || !wb.vec_formats[0].str_value.empty()) {
     std::println("formats {} value {}", wb.vec_formats.size(),
                  wb.vec_formats.empty() ? "?" : wb.vec_formats[0].str_value);
@@ -976,13 +1111,12 @@ auto case_format5_empty_name() -> int {
 
 auto open_wb_mode(const std::vector<std::byte>& vec_ole,
                   cppxls::xls::OpenMode e_mode)
-    -> cppxls::xls::Workbook {
+    -> cppxls::core::Result<cppxls::xls::Workbook> {
   auto res{cppxls::xls::open_workbook_buffer(vec_ole, e_mode)};
   if (!res) {
     std::println("open_workbook_buffer failed: {}", res.error().str_message);
-    std::exit(1);
   }
-  return std::move(*res);
+  return res;
 }
 
 auto cells_equal(const cppxls::xls::Cell& cell_a,
@@ -1080,10 +1214,16 @@ auto case_fast_open_parity() -> int {
             rec(0x0205, boolerr.take()), rec(0x0208, rowrec.take()),
             rec(0x00E5, merged.take()), eof_rec()})};
   const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
-  const cppxls::xls::Workbook wb_full{
-      open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
-  const cppxls::xls::Workbook wb_fast{
-      open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFastRead)};
+  auto res_wb_full{open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
+  if (!res_wb_full) {
+    return 1;
+  }
+  auto res_wb_fast{open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFastRead)};
+  if (!res_wb_fast) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_full{std::move(*res_wb_full)};
+  const cppxls::xls::Workbook wb_fast{std::move(*res_wb_fast)};
   if (wb_full.vec_fonts.size() != 1 || wb_full.vec_fonts[0].str_name != "Arial"
       || wb_full.vec_formats.size() != 1
       || wb_full.vec_formats[0].str_value != "0.00"
@@ -1150,10 +1290,16 @@ auto case_fast_sst_intact() -> int {
       {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
        rec(0x003C, c1.take()), rec(0x003C, c2.take()), eof_rec()})};
   const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
-  const cppxls::xls::Workbook wb_full{
-      open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
-  const cppxls::xls::Workbook wb_fast{
-      open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFastRead)};
+  auto res_wb_full{open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
+  if (!res_wb_full) {
+    return 1;
+  }
+  auto res_wb_fast{open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFastRead)};
+  if (!res_wb_fast) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_full{std::move(*res_wb_full)};
+  const cppxls::xls::Workbook wb_fast{std::move(*res_wb_fast)};
   if (wb_full.vec_sst.size() != 1 || wb_full.vec_sst[0] != "AB") {
     std::println("full sst size {} [0]={}", wb_full.vec_sst.size(),
                  wb_full.vec_sst.empty() ? "?" : wb_full.vec_sst[0]);
@@ -1192,7 +1338,11 @@ auto case_biff8_latin1_compressed() -> int {
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), rec(0x0085, bs.take()), rec(0x00FC, sst.take()),
        eof_rec(), pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sheets.size() != 1
       || wb.vec_sheets[0].str_name != "\xC2\x80") {
     std::println("sheet name {}",
@@ -1216,7 +1366,11 @@ auto case_biff5_nocodepage_latin1() -> int {
   const std::vector<std::byte> vec_stream{
       join({rec(0x0809, bof5g.take()), rec(0x0085, sheet5.take()),
             eof_rec(), rec(0x0809, bof5g.take()), eof_rec()})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.u2_codepage != 0 || wb.vec_sheets.size() != 1
       || wb.vec_sheets[0].str_name != "'\xC2\x92") {
     std::println("codepage {} name {}", wb.u2_codepage,
@@ -1235,7 +1389,11 @@ auto case_formula_string_missing() -> int {
   formula.u2(0).u4(0).u2(0);
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0006, formula.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -1258,7 +1416,11 @@ auto case_formula_string_missing() -> int {
 auto case_empty_sheet() -> int {
   const std::vector<std::byte> vec_stream{
       globals_then(join({bof_sheet(), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -1287,7 +1449,11 @@ auto case_formula_string_interleave() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0006, formula.take()), rec(0x0201, blank.take()),
        rec(0x0207, str.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -1305,13 +1471,13 @@ auto case_formula_string_interleave() -> int {
   return 0;
 }
 
-auto write_ok(const cppxls::xls::WriteWorkbook& wb) -> std::vector<std::byte> {
+auto write_ok(const cppxls::xls::WriteWorkbook& wb)
+    -> cppxls::core::Result<std::vector<std::byte>> {
   auto res{cppxls::xls::write_workbook_bytes(wb)};
   if (!res) {
     std::println("write failed: {}", res.error().str_message);
-    std::exit(1);
   }
-  return std::move(*res);
+  return res;
 }
 
 auto merge_is(const cppxls::core::MergeRange& range, std::uint32_t u4_r1,
@@ -1340,8 +1506,16 @@ auto case_write_merge_roundtrip() -> int {
                        cppxls::core::MergeRange{2, 4, 1, 2}};
   wb.vec_sheets = {std::move(sheet1), std::move(sheet2)};
 
-  const std::vector<std::byte> vec_file{write_ok(wb)};
-  const cppxls::xls::Workbook wb2{open_wb(vec_file)};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_file{std::move(*res_vec_file)};
+  auto res_wb2{open_wb(vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   if (wb2.b_biff5 || wb2.vec_sheets.size() != 2 ||
       wb2.vec_sheets[0].str_name != "Data" ||
       wb2.vec_sheets[1].str_name != "\xE6\xB1\x87\xE6\x80\xBB\xC2\xB7\xE8\xA1\xA8") {
@@ -1417,7 +1591,15 @@ auto case_write_merge_split() -> int {
     sheet.vec_merges.push_back(cppxls::core::MergeRange{u2_i, u2_i, 0, 1});
   }
   wb.vec_sheets = {std::move(sheet)};
-  const cppxls::xls::Workbook wb2{open_wb(write_ok(wb))};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  auto res_wb2{open_wb(*res_vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   auto res{cppxls::xls::parse_worksheet(wb2, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -1511,7 +1693,8 @@ auto case_write_validation() -> int {
   cppxls::xls::WriteWorkbook wb_too_many;
   for (std::size_t st_i{0}; st_i < 256; ++st_i) {
     cppxls::xls::WriteSheet sheet_n;
-    sheet_n.str_name = "S" + std::to_string(st_i);
+    sheet_n.str_name =
+        "S" + cppxls::test::corpus_u32_text(static_cast<std::uint32_t>(st_i));
     wb_too_many.vec_sheets.push_back(std::move(sheet_n));
   }
 
@@ -1537,8 +1720,16 @@ auto case_write_container_paths() -> int {
                                                      .opt_str = std::string{"x"}}};
   sheet_small.vec_merges = {cppxls::core::MergeRange{0, 1, 0, 1}};
   wb_small.vec_sheets = {sheet_small};
-  const std::vector<std::byte> vec_small{write_ok(wb_small)};
-  const cppxls::xls::Workbook wb1{open_wb(vec_small)};
+  auto res_vec_small{write_ok(wb_small)};
+  if (!res_vec_small) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_small{std::move(*res_vec_small)};
+  auto res_wb1{open_wb(vec_small)};
+  if (!res_wb1) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb1{std::move(*res_wb1)};
   auto res1{cppxls::xls::parse_worksheet(wb1, 0)};
   if (!res1 || res1->vec_merges.size() != 1) {
     std::println("ministream roundtrip failed");
@@ -1552,7 +1743,15 @@ auto case_write_container_paths() -> int {
       .u4_row = 0, .u4_col = 0, .opt_str = std::string(4000, 'B')}};
   sheet_medium.vec_merges = {cppxls::core::MergeRange{0, 0, 0, 2}};
   wb_medium.vec_sheets = {sheet_medium};
-  const cppxls::xls::Workbook wb2{open_wb(write_ok(wb_medium))};
+  auto res_vec_file{write_ok(wb_medium)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  auto res_wb2{open_wb(*res_vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   auto res2{cppxls::xls::parse_worksheet(wb2, 0)};
   if (!res2 || res2->vec_merges.size() != 1 ||
       cppxls::xls::cell_text(wb2, *sheet_cell(*res2, 0, 0)).str_value !=
@@ -1570,12 +1769,20 @@ auto case_write_container_paths() -> int {
   }
   sheet_large.vec_merges = {cppxls::core::MergeRange{0, 0, 0, 1}};
   wb_large.vec_sheets = {sheet_large};
-  const std::vector<std::byte> vec_large{write_ok(wb_large)};
+  auto res_vec_large{write_ok(wb_large)};
+  if (!res_vec_large) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_large{std::move(*res_vec_large)};
   if (vec_large.size() < 8 * 1024 * 1024) {
     std::println("large file unexpectedly small: {}", vec_large.size());
     return 1;
   }
-  const cppxls::xls::Workbook wb3{open_wb(vec_large)};
+  auto res_wb3{open_wb(vec_large)};
+  if (!res_wb3) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb3{std::move(*res_wb3)};
   auto res3{cppxls::xls::parse_worksheet(wb3, 0)};
   if (!res3 || res3->vec_merges.size() != 1 ||
       res3->vec_rows.size() != 2000) {
@@ -1592,7 +1799,11 @@ auto case_write_cfb_minifat_count() -> int {
   sheet.vec_cells = {cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0,
                                                .fp8_value = 1.0}};
   wb.vec_sheets = {sheet};
-  const std::vector<std::byte> vec_file{write_ok(wb)};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_file{std::move(*res_vec_file)};
   const auto fn_u4_at{[&](std::size_t st_off) -> std::uint32_t {
     return static_cast<std::uint32_t>(std::to_integer<unsigned>(vec_file[st_off])) |
            (static_cast<std::uint32_t>(
@@ -1610,7 +1821,11 @@ auto case_write_cfb_minifat_count() -> int {
                  fn_u4_at(60), fn_u4_at(64));
     return 1;
   }
-  const cppxls::xls::Workbook wb2{open_wb(vec_file)};
+  auto res_wb2{open_wb(vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   auto res{cppxls::xls::parse_worksheet(wb2, 0)};
   if (!res || sheet_cell(*res, 0, 0) == nullptr ||
       cppxls::xls::cell_text(wb2, *sheet_cell(*res, 0, 0)).str_value !=
@@ -1628,7 +1843,11 @@ auto case_write_window_records() -> int {
   sheet.vec_cells = {cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0,
                                                .fp8_value = 1.0}};
   wb.vec_sheets = {sheet};
-  const std::vector<std::byte> vec_file{write_ok(wb)};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_file{std::move(*res_vec_file)};
   const auto fn_byte{[&](std::size_t st_off) -> unsigned {
     return std::to_integer<unsigned>(vec_file[st_off]);
   }};
@@ -1672,7 +1891,15 @@ auto case_write_cell_last_wins() -> int {
                                 .opt_str = std::string{"Z"}},
   };
   wb.vec_sheets = {sheet};
-  const cppxls::xls::Workbook wb2{open_wb(write_ok(wb))};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  auto res_wb2{open_wb(*res_vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   auto res{cppxls::xls::parse_worksheet(wb2, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -1698,7 +1925,15 @@ auto case_write_sheet_offsets() -> int {
     sheet.vec_merges = {cppxls::core::MergeRange{0, 0, 0, 1}};
     wb.vec_sheets.push_back(std::move(sheet));
   }
-  const cppxls::xls::Workbook wb2{open_wb(write_ok(wb))};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  auto res_wb2{open_wb(*res_vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   for (std::size_t st_i{0}; st_i < 3; ++st_i) {
     const std::string str_expect{static_cast<char>('A' + st_i)};
     if (wb2.vec_sheets[st_i].str_name != str_expect) {
@@ -1731,7 +1966,15 @@ auto case_write_utf16_content() -> int {
   };
   sheet.vec_merges = {cppxls::core::MergeRange{0, 1, 0, 1}};
   wb.vec_sheets = {sheet};
-  const cppxls::xls::Workbook wb2{open_wb(write_ok(wb))};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  auto res_wb2{open_wb(*res_vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   if (wb2.vec_sheets[0].str_name !=
       "\xE8\xA1\xA8" "1\xC2\xB7\xF0\x9F\x98\x80") {
     std::println("unicode name wrong: {}", wb2.vec_sheets[0].str_name);
@@ -1756,8 +1999,6 @@ auto case_write_utf16_content() -> int {
     return 1;
   }
   return 0;
-}
-
 }
 
 auto case_cfb_name_validation() -> int {
@@ -1795,7 +2036,11 @@ auto case_cell_descending_row() -> int {
   const std::vector<std::byte> vec_eof{eof_rec()};
   vec_sheet.insert(vec_sheet.end(), vec_eof.begin(), vec_eof.end());
   const std::vector<std::byte> vec_stream{globals_then(std::move(vec_sheet))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -1852,7 +2097,11 @@ auto case_cell_deferred_semantics() -> int {
        rec(0x00E5, merge1.take()), rec(0x0203, num1b.take()),
        rec(0x0203, num5.take()), rec(0x0006, formula.take()),
        rec(0x0207, str.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -1915,7 +2164,11 @@ auto case_deferred_string_wins() -> int {
       {bof_sheet(), rec(0x0204, label.take()), rec(0x0203, num5.take()),
        rec(0x0203, num2.take()), rec(0x0006, formula.take()),
        rec(0x0207, str.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -1982,7 +2235,11 @@ auto case_write_fast_parity() -> int {
                  res_fast->size());
     return 1;
   }
-  const cppxls::xls::Workbook wb2{open_wb(*res_fast)};
+  auto res_wb2{open_wb(*res_fast)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   auto res1{cppxls::xls::parse_worksheet(wb2, 0)};
   if (!res1 || res1->vec_merges.size() != 2) {
     std::println("sheet0 wrong");
@@ -2052,7 +2309,11 @@ auto case_font_attrs() -> int {
       .utf16(u"FontX");
   const std::vector<std::byte> vec_stream{
       join({bof_globals(), pad_rec(kStPad), rec(0x0031, font.take())})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_fonts.size() != 1) {
     std::println("font count {}", wb.vec_fonts.size());
     return 1;
@@ -2105,8 +2366,16 @@ auto font_case_workbook() -> cppxls::xls::WriteWorkbook {
 }
 
 auto case_write_font_roundtrip() -> int {
-  const std::vector<std::byte> vec_file{write_ok(font_case_workbook())};
-  const cppxls::xls::Workbook wb2{open_wb(vec_file)};
+  auto res_vec_file{write_ok(font_case_workbook())};
+  if (!res_vec_file) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_file{std::move(*res_vec_file)};
+  auto res_wb2{open_wb(vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   if (wb2.vec_fonts.size() != 3) {
     std::println("font count {}", wb2.vec_fonts.size());
     return 1;
@@ -2177,8 +2446,12 @@ auto case_write_font_roundtrip() -> int {
     return 1;
   }
   auto res_fast_ws{cppxls::xls::parse_worksheet(*res_fast, 0)};
+  if (!res_fast_ws) {
+    std::println("parse failed: {}", res_fast_ws.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* pf_cell{sheet_cell(*res_fast_ws, 0, 1)};
-  if (!res_fast_ws || pf_cell == nullptr ||
+  if (pf_cell == nullptr ||
       cppxls::xls::cell_font(*res_fast, *pf_cell) != nullptr) {
     std::println("fast mode font not skipped");
     return 1;
@@ -2193,8 +2466,16 @@ auto case_write_font_default() -> int {
   sheet.vec_cells = {cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0,
                                                .opt_str = std::string{"x"}}};
   wb.vec_sheets = {std::move(sheet)};
-  const std::vector<std::byte> vec_file{write_ok(wb)};
-  const cppxls::xls::Workbook wb2{open_wb(vec_file)};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_file{std::move(*res_vec_file)};
+  auto res_wb2{open_wb(vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   if (wb2.vec_fonts.size() != 1 || wb2.vec_fonts[0].str_name != "Arial" ||
       wb2.vec_fonts[0].u2_height != 200 || wb2.vec_fonts[0].u2_bold != 0x0190 ||
       wb2.vec_fonts[0].u1_charset != 1) {
@@ -2203,8 +2484,12 @@ auto case_write_font_default() -> int {
     return 1;
   }
   auto res{cppxls::xls::parse_worksheet(wb2, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p{sheet_cell(*res, 0, 0)};
-  if (!res || p == nullptr || p->u2_xf != 0x000F) {
+  if (p == nullptr || p->u2_xf != 0x000F) {
     std::println("default cell xf wrong: {}",
                  p ? p->u2_xf : 999);
     return 1;
@@ -2243,7 +2528,8 @@ auto case_write_font_validation() -> int {
   cppxls::xls::WriteWorkbook wb_too_many{font_case_workbook()};
   for (std::size_t st_i{0}; st_i < 4094; ++st_i) {
     cppxls::xls::WriteFont font;
-    font.str_name = "F" + std::to_string(st_i);
+    font.str_name =
+        "F" + cppxls::test::corpus_u32_text(static_cast<std::uint32_t>(st_i));
     wb_too_many.vec_fonts.push_back(std::move(font));
   }
   const auto res_count{cppxls::xls::write_workbook_bytes(wb_too_many)};
@@ -2268,15 +2554,23 @@ auto case_write_font_fast_clamp() -> int {
                  res.error().str_message);
     return 1;
   }
-  const cppxls::xls::Workbook wb2{open_wb(*res)};
+  auto res_wb2{open_wb(*res)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   if (wb2.vec_fonts.size() != 3 || wb2.vec_xfs.size() != 16) {
     std::println("fast clamp fonts {} xfs {}", wb2.vec_fonts.size(),
                  wb2.vec_xfs.size());
     return 1;
   }
   auto res_ws{cppxls::xls::parse_worksheet(wb2, 0)};
+  if (!res_ws) {
+    std::println("parse failed: {}", res_ws.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p{sheet_cell(*res_ws, 2, 0)};
-  if (!res_ws || p == nullptr || p->u2_xf != 2) {
+  if (p == nullptr || p->u2_xf != 2) {
     std::println("fast clamp xf wrong: {}", p ? p->u2_xf : 999);
     return 1;
   }
@@ -2292,7 +2586,8 @@ auto case_write_font_many() -> int {
   cppxls::xls::WriteWorkbook wb;
   for (std::size_t st_i{0}; st_i < 20; ++st_i) {
     cppxls::xls::WriteFont font;
-    font.str_name = "F" + std::to_string(st_i);
+    font.str_name =
+        "F" + cppxls::test::corpus_u32_text(static_cast<std::uint32_t>(st_i));
     wb.vec_fonts.push_back(std::move(font));
   }
   cppxls::xls::WriteSheet sheet;
@@ -2304,8 +2599,16 @@ auto case_write_font_many() -> int {
                                 .fp8_value = 1.0},
   };
   wb.vec_sheets = {std::move(sheet)};
-  const std::vector<std::byte> vec_file{write_ok(wb)};
-  const cppxls::xls::Workbook wb2{open_wb(vec_file)};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_file{std::move(*res_vec_file)};
+  auto res_wb2{open_wb(vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   if (wb2.vec_fonts.size() != 20 || wb2.vec_xfs.size() != 20) {
     std::println("many fonts {} xfs {}", wb2.vec_fonts.size(),
                  wb2.vec_xfs.size());
@@ -2317,9 +2620,13 @@ auto case_write_font_many() -> int {
     return 1;
   }
   auto res{cppxls::xls::parse_worksheet(wb2, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p17{sheet_cell(*res, 0, 0)};
   const cppxls::xls::Cell* p19{sheet_cell(*res, 0, 1)};
-  if (!res || p17 == nullptr || p17->u2_xf != 17 || p19 == nullptr ||
+  if (p17 == nullptr || p17->u2_xf != 17 || p19 == nullptr ||
       p19->u2_xf != 19) {
     std::println("many font cell xf wrong: {} {}",
                  p17 ? p17->u2_xf : 999, p19 ? p19->u2_xf : 999);
@@ -2352,7 +2659,11 @@ auto case_write_fast_no_validate() -> int {
     std::println("fast mode rejected: {}", res_fast.error().str_message);
     return 1;
   }
-  const cppxls::xls::Workbook wb2{open_wb(*res_fast)};
+  auto res_wb2{open_wb(*res_fast)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   auto res{cppxls::xls::parse_worksheet(wb2, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -2503,7 +2814,11 @@ auto case_formula_read_basic() -> int {
       {bof_sheet(), formula_rec(0, 0, 7.0, rgce0.take()),
        rec(0x0006, bare.take()), formula_rec(2, 0, 0.0, rgce2.take()),
        eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -2550,7 +2865,11 @@ auto case_formula_read_shared() -> int {
                          rec(0x04BC, std::move(vec_shf_body)),
                          formula_rec(1, 0, 3.0, rgce_follower.take()),
                          eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -2594,7 +2913,11 @@ auto case_shrfmla_member_shift() -> int {
        formula_rec(2, 0, 6.0, vec_exp),
        formula_rec(3, 0, 8.0, vec_exp),
        formula_rec(4, 0, 10.0, vec_exp), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -2637,7 +2960,11 @@ auto case_biff5_ref_tokens() -> int {
             formula_rec(1, 0, 3.0, rgce_rel.take()),
             formula_rec(2, 0, 4.0, rgce_refn.take()),
             formula_rec(3, 0, 2.0, rgce_area.take()), eof_rec()})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -2674,7 +3001,11 @@ auto case_biff5_ptgstr_codepage() -> int {
             rec(0x0042, cp.take()), eof_rec(),
             rec(0x0809, bof5s.take()),
             formula_rec(0, 0, 1.0, rgce_str.take()), eof_rec()})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -2755,13 +3086,12 @@ auto case_biff5_codepage() -> int {
                                           : std::string{"<none>"};
   }};
   const auto fn_parse{[](const cppxls::xls::Workbook& wb)
-                          -> cppxls::xls::Worksheet {
+                          -> cppxls::core::Result<cppxls::xls::Worksheet> {
     auto res{cppxls::xls::parse_worksheet(wb, 0)};
     if (!res) {
       std::println("parse failed: {}", res.error().str_message);
-      std::exit(1);
     }
-    return std::move(*res);
+    return res;
   }};
   std::size_t st_bad{0};
   const auto fn_expect{[&](std::string_view str_what, std::string_view str_got,
@@ -2827,10 +3157,17 @@ auto case_biff5_codepage() -> int {
       936, "\xD6\xD0\xCE\xC4\xB1\xED",
       join({rec(0x0031, font5.take()), rec(0x041E, format5.take())}),
       join(std::move(vec_records)))};
-  const cppxls::xls::Workbook wb936{
-      open_wb_mode(vec_ole936, cppxls::xls::OpenMode::eFull)};
-  const cppxls::xls::Workbook wb936_fast{
+  auto res_wb936{open_wb_mode(vec_ole936, cppxls::xls::OpenMode::eFull)};
+  if (!res_wb936) {
+    return 1;
+  }
+  auto res_wb936_fast{
       open_wb_mode(vec_ole936, cppxls::xls::OpenMode::eFastRead)};
+  if (!res_wb936_fast) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb936{std::move(*res_wb936)};
+  const cppxls::xls::Workbook wb936_fast{std::move(*res_wb936_fast)};
   if (wb936.vec_sheets.empty() || wb936_fast.vec_sheets.empty()) {
     std::println("cp936 sheet missing");
     return 1;
@@ -2847,8 +3184,16 @@ auto case_biff5_codepage() -> int {
             wb936.vec_formats.size() == 1 ? wb936.vec_formats[0].str_value
                                           : std::string{"<none>"},
             "\xE6\xA0\xBC\xE5\xBC\x8F");
-  const cppxls::xls::Worksheet ws936{fn_parse(wb936)};
-  const cppxls::xls::Worksheet ws936_fast{fn_parse(wb936_fast)};
+  auto res_ws936{fn_parse(wb936)};
+  if (!res_ws936) {
+    return 1;
+  }
+  auto res_ws936_fast{fn_parse(wb936_fast)};
+  if (!res_ws936_fast) {
+    return 1;
+  }
+  const cppxls::xls::Worksheet ws936{std::move(*res_ws936)};
+  const cppxls::xls::Worksheet ws936_fast{std::move(*res_ws936_fast)};
   for (std::size_t st_i{0}; st_i < karr_936.size(); ++st_i) {
     fn_expect(std::format("cp936 label {}", st_i), fn_cell(ws936, st_i, 0),
               karr_936[st_i].second);
@@ -2882,9 +3227,16 @@ auto case_biff5_codepage() -> int {
       join({fn_label5(0, "\xCF\xF0\xE8\xE2\xE5\xF2"),
             fn_label5(1, "A\xCF\xF0" "B"),
             fn_formula5(2, "\x17\x06\xCF\xF0\xE8\xE2\xE5\xF2", false)}))};
-  const cppxls::xls::Workbook wb1251{
-      open_wb_mode(vec_ole1251, cppxls::xls::OpenMode::eFull)};
-  const cppxls::xls::Worksheet ws1251{fn_parse(wb1251)};
+  auto res_wb1251{open_wb_mode(vec_ole1251, cppxls::xls::OpenMode::eFull)};
+  if (!res_wb1251) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb1251{std::move(*res_wb1251)};
+  auto res_ws1251{fn_parse(wb1251)};
+  if (!res_ws1251) {
+    return 1;
+  }
+  const cppxls::xls::Worksheet ws1251{std::move(*res_ws1251)};
   fn_expect("cp1251 label", fn_cell(ws1251, 0, 0),
             "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82");
   fn_expect("cp1251 mixed label", fn_cell(ws1251, 1, 0),
@@ -2899,9 +3251,16 @@ auto case_biff5_codepage() -> int {
       1252, "S", {},
       join({fn_label5(0, "\x80"), fn_label5(1, "\x93"),
             fn_label5(2, "\x94"), fn_label5(3, str_all)}))};
-  const cppxls::xls::Workbook wb1252{
-      open_wb_mode(vec_ole1252, cppxls::xls::OpenMode::eFull)};
-  const cppxls::xls::Worksheet ws1252{fn_parse(wb1252)};
+  auto res_wb1252{open_wb_mode(vec_ole1252, cppxls::xls::OpenMode::eFull)};
+  if (!res_wb1252) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb1252{std::move(*res_wb1252)};
+  auto res_ws1252{fn_parse(wb1252)};
+  if (!res_ws1252) {
+    return 1;
+  }
+  const cppxls::xls::Worksheet ws1252{std::move(*res_ws1252)};
   fn_expect("cp1252 byte 0x80", fn_cell(ws1252, 0, 0), "\xE2\x82\xAC");
   fn_expect("cp1252 byte 0x93", fn_cell(ws1252, 1, 0), "\xE2\x80\x9C");
   fn_expect("cp1252 byte 0x94", fn_cell(ws1252, 2, 0), "\xE2\x80\x9D");
@@ -2932,9 +3291,16 @@ auto case_biff5_codepage() -> int {
   for (const std::uint16_t ku2_cp : std::array<std::uint16_t, 2>{9999, 1}) {
     const std::vector<std::byte> vec_ole{fn_biff5_book(
         ku2_cp, "S", {}, join({fn_label5(0, "\xD6\xD0" "A")}))};
-    const cppxls::xls::Workbook wb{
-        open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
-    const cppxls::xls::Worksheet ws{fn_parse(wb)};
+    auto res_wb{open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
+    if (!res_wb) {
+      return 1;
+    }
+    const cppxls::xls::Workbook wb{std::move(*res_wb)};
+    auto res_ws{fn_parse(wb)};
+    if (!res_ws) {
+      return 1;
+    }
+    const cppxls::xls::Worksheet ws{std::move(*res_ws)};
     fn_expect(std::format("codepage {} latin1 fallback", ku2_cp),
               fn_cell(ws, 0, 0), "\xC3\x96\xC3\x90" "A");
   }
@@ -2954,7 +3320,11 @@ auto case_formula_continue_rgce() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0006, std::move(vec_head)),
        rec(0x003C, std::move(vec_rest)), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -3052,7 +3422,11 @@ auto case_formula_shared_overwrite() -> int {
                          formula_rec(1, 0, 3.0, rgce_follower.take()),
                          formula_rec(1, 0, 7.0, rgce_real.take()),
                          eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -3091,7 +3465,11 @@ auto case_formula_read_array() -> int {  ByteBuilder rgce_arr;
       {bof_sheet(), rec(0x0221, std::move(vec_arr_body)),
        formula_rec(0, 0, 9.0, rgce_m1.take()),
        formula_rec(0, 1, 9.0, rgce_m2.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -3132,14 +3510,22 @@ auto case_formula_write_read() -> int {
           .fp8_value = 4.0},
   };
   wb.vec_sheets = {std::move(sheet)};
-  const std::vector<std::byte> vec_file{write_ok(wb)};
+  auto res_vec_file{write_ok(wb)};
+  if (!res_vec_file) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_file{std::move(*res_vec_file)};
   const auto res_fast{cppxls::xls::write_workbook_bytes(
       wb, cppxls::xls::SaveMode::eFastWrite)};
   if (!res_fast || *res_fast != vec_file) {
     std::println("fast mode formula bytes differ");
     return 1;
   }
-  const cppxls::xls::Workbook wb2{open_wb(vec_file)};
+  auto res_wb2{open_wb(vec_file)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   auto res{cppxls::xls::parse_worksheet(wb2, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -3417,7 +3803,8 @@ auto crypt_fixture() -> cppxls::xls::WriteWorkbook {
   for (std::uint16_t u2_r{0}; u2_r < 40; ++u2_r) {
     sheet_big.vec_cells.push_back(
         cppxls::xls::WriteCell{.u4_row = u2_r, .u4_col = 0,
-                                  .opt_str = str_pad + std::to_string(u2_r)});
+                               .opt_str = str_pad +
+                                          cppxls::test::corpus_u32_text(u2_r)});
     sheet_big.vec_cells.push_back(
         cppxls::xls::WriteCell{.u4_row = u2_r, .u4_col = 1,
                                   .fp8_value = static_cast<double>(u2_r)});
@@ -3860,7 +4247,11 @@ auto case_formula_percent_depth() -> int {
       b_ok = false;
       continue;
     }
-    const cppxls::xls::Workbook wb_back{open_wb(*res_ok)};
+    auto res_wb_back{open_wb(*res_ok)};
+    if (!res_wb_back) {
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_back{std::move(*res_wb_back)};
     auto res_ws{cppxls::xls::parse_worksheet(wb_back, 0)};
     const cppxls::xls::Cell* p_cell{
         res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
@@ -4049,7 +4440,11 @@ auto case_merge_span_coords() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0203, num5.take()), rec(0x00E5, merge.take()),
        eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -4113,7 +4508,11 @@ auto case_label_continue() -> int {
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0204, label.take()), rec(0x003C, cont.take()),
        eof_rec()}))};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -4143,8 +4542,11 @@ auto case_string_continue() -> int {
   const std::vector<std::byte> vec_stream8{globals_then(join(
       {bof_sheet(), rec(0x0006, fn_formula().take()),
        rec(0x0207, str8.take()), rec(0x003C, cont8.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb8{
-      open_wb(make_ole(vec_stream8, default_spec()))};
+  auto res_wb8{open_wb(make_ole(vec_stream8, default_spec()))};
+  if (!res_wb8) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb8{std::move(*res_wb8)};
   auto res8{cppxls::xls::parse_worksheet(wb8, 0)};
   if (!res8) {
     std::println("parse failed: {}", res8.error().str_message);
@@ -4161,8 +4563,11 @@ auto case_string_continue() -> int {
   const std::vector<std::byte> vec_stream_cut{globals_then(join(
       {bof_sheet(), rec(0x0006, fn_formula().take()),
        rec(0x0207, str_cut.take()), eof_rec()}))};
-  const cppxls::xls::Workbook wb_cut{
-      open_wb(make_ole(vec_stream_cut, default_spec()))};
+  auto res_wb_cut{open_wb(make_ole(vec_stream_cut, default_spec()))};
+  if (!res_wb_cut) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_cut{std::move(*res_wb_cut)};
   auto res_cut{cppxls::xls::parse_worksheet(wb_cut, 0)};
   if (!res_cut) {
     std::println("parse cut failed: {}", res_cut.error().str_message);
@@ -4189,8 +4594,11 @@ auto case_string_continue() -> int {
        rec(0x0809, bof5s.take()), rec(0x0006, fn_formula().take()),
        rec(0x0207, str5.take()), rec(0x003C, cont5.take()), eof_rec(),
        pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb5{
-      open_wb(make_ole(vec_stream5, default_spec()))};
+  auto res_wb5{open_wb(make_ole(vec_stream5, default_spec()))};
+  if (!res_wb5) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb5{std::move(*res_wb5)};
   auto res5{cppxls::xls::parse_worksheet(wb5, 0)};
   if (!res5) {
     std::println("parse biff5 failed: {}", res5.error().str_message);
@@ -4460,14 +4868,13 @@ auto case_write_merge_overlap() -> int {
 
 
 auto open_xlsx_wb(const std::vector<std::byte>& vec_zip)
-    -> cppxls::xls::Workbook {
+    -> cppxls::core::Result<cppxls::xls::Workbook> {
   auto res{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_zip}, cppxls::xls::OpenMode::eFull, {})};
   if (!res) {
     std::println("open_xlsx_owned failed: {}", res.error().str_message);
-    std::exit(1);
   }
-  return std::move(*res);
+  return res;
 }
 
 auto case_zip_eocd_truncated() -> int {
@@ -4547,7 +4954,11 @@ auto case_xlsx_minimal() -> int {
       "<sheetData><row r=\"1\"><c r=\"A1\"><v>42.5</v></c>"
       "<c r=\"B1\"><v>-3</v></c></row>"
       "<row r=\"2\"><c r=\"A2\"><v>0</v></c></row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (!wb.b_xlsx || wb.vec_sheets.size() != 1 ||
       wb.vec_sheets[0].str_name != "Sheet1") {
     std::println("globals wrong");
@@ -4587,12 +4998,20 @@ auto case_xlsx_sst_shared() -> int {
   spec.str_sheet1 =
       "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c>"
       "<c r=\"B1\" t=\"s\"><v>1</v></c></row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sst.size() != 2 || wb.vec_sst[1] != "beta") {
     std::println("sst wrong");
     return 1;
   }
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_a1{sheet_cell(*res, 0, 0)};
   const cppxls::xls::Cell* p_b1{sheet_cell(*res, 0, 1)};
   if (p_a1 == nullptr || p_b1 == nullptr ||
@@ -4611,7 +5030,11 @@ auto case_xlsx_sst_rich() -> int {
   spec.str_sheet1 =
       "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>"
       "</sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sst.size() != 2 || wb.vec_sst[0] != "ABC&D") {
     std::println("rich sst wrong: [{}]",
                  wb.vec_sst.empty() ? "" : wb.vec_sst[0]);
@@ -4689,7 +5112,11 @@ auto case_xlsx_unsorted_grid() -> int {
       "<row r=\"1\"><c r=\"A1\"><v>1</v></c>"
       "<c r=\"B1\"><v>7.5</v></c></row>"
       "</sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -5191,9 +5618,12 @@ auto case_xls_sst_compressed_batch() -> int {
   {
     const auto fn_cell_text = [](std::vector<std::byte> vec_sheet)
         -> std::optional<std::string> {
-      const cppxls::xls::Workbook wb{
-          open_wb(make_ole(globals_then(std::move(vec_sheet)),
-                           default_spec()))};
+      auto res_wb{open_wb(make_ole(globals_then(std::move(vec_sheet)),
+                                   default_spec()))};
+      if (!res_wb) {
+        return std::nullopt;
+      }
+      const cppxls::xls::Workbook wb{std::move(*res_wb)};
       auto res{cppxls::xls::parse_worksheet(wb, 0)};
       if (!res) {
         std::println("compressed cell continue: parse failed: {}",
@@ -5263,7 +5693,11 @@ auto case_xls_sst_mixed_ascii() -> int {
   const std::vector<std::byte> vec_stream{join(
       {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()), eof_rec(),
        pad_rec(kStPad)})};
-  const cppxls::xls::Workbook wb{open_wb(make_ole(vec_stream, default_spec()))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const std::array<std::string, 4> karr_want{
       std::string{"AB中文Z"}, "\xF0\x9F\x98\x80" + std::string{"x"},
       "\xC3\xA9" "ab\xC2\x80\xC3\xBF" "c\xE4\xB8\xAD", "xy\xF0\x9F\x98\x80"};
@@ -5470,8 +5904,11 @@ auto case_bench_corpus() -> int {
         return vec_sst[cell.st_sst];
       };
 
-      const cppxls::xls::Workbook wb_x{
-          open_xlsx_wb(make_corpus_xlsx(e_shape, params))};
+      auto res_wb_x{open_xlsx_wb(make_corpus_xlsx(e_shape, params))};
+      if (!res_wb_x) {
+        return 1;
+      }
+      const cppxls::xls::Workbook wb_x{std::move(*res_wb_x)};
       const auto res_x{cppxls::xls::parse_worksheet(wb_x, 0)};
       if (!res_x) {
         std::println("{}: xlsx parse failed: {}", fn_tag(),
@@ -5630,8 +6067,16 @@ auto case_xlsx_inline() -> int {
   spec.str_sheet1 =
       "<sheetData><row r=\"3\"><c r=\"C3\" t=\"inlineStr\">"
       "<is><t>hi &lt;there&gt;</t></is></c></row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_c3{sheet_cell(*res, 2, 2)};
   if (p_c3 == nullptr || p_c3->e_id != cppxls::xls::Record::kLabel ||
       !p_c3->opt_str || *p_c3->opt_str != "hi <there>") {
@@ -5650,8 +6095,16 @@ auto case_xlsx_bool_err() -> int {
       "<c r=\"C1\" t=\"e\"><v>#DIV/0!</v></c>"
       "<c r=\"D1\" t=\"e\"><v>#SPILL!</v></c>"
       "</row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_a1{sheet_cell(*res, 0, 0)};
   const cppxls::xls::Cell* p_b1{sheet_cell(*res, 0, 1)};
   const cppxls::xls::Cell* p_c1{sheet_cell(*res, 0, 2)};
@@ -5679,8 +6132,16 @@ auto case_xlsx_formula_text() -> int {
   spec.str_sheet1 =
       "<sheetData><row r=\"1\"><c r=\"A1\">"
       "<f>=B1+1</f><v>3</v></c></row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_a1{sheet_cell(*res, 0, 0)};
   if (p_a1 == nullptr || p_a1->e_id != cppxls::xls::Record::kFormula ||
       !p_a1->opt_formula || *p_a1->opt_formula != "B1+1" ||
@@ -5699,8 +6160,16 @@ auto case_xlsx_formula_shared() -> int {
       "<f t=\"shared\" ref=\"A1:A2\" si=\"0\">B1*2</f><v>2</v></c></row>"
       "<row r=\"2\"><c r=\"A2\">"
       "<f t=\"shared\" si=\"0\"/><v>4</v></c></row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_a1{sheet_cell(*res, 0, 0)};
   const cppxls::xls::Cell* p_a2{sheet_cell(*res, 1, 0)};
   if (p_a1 == nullptr || p_a2 == nullptr) {
@@ -5723,8 +6192,16 @@ auto case_xlsx_merge_span() -> int {
   spec.str_sheet1 =
       "<sheetData><row r=\"1\"><c r=\"A1\"><v>9</v></c></row></sheetData>"
       "<mergeCells count=\"1\"><mergeCell ref=\"A1:C3\"/></mergeCells>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_a1{sheet_cell(*res, 0, 0)};
   if (res->vec_merges.size() != 1 || res->vec_merges[0].u4_c2 != 2 ||
       res->vec_merges[0].u4_r2 != 2) {
@@ -5743,8 +6220,16 @@ auto case_xlsx_sparse() -> int {
   spec.str_sheet1 =
       "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row>"
       "<row r=\"5\"><c r=\"B5\"><v>2</v></c></row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   if (res->vec_rows.size() != 5 || res->vec_rows[2].u4_index != 2 ||
       !res->vec_rows[2].vec_cells.empty() ||
       res->vec_rows[1].vec_cells.size() != 0) {
@@ -5762,8 +6247,16 @@ auto case_xlsx_row_1m() -> int {
   spec.str_sheet1 =
       "<sheetData><row r=\"1048576\"><c r=\"A1048576\"><v>7</v></c></row>"
       "</sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   if (res->vec_rows.size() != 1048576) {
     std::println("rows {}", res->vec_rows.size());
     return 1;
@@ -5776,8 +6269,16 @@ auto case_xlsx_col_xfd() -> int {
   XlsxSpec spec;
   spec.str_sheet1 =
       "<sheetData><row r=\"1\"><c r=\"XFD1\"><v>1</v></c></row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   return sheet_cell(*res, 0, 16383) != nullptr ? 0 : 1;
 }
 
@@ -5786,7 +6287,11 @@ auto case_xlsx_hidden() -> int {
   spec.str_sheet2 =
       "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>";
   spec.str_state2 = "hidden";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_sheets.size() != 2 || wb.vec_sheets[1].u1_visibility != 1 ||
       wb.vec_sheets[0].u1_visibility != 0) {
     return 1;
@@ -5798,7 +6303,11 @@ auto case_xlsx_active_tab() -> int {
   XlsxSpec spec;
   spec.str_sheet2 = "<sheetData/>";
   spec.opt_active = 1;
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   return wb.u2_active_sheet == 1 &&
                  wb.vec_sheets[1].u1_type == 0
              ? 0
@@ -5808,7 +6317,11 @@ auto case_xlsx_active_tab() -> int {
 auto case_xlsx_date1904() -> int {
   XlsxSpec spec;
   spec.b_1904 = true;
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   return wb.b_1904 ? 0 : 1;
 }
 
@@ -5825,7 +6338,11 @@ auto case_xlsx_fonts() -> int {
   spec.str_sheet1 =
       "<sheetData><row r=\"1\"><c r=\"A1\" s=\"1\"><v>1</v></c></row>"
       "</sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   if (wb.vec_fonts.size() != 2 || wb.vec_xfs.size() != 2) {
     std::println("styles counts wrong {} {}", wb.vec_fonts.size(),
                  wb.vec_xfs.size());
@@ -5844,19 +6361,31 @@ auto case_xlsx_fonts() -> int {
     return 1;
   }
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_a1{sheet_cell(*res, 0, 0)};
-  const cppxls::xls::FontInfo* p_font{cppxls::xls::cell_font(wb, *p_a1)};
   if (p_a1 == nullptr || p_a1->u2_xf != 1) {
     return 1;
   }
+  const cppxls::xls::FontInfo* p_font{cppxls::xls::cell_font(wb, *p_a1)};
   return p_font != nullptr && p_font->str_name == "Calibri" ? 0 : 1;
 }
 
 auto case_xlsx_empty() -> int {
   XlsxSpec spec;
   spec.str_sheet1 = "<sheetData/>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   return res->b_empty && cppxls::xls::worksheet_row_count(*res) == 0 &&
                  cppxls::xls::worksheet_col_count(*res) == 0
              ? 0
@@ -5893,8 +6422,16 @@ auto case_xlsx_password_unsupported() -> int {
 auto case_xlsx_relup() -> int {
   XlsxSpec spec;
   spec.str_target1 = "worksheets/../worksheets/sheet1.xml";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   return sheet_cell(*res, 0, 0) != nullptr ? 0 : 1;
 }
 
@@ -6105,8 +6642,6 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
   for (std::size_t st_off{0}; st_off < sp_zip.size(); st_off += 4096) {
     const std::vector<std::byte> vec_iv{t_sha(
         512, vec_key_salt, t_u32b(static_cast<std::uint32_t>(st_off / 4096)))};
-    // 非 32 字节 secret 变体在包体解密前即被库拒绝，此处密钥切片仅为
-    // 构造合法 AES 密钥
     pkg.raw(t_cbc_enc(
         std::span<const std::byte>{vec_secret}.first(
             std::min<std::size_t>(vec_secret.size(), 32)),
@@ -6127,7 +6662,7 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
       t_b64(vec_key_salt) + "\"/>"
       "<keyEncryptors><keyEncryptor uri=\"http://schemas.microsoft.com/"
       "office/2006/keyEncryptor/password\"><p:encryptedKey xmlns:p=\"http://schemas.microsoft.com/office/2006/keyEncryptor/password\" spinCount=\"" +
-      std::to_string(u4_spin) +
+      cppxls::test::corpus_u32_text(u4_spin) +
       "\" saltSize=\"16\" blockSize=\"16\" keyBits=\"256\" hashSize=\"64\" "
       "cipherAlgorithm=\"AES\" cipherChaining=\"ChainingModeCBC\" "
       "hashAlgorithm=\"SHA512\" saltValue=\"" +
@@ -6149,12 +6684,16 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
 }
 
 auto t_std_ole(std::span<const std::byte> sp_zip, std::string_view str_pw)
-    -> std::vector<std::byte> {
+    -> cppxls::core::Result<std::vector<std::byte>> {
   const std::vector<std::byte> vec_salt{
       t_hex("505152535455565758595a5b5c5d5e5f")};
   const std::vector<std::byte> vec_ver{t_hex(
       "606162636465666768696a6b6c6d6e6f")};
   const auto res_key{cppxls::core::ooxml_standard_key(vec_salt, 128, str_pw)};
+  if (!res_key) {
+    std::println("standard key failed: {}", res_key.error().str_message);
+    return std::unexpected{res_key.error()};
+  }
   const std::vector<std::byte> vec_key{*res_key};
   const std::vector<std::byte> vec_enc_ver{t_ecb(true, vec_key, vec_ver)};
   std::vector<std::byte> vec_hash{t_sha(51, vec_ver)};
@@ -6227,6 +6766,10 @@ auto case_xlsx_agile_roundtrip() -> int {
     return 1;
   }
   const auto res_ws{cppxls::xls::parse_worksheet(*res, 0)};
+  if (!res_ws) {
+    std::println("parse failed: {}", res_ws.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_a1{sheet_cell(*res_ws, 0, 0)};
   const cppxls::xls::Cell* p_b1{sheet_cell(*res_ws, 0, 1)};
   if (p_a1 == nullptr || p_a1->fp8_value != 7.25 || p_b1 == nullptr ||
@@ -6262,7 +6805,11 @@ auto case_xlsx_std_roundtrip() -> int {
   XlsxSpec spec;
   spec.str_sheet1 =
       "<sheetData><row r=\"2\"><c r=\"C2\"><v>-1.5</v></c></row></sheetData>";
-  const std::vector<std::byte> vec_ole{t_std_ole(make_xlsx(spec), "pw2")};
+  auto res_ole{t_std_ole(make_xlsx(spec), "pw2")};
+  if (!res_ole) {
+    return 1;
+  }
+  const std::vector<std::byte> vec_ole{std::move(*res_ole)};
   const auto res{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::xls::OpenMode::eFull, "pw2")};
   if (!res) {
@@ -6270,6 +6817,10 @@ auto case_xlsx_std_roundtrip() -> int {
     return 1;
   }
   const auto res_ws{cppxls::xls::parse_worksheet(*res, 0)};
+  if (!res_ws) {
+    std::println("parse failed: {}", res_ws.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_c2{sheet_cell(*res_ws, 1, 2)};
   return p_c2 != nullptr && p_c2->fp8_value == -1.5 ? 0 : 1;
 }
@@ -6317,14 +6868,14 @@ auto case_xlsx_seq_basic() -> int {
       (*c1)->fp8_value != 1.0) {
     return 1;
   }
-  if (!c2 || (*c2)->u4_col != 2 || (*c2)->fp8_value != 3.0) {
+  if (!c2 || !*c2 || (*c2)->u4_col != 2 || (*c2)->fp8_value != 3.0) {
     return 1;
   }
-  if (!c3 || (*c3)->u4_row != 1 || (*c3)->u4_col != 0 ||
+  if (!c3 || !*c3 || (*c3)->u4_row != 1 || (*c3)->u4_col != 0 ||
       (*c3)->fp8_value != 10.0) {
     return 1;
   }
-  if (!c4 || (*c4)->u4_col != 1 || (*c4)->fp8_value != 11.0) {
+  if (!c4 || !*c4 || (*c4)->u4_col != 1 || (*c4)->fp8_value != 11.0) {
     return 1;
   }
   const auto res_more{cppxls::xlsx::seq_cell_next(stream)};
@@ -6347,28 +6898,40 @@ auto case_xlsx_seq_types() -> int {
       "<c r=\"E1\"><f>=A1*2</f><v>4</v></c>"
       "</row></sheetData>";
   auto res{cppxls::xlsx::seq_open_owned(make_xlsx(spec), {})};
+  if (!res) {
+    std::println("seq open failed: {}", res.error().str_message);
+    return 1;
+  }
   cppxls::xlsx::SeqStream& stream{*res};
-  (void)cppxls::xlsx::seq_sheet_next(stream);
+  const auto res_sheet{cppxls::xlsx::seq_sheet_next(stream)};
+  if (!res_sheet || !*res_sheet) {
+    std::println("seq sheet missing");
+    return 1;
+  }
   const auto c1{cppxls::xlsx::seq_cell_next(stream)};
-  if (!c1 || (*c1)->str_text != "alpha" ||
+  if (!c1 || !*c1 || (*c1)->str_text != "alpha" ||
       (*c1)->e_id != cppxls::xls::Record::kLabelSst) {
     std::println("sst cell wrong");
     return 1;
   }
   const auto c2{cppxls::xlsx::seq_cell_next(stream)};
-  if (!c2 || (*c2)->str_text != "inl") {
+  if (!c2 || !*c2 || (*c2)->str_text != "inl") {
     return 1;
   }
   const auto c3{cppxls::xlsx::seq_cell_next(stream)};
-  if (!c3 || !(*c3)->b_bool || (*c3)->fp8_value != 1.0) {
+  if (!c3 || !*c3 || !(*c3)->b_bool || (*c3)->fp8_value != 1.0) {
     return 1;
   }
   const auto c4{cppxls::xlsx::seq_cell_next(stream)};
-  if (!c4 || !(*c4)->b_err || (*c4)->u1_errcode != 0x07) {
+  if (!c4 || !*c4 || !(*c4)->b_err || (*c4)->u1_errcode != 0x07) {
     return 1;
   }
   const auto c5{cppxls::xlsx::seq_cell_next(stream)};
-  if (!c5 || (*c5)->str_formula != "A1*2" ||
+  if (!c5 || !*c5) {
+    std::println("formula cell missing");
+    return 1;
+  }
+  if ((*c5)->str_formula != "A1*2" ||
       (*c5)->e_id != cppxls::xls::Record::kFormula ||
       (*c5)->fp8_value != 4.0) {
     std::println("formula cell wrong: {}", (*c5)->str_formula);
@@ -6385,13 +6948,17 @@ auto case_xlsx_seq_multisheet() -> int {
       "<sheetData><row r=\"1\"><c r=\"B1\"><v>2</v></c></row></sheetData>"
       "<mergeCells count=\"1\"><mergeCell ref=\"A2:C3\"/></mergeCells>";
   auto res{cppxls::xlsx::seq_open_owned(make_xlsx(spec), {})};
+  if (!res) {
+    std::println("seq open failed: {}", res.error().str_message);
+    return 1;
+  }
   cppxls::xlsx::SeqStream& stream{*res};
   const auto res_s1{cppxls::xlsx::seq_sheet_next(stream)};
   if (!res_s1 || !*res_s1 || **res_s1 != "Sheet1") {
     return 1;
   }
   const auto c1{cppxls::xlsx::seq_cell_next(stream)};
-  if (!c1 || (*c1)->fp8_value != 1.0) {
+  if (!c1 || !*c1 || (*c1)->fp8_value != 1.0) {
     return 1;
   }
   const auto res_more{cppxls::xlsx::seq_cell_next(stream)};
@@ -6403,7 +6970,7 @@ auto case_xlsx_seq_multisheet() -> int {
     return 1;
   }
   const auto c2{cppxls::xlsx::seq_cell_next(stream)};
-  if (!c2 || (*c2)->u4_col != 1 || (*c2)->fp8_value != 2.0) {
+  if (!c2 || !*c2 || (*c2)->u4_col != 1 || (*c2)->fp8_value != 2.0) {
     return 1;
   }
   const auto res_leak{cppxls::xlsx::seq_cell_next(stream)};
@@ -6427,9 +6994,13 @@ auto case_xlsx_seq_encrypted() -> int {
     return 1;
   }
   cppxls::xlsx::SeqStream& stream{*res};
-  (void)cppxls::xlsx::seq_sheet_next(stream);
+  const auto res_sheet{cppxls::xlsx::seq_sheet_next(stream)};
+  if (!res_sheet || !*res_sheet) {
+    std::println("seq sheet missing");
+    return 1;
+  }
   const auto c1{cppxls::xlsx::seq_cell_next(stream)};
-  if (!c1 || (*c1)->u4_row != 3 || (*c1)->u4_col != 3 ||
+  if (!c1 || !*c1 || (*c1)->u4_row != 3 || (*c1)->u4_col != 3 ||
       (*c1)->str_text != "enc") {
     return 1;
   }
@@ -6475,8 +7046,16 @@ auto case_xlsx_dup_lastwins() -> int {
       "<c r=\"A1\"><v>7.5</v></c>"
       "<c r=\"B1\"><v>2</v></c>"
       "</row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
+  if (!res) {
+    std::println("parse failed: {}", res.error().str_message);
+    return 1;
+  }
   const cppxls::xls::Cell* p_a1{sheet_cell(*res, 0, 0)};
   const cppxls::xls::Cell* p_b1{sheet_cell(*res, 0, 1)};
   if (p_a1 == nullptr || p_b1 == nullptr) {
@@ -6530,7 +7109,6 @@ auto case_seq_value_long() -> int {
   return 0;
 }
 
-// #66/#67：agile 描述符敌意字段——非 16 倍数 verifier 与 hash/keyBits 交叉
 auto case_xlsx_agile_bad_fields() -> int {
   const auto fn_info{
       [](std::string_view str_hash, std::string_view str_ver_in) {
@@ -6587,7 +7165,6 @@ auto case_xlsx_agile_bad_fields() -> int {
   return 0;
 }
 
-// #67：48 字节 encryptedKeyValue（密码校验通过后）→ 干净报错而非异常逃逸
 auto case_xlsx_agile_long_secret() -> int {
   XlsxSpec spec;
   const std::vector<std::byte> vec_ole{
@@ -6601,14 +7178,17 @@ auto case_xlsx_agile_long_secret() -> int {
   return 0;
 }
 
-// #70：width∈[255.998046875,256) 的浮点截断 UB 界——钳位后落 65535
 auto case_xlsx_col_width_edge() -> int {
   XlsxSpec spec;
   spec.str_sheet1 =
       "<cols><col min=\"1\" max=\"1\" width=\"255.999\" customWidth=\"1\"/>"
       "<col min=\"2\" max=\"2\" width=\"8.5\" customWidth=\"1\"/></cols>"
       "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>";
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xls::parse_worksheet(wb, 0)};
   if (!res || res->vec_colinfo.size() != 2 ||
       res->vec_colinfo[0].u2_width != 65535 ||
@@ -6620,10 +7200,13 @@ auto case_xlsx_col_width_edge() -> int {
   return 0;
 }
 
-// #79：越界 sheet 索引 → kInvalid 而非 operator[] UB
 auto case_xlsx_worksheet_bad_idx() -> int {
   XlsxSpec spec;
-  const cppxls::xls::Workbook wb{open_xlsx_wb(make_xlsx(spec))};
+  auto res_wb{open_xlsx_wb(make_xlsx(spec))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xlsx::parse_xlsx_worksheet(wb, 5)};
   if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("bad sheet index accepted");
@@ -6632,7 +7215,6 @@ auto case_xlsx_worksheet_bad_idx() -> int {
   return 0;
 }
 
-// #77：超长 LABEL 串在 fast 模式同样拒绝（u16 记录长回绕产出畸形文件）
 auto case_write_fast_long_label() -> int {
   cppxls::xls::WriteWorkbook wb;
   cppxls::xls::WriteSheet sheet;
@@ -6670,7 +7252,11 @@ auto case_xlsx_write_roundtrip() -> int {
     std::println("write failed: {}", res.error().str_message);
     return 1;
   }
-  const cppxls::xls::Workbook wb2{open_xlsx_wb(*res)};
+  auto res_wb2{open_xlsx_wb(*res)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   if (!wb2.b_xlsx || wb2.vec_sheets.size() != 1 ||
       wb2.vec_sheets[0].str_name != "Data") {
     std::println("globals wrong");
@@ -6737,7 +7323,11 @@ auto case_xlsx_write_types() -> int {
     std::println("write failed: {}", res.error().str_message);
     return 1;
   }
-  const cppxls::xls::Workbook wb2{open_xlsx_wb(*res)};
+  auto res_wb2{open_xlsx_wb(*res)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   const auto ws{cppxls::xls::parse_worksheet(wb2, 0)};
   if (!ws) {
     std::println("parse failed: {}", ws.error().str_message);
@@ -6812,7 +7402,11 @@ auto case_xlsx_write_structure() -> int {
     std::println("write failed: {}", res.error().str_message);
     return 1;
   }
-  const cppxls::xls::Workbook wb2{open_xlsx_wb(*res)};
+  auto res_wb2{open_xlsx_wb(*res)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   if (!wb2.b_1904 || wb2.vec_sheets.size() != 3 ||
       wb2.vec_sheets[0].str_name != "总表" ||
       wb2.vec_sheets[0].u1_visibility != 0 ||
@@ -6861,7 +7455,8 @@ auto case_xlsx_write_invalid() -> int {
   sheet.vec_cells = {cppxls::xlsx::WriteCell{}};
   cppxls::xlsx::WriteWorkbook wb_ok;
   wb_ok.vec_sheets = {sheet};
-  if (cppxls::xlsx::write_workbook_bytes(wb_ok).value().empty()) {
+  const auto res_ok{cppxls::xlsx::write_workbook_bytes(wb_ok)};
+  if (!res_ok || res_ok->empty()) {
     std::println("baseline write broken");
     return 1;
   }
@@ -7094,7 +7689,11 @@ auto case_xlsx_write_crossfmt() -> int {
     std::println("xlsx write failed: {}", res_xlsx.error().str_message);
     return 1;
   }
-  const cppxls::xls::Workbook wb2{open_xlsx_wb(*res_xlsx)};
+  auto res_wb2{open_xlsx_wb(*res_xlsx)};
+  if (!res_wb2) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
   const auto ws{cppxls::xls::parse_worksheet(wb2, 0)};
   if (!ws) {
     std::println("xlsx parse failed: {}", ws.error().str_message);
@@ -7221,8 +7820,13 @@ auto case_xlsx_write_zip_overflow() -> int {
   b_ok = fn_accept(2, 200, kU8Real) && b_ok;
   b_ok = fn_accept(1, 100, 200) && b_ok;
   b_ok = fn_reject(1, 101, 100, "zip entry too large") && b_ok;
+  const auto res_pack{cppxls::xlsx::detail::zip_pack(fn_items(2, 20), kU8Real)};
+  if (!res_pack) {
+    std::println("baseline package not packed");
+    return 1;
+  }
   const auto res_base{cppxls::xlsx::zip_open_owned(
-      cppxls::xlsx::detail::zip_pack(fn_items(2, 20), kU8Real).value())};
+      std::vector<std::byte>{*res_pack})};
   if (!res_base || res_base->vec_entries.size() != 2) {
     std::println("baseline package unreadable");
     return 1;
@@ -7238,8 +7842,14 @@ auto case_xlsx_write_zip_overflow() -> int {
   b_ok = fn_reject(2, 20, kU8CentralOff - 1, "zip directory too large") &&
          b_ok;
   b_ok = fn_accept(2, 20, kU8CentralOff) && b_ok;
+  const auto res_pack_empty{
+      cppxls::xlsx::detail::zip_pack(fn_items(3, 0), kU8Real)};
+  if (!res_pack_empty) {
+    std::println("baseline empty package not packed");
+    return 1;
+  }
   const auto res_empty{cppxls::xlsx::zip_open_owned(
-      cppxls::xlsx::detail::zip_pack(fn_items(3, 0), kU8Real).value())};
+      std::vector<std::byte>{*res_pack_empty})};
   if (!res_empty || res_empty->vec_entries.size() != 3) {
     std::println("baseline empty package unreadable");
     return 1;
@@ -7306,7 +7916,11 @@ auto case_xlsx_write_eol_roundtrip() -> int {
                  st_ref, st_cr);
     b_ok = false;
   }
-  const cppxls::xls::Workbook wb_back{open_xlsx_wb(*res)};
+  auto res_wb_back{open_xlsx_wb(*res)};
+  if (!res_wb_back) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_back{std::move(*res_wb_back)};
   auto res_ws{cppxls::xls::parse_worksheet(wb_back, 0)};
   if (!res_ws) {
     std::println("parse failed: {}", res_ws.error().str_message);
@@ -7444,7 +8058,11 @@ auto case_xlsx_seq_part_missing() -> int {
   }
   const std::vector<std::byte> vec_sheet{
       fn_without(vec_full, "xl/worksheets/sheet1.xml")};
-  const cppxls::xls::Workbook wb_sheet{open_xlsx_wb(vec_sheet)};
+  auto res_wb_sheet{open_xlsx_wb(vec_sheet)};
+  if (!res_wb_sheet) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_sheet{std::move(*res_wb_sheet)};
   auto res_sheet_seq{
       cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_sheet}, {})};
   if (!res_sheet_seq) {
@@ -7466,7 +8084,11 @@ auto case_xlsx_seq_part_missing() -> int {
     b_ok = false;
   }
   const std::vector<std::byte> vec_rels{fn_without(vec_full, "_rels/.rels")};
-  const cppxls::xls::Workbook wb_rels{open_xlsx_wb(vec_rels)};
+  auto res_wb_rels{open_xlsx_wb(vec_rels)};
+  if (!res_wb_rels) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_rels{std::move(*res_wb_rels)};
   auto res_rels_ws{cppxls::xls::parse_worksheet(wb_rels, 0)};
   const cppxls::xls::Cell* p_rels{
       res_rels_ws ? sheet_cell(*res_rels_ws, 0, 0) : nullptr};
@@ -7548,7 +8170,11 @@ auto case_xlsx_write_xml_char() -> int {
     std::println("valid char samples rejected: {}", res.error().str_message);
     return 1;
   }
-  const cppxls::xls::Workbook wb_back{open_xlsx_wb(*res)};
+  auto res_wb_back{open_xlsx_wb(*res)};
+  if (!res_wb_back) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_back{std::move(*res_wb_back)};
   auto res_ws{cppxls::xls::parse_worksheet(wb_back, 0)};
   if (wb_back.vec_sheets.size() != 1 ||
       wb_back.vec_sheets[0].str_name != "C\xEF\xBF\xBD" || !res_ws) {
@@ -7646,7 +8272,11 @@ auto case_write_row_limit() -> int {
                    res_cells.error().str_message);
       return 1;
     }
-    const cppxls::xls::Workbook wb_cells{open_wb(*res_cells)};
+    auto res_wb_cells{open_wb(*res_cells)};
+    if (!res_wb_cells) {
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_cells{std::move(*res_wb_cells)};
     auto res_ws{cppxls::xls::parse_worksheet(wb_cells, 0)};
     if (!res_ws) {
       std::println("mode {}: row 65535 parse failed: {}", str_mode,
@@ -7670,7 +8300,11 @@ auto case_write_row_limit() -> int {
                    res_merge.error().str_message);
       return 1;
     }
-    const cppxls::xls::Workbook wb_merge{open_wb(*res_merge)};
+    auto res_wb_merge{open_wb(*res_merge)};
+    if (!res_wb_merge) {
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_merge{std::move(*res_wb_merge)};
     auto res_mws{cppxls::xls::parse_worksheet(wb_merge, 0)};
     if (!res_mws || res_mws->vec_merges.size() != 1 ||
         !merge_is(res_mws->vec_merges[0], 65535, 65535, 0, 1)) {
@@ -7822,7 +8456,11 @@ auto case_write_utf8_gates() -> int {
                      res.error().str_message);
         return 1;
       }
-      const cppxls::xls::Workbook wb2{open_wb(*res)};
+      auto res_wb2{open_wb(*res)};
+      if (!res_wb2) {
+        return 1;
+      }
+      const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
       auto res_ws{cppxls::xls::parse_worksheet(wb2, 0)};
       const cppxls::xls::Cell* p_text{
           res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
@@ -8045,7 +8683,11 @@ auto case_write_sheet_name_case_dup() -> int {
                  res_fast.error().str_message);
     return 1;
   }
-  const cppxls::xls::Workbook wb_fast{open_wb(*res_fast)};
+  auto res_wb_fast{open_wb(*res_fast)};
+  if (!res_wb_fast) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_fast{std::move(*res_wb_fast)};
   if (wb_fast.vec_sheets.size() != 2 ||
       wb_fast.vec_sheets[0].str_name != "S" ||
       wb_fast.vec_sheets[1].str_name != "s") {
@@ -8205,7 +8847,11 @@ auto case_write_font_empty_index() -> int {
       std::println("write failed: {}", res.error().str_message);
       return 0xFFFF;
     }
-    const cppxls::xls::Workbook wb2{open_wb(*res)};
+    auto res_wb2{open_wb(*res)};
+    if (!res_wb2) {
+      return 0xFFFF;
+    }
+    const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
     auto res_ws{cppxls::xls::parse_worksheet(wb2, 0)};
     const cppxls::xls::Cell* p{res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
     return p == nullptr ? 0xFFFE : p->u2_xf;
@@ -8216,7 +8862,11 @@ auto case_write_font_empty_index() -> int {
                  res_zero.error().str_message);
     return 1;
   }
-  const cppxls::xls::Workbook wb_zero{open_wb(*res_zero)};
+  auto res_wb_zero{open_wb(*res_zero)};
+  if (!res_wb_zero) {
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_zero{std::move(*res_wb_zero)};
   if (wb_zero.vec_fonts.size() != 1 ||
       wb_zero.vec_fonts[0].str_name != "Arial" ||
       fn_cell_xf(fn_wb(0), cppxls::xls::SaveMode::eFull) != 0x000F) {
@@ -8311,7 +8961,11 @@ auto case_write_col_limit() -> int {
                    res_cells.error().str_message);
       return 1;
     }
-    const cppxls::xls::Workbook wb_cells{open_wb(*res_cells)};
+    auto res_wb_cells{open_wb(*res_cells)};
+    if (!res_wb_cells) {
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_cells{std::move(*res_wb_cells)};
     auto res_ws{cppxls::xls::parse_worksheet(wb_cells, 0)};
     const cppxls::xls::Cell* p_num{
         res_ws ? sheet_cell(*res_ws, 0, 255) : nullptr};
@@ -8333,7 +8987,11 @@ auto case_write_col_limit() -> int {
                    res_merge.error().str_message);
       return 1;
     }
-    const cppxls::xls::Workbook wb_merge{open_wb(*res_merge)};
+    auto res_wb_merge{open_wb(*res_merge)};
+    if (!res_wb_merge) {
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_merge{std::move(*res_wb_merge)};
     auto res_mws{cppxls::xls::parse_worksheet(wb_merge, 0)};
     if (!res_mws || res_mws->vec_merges.size() != 1 ||
         !merge_is(res_mws->vec_merges[0], 0, 0, 255, 255)) {
@@ -8441,7 +9099,11 @@ auto case_write_formula_utf8() -> int {
                      st_good, res.error().str_message);
         return 1;
       }
-      const cppxls::xls::Workbook wb2{open_wb(*res)};
+      auto res_wb2{open_wb(*res)};
+      if (!res_wb2) {
+        return 1;
+      }
+      const cppxls::xls::Workbook wb2{std::move(*res_wb2)};
       auto res_ws{cppxls::xls::parse_worksheet(wb2, 0)};
       const cppxls::xls::Cell* p{
           res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
@@ -8610,7 +9272,7 @@ struct XlsxOpenCase {
 [[nodiscard]] auto fn_xlsx_open_samples_build(
     const std::vector<std::byte>& vec_zip, std::string_view str_pw_agile,
     std::string_view str_pw_std, std::string_view str_prefix)
-    -> XlsxOpenSamples {
+    -> cppxls::core::Result<XlsxOpenSamples> {
   XlsxOpenSamples samples{};
   samples.arr_samples[0] =
       XlsxOpenSample{.str_name = "plain", .vec_data = vec_zip};
@@ -8618,9 +9280,13 @@ struct XlsxOpenCase {
       .str_name = "agile",
       .vec_data = t_agile_ole(vec_zip, str_pw_agile, 64),
       .str_pw = std::string{str_pw_agile}};
+  auto res_std{t_std_ole(vec_zip, str_pw_std)};
+  if (!res_std) {
+    return std::unexpected{res_std.error()};
+  }
   samples.arr_samples[2] = XlsxOpenSample{
       .str_name = "standard",
-      .vec_data = t_std_ole(vec_zip, str_pw_std),
+      .vec_data = std::move(*res_std),
       .str_pw = std::string{str_pw_std}};
   for (XlsxOpenSample& sample : samples.arr_samples) {
     sample.pth_file = std::filesystem::path{
@@ -8781,8 +9447,12 @@ auto case_xlsx_open_entries() -> int {
   spec.str_sheet1 =
       "<sheetData><row r=\"1\"><c r=\"A1\"><v>7.25</v></c>"
       "<c r=\"B1\" t=\"inlineStr\"><is><t>enc</t></is></c></row></sheetData>";
-  const XlsxOpenSamples samples{fn_xlsx_open_samples_build(
+  auto res_samples{fn_xlsx_open_samples_build(
       make_xlsx(spec), "pw1", "pw2", "xlsx_open_entries")};
+  if (!res_samples) {
+    return 1;
+  }
+  const XlsxOpenSamples samples{std::move(*res_samples)};
   constexpr std::array<XlsxOpenCase, 8> karr_matrix{{
       {.str_name = "no password",
        .st_sample = 0,
@@ -8871,8 +9541,12 @@ auto case_xlsx_open_pw_utf8() -> int {
       "<sheetData><row r=\"1\"><c r=\"A1\"><v>7.25</v></c>"
       "<c r=\"B1\" t=\"inlineStr\"><is><t>enc</t></is></c></row></sheetData>";
   const char kchr_pw[]{"pw \xE6\xB5\x8B\xE8\xAF\x95"};
-  const XlsxOpenSamples samples{fn_xlsx_open_samples_build(
+  auto res_samples{fn_xlsx_open_samples_build(
       make_xlsx(spec), kchr_pw, kchr_pw, "xlsx_open_pw_utf8")};
+  if (!res_samples) {
+    return 1;
+  }
+  const XlsxOpenSamples samples{std::move(*res_samples)};
   constexpr std::array<std::string_view, 5> karr_bad{
       "\x80", "secret\xC0", "\xED\xA0\x80", "pw\xE4\xB8", "\xFF"};
   const XlsxOpenSample missing{
@@ -9954,10 +10628,14 @@ auto case_xls_dims_mismatch() -> int {
                           bool b_dims_first) -> std::size_t {
     const std::vector<std::byte> vec_ole{
         make_ole(fn_book(vec_dims, b_dims_first), default_spec())};
-    const cppxls::xls::Workbook wb_full{
-        open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
-    const cppxls::xls::Workbook wb_fast{
-        open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFastRead)};
+    auto res_wb_full{open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFull)};
+    auto res_wb_fast{open_wb_mode(vec_ole, cppxls::xls::OpenMode::eFastRead)};
+    if (!res_wb_full || !res_wb_fast) {
+      std::println("dims {}: open failed", str_label);
+      return 1;
+    }
+    const cppxls::xls::Workbook wb_full{std::move(*res_wb_full)};
+    const cppxls::xls::Workbook wb_fast{std::move(*res_wb_fast)};
     auto res_full{cppxls::xls::parse_worksheet(wb_full, 0)};
     auto res_fast{cppxls::xls::parse_worksheet(wb_fast, 0)};
     if (!res_full || !res_fast) {
@@ -10580,6 +11258,8 @@ auto run_case(std::string_view str_case) -> int {
   }
   std::println("unknown case: {}", str_case);
   return 2;
+}
+
 }
 
 auto main(int argc, char** argv) -> int {

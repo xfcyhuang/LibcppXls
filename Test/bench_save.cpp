@@ -19,18 +19,20 @@ auto fixture(std::size_t kst_rows) -> cppxls::xls::WriteWorkbook {
   sheet.vec_cells.reserve(kst_rows * 3);
   for (std::size_t st_r{0}; st_r < kst_rows; ++st_r) {
     const auto ku4_row{static_cast<std::uint32_t>(st_r)};
+    std::array<char, 24> arr_buf{};
+    const auto res_fmt{std::to_chars(arr_buf.data(),
+                                     std::to_address(arr_buf.end()), st_r)};
+    const std::string str_r{arr_buf.data(), res_fmt.ptr};
     sheet.vec_cells.push_back(cppxls::xls::WriteCell{
         .u4_row = ku4_row, .u4_col = 0,
-        .opt_str = std::string{"\xE9\xA1\xB9\xE7\x9B\xAE-" +
-                               std::to_string(st_r)}});
+        .opt_str = std::string{"\xE9\xA1\xB9\xE7\x9B\xAE-" + str_r}});
     sheet.vec_cells.push_back(cppxls::xls::WriteCell{
         .u4_row = ku4_row, .u4_col = 1,
         .fp8_value = static_cast<double>(st_r) * 1.5});
     sheet.vec_cells.push_back(cppxls::xls::WriteCell{
         .u4_row = ku4_row, .u4_col = 2,
         .opt_str = std::string{"\xE5\xA4\x87\xE6\xB3\xA8\xE6\x96\x87\xE6\x9C\xAC"
-                               "\xF0\x9F\x98\x80-"} +
-                               std::to_string(st_r)});
+                               "\xF0\x9F\x98\x80-"} + str_r});
   }
   for (std::uint16_t u2_r{0}; u2_r < 2000 && u2_r < kst_rows; ++u2_r) {
     sheet.vec_merges.push_back(
