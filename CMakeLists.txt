@@ -112,84 +112,6 @@ elseif(CPPXLS_HARDENED)
     -fstack-protector-strong)
 endif()
 
-set(CPPXLS_XML_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/libxml2)
-set(CPPXLS_XML_GEN ${CMAKE_BINARY_DIR}/libxml2-gen)
-set(VERSION 2.16.0)
-set(LIBXML_VERSION_NUMBER 21600)
-set(LIBXML_VERSION_EXTRA "")
-set(MODULE_EXTENSION "")
-set(WITH_THREADS 1)
-set(WITH_THREAD_ALLOC 0)
-set(WITH_OUTPUT 1)
-set(WITH_PUSH 1)
-set(WITH_READER 1)
-set(WITH_ISO8859X 1)
-set(WITH_HTML 0)
-set(WITH_SAX1 0)
-set(WITH_VALID 0)
-set(WITH_PATTERN 0)
-set(WITH_WRITER 0)
-set(WITH_HTTP 0)
-set(WITH_C14N 0)
-set(WITH_CATALOG 0)
-set(WITH_WINPATH 0)
-set(WITH_XPATH 0)
-set(WITH_XPTR 0)
-set(WITH_XINCLUDE 0)
-set(WITH_ICONV 0)
-set(WITH_ICU 0)
-set(WITH_DEBUG 0)
-set(WITH_REGEXPS 0)
-set(WITH_RELAXNG 0)
-set(WITH_SCHEMAS 0)
-set(WITH_SCHEMATRON 0)
-set(WITH_MODULES 0)
-set(WITH_ZLIB 0)
-set(HAVE_STDINT_H 1)
-set(HAVE_DECL_GETENTROPY 0)
-set(HAVE_DECL_GLOB 0)
-set(HAVE_DECL_MMAP 0)
-configure_file(${CPPXLS_XML_SRC}/config.h.cmake.in ${CPPXLS_XML_GEN}/config.h)
-configure_file(${CPPXLS_XML_SRC}/include/libxml/xmlversion.h.in
-  ${CPPXLS_XML_GEN}/libxml/xmlversion.h)
-add_library(cppxls_xml STATIC
-  src/third_party/libxml2/buf.c
-  src/third_party/libxml2/chvalid.c
-  src/third_party/libxml2/dict.c
-  src/third_party/libxml2/encoding.c
-  src/third_party/libxml2/entities.c
-  src/third_party/libxml2/error.c
-  src/third_party/libxml2/globals.c
-  src/third_party/libxml2/hash.c
-  src/third_party/libxml2/list.c
-  src/third_party/libxml2/parser.c
-  src/third_party/libxml2/parserInternals.c
-  src/third_party/libxml2/SAX2.c
-  src/third_party/libxml2/threads.c
-  src/third_party/libxml2/tree.c
-  src/third_party/libxml2/uri.c
-  src/third_party/libxml2/valid.c
-  src/third_party/libxml2/xmlIO.c
-  src/third_party/libxml2/xmlmemory.c
-  src/third_party/libxml2/xmlstring.c
-  src/third_party/libxml2/xmlreader.c
-  src/third_party/libxml2/xmlsave.c)
-set_target_properties(cppxls_xml PROPERTIES LINKER_LANGUAGE C)
-target_include_directories(cppxls_xml PUBLIC
-  ${CPPXLS_XML_GEN} ${CPPXLS_XML_SRC} ${CPPXLS_XML_SRC}/include)
-target_compile_definitions(cppxls_xml PUBLIC LIBXML_STATIC)
-target_compile_options(cppxls_xml PRIVATE -w ${CPPXLS_COMMON_FLAGS})
-if(WIN32)
-  target_link_libraries(cppxls_xml PUBLIC bcrypt)
-endif()
-if(CPPXLS_ASAN)
-  target_compile_options(cppxls_xml PRIVATE -fsanitize=address,undefined
-    -fno-omit-frame-pointer)
-elseif(CPPXLS_HARDENED)
-  target_compile_options(cppxls_xml PRIVATE -D_FORTIFY_SOURCE=3
-    -fstack-protector-strong)
-endif()
-
 add_library(cppxls STATIC
   src/core/botan.cpp
   src/core/bytes.cpp
@@ -199,7 +121,6 @@ add_library(cppxls STATIC
   src/core/fs.cpp
   src/core/text.cpp
   src/core/xml.cpp
-  src/core/xmllib.cpp
   src/formula/rpn.cpp
   src/xls/ole.cpp
   src/xls/reader.cpp
@@ -210,7 +131,7 @@ add_library(cppxls STATIC
   src/xls/cfb.cpp
   src/xls/writer.cpp)
 add_dependencies(cppxls cppxls_std_pcm cppxls_botan)
-target_link_libraries(cppxls PUBLIC cppxls_botan cppxls_zlib cppxls_xml)
+target_link_libraries(cppxls PUBLIC cppxls_botan cppxls_zlib)
 target_include_directories(cppxls PUBLIC src)
 target_compile_options(cppxls PRIVATE ${CPPXLS_COMPILE_FLAGS})
 

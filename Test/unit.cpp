@@ -6492,7 +6492,6 @@ auto case_xlsx_dup_lastwins() -> int {
              : 1;
 }
 
-// #65：≥16 字节 <v> 文本走 libxml2 堆分配路径，旧码在推进后使用已释放视图
 auto case_seq_value_long() -> int {
   XlsxSpec spec;
   spec.str_sheet1 =
