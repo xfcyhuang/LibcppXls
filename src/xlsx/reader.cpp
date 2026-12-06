@@ -258,12 +258,6 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
   return opt_val && *opt_val != "0" && *opt_val != "false";
 }
 
-[[nodiscard]] auto fn_zip_open_copy(std::span<const std::byte> sp_zip)
-    -> core::Result<ZipFile> {
-  std::vector<std::byte> vec_copy{sp_zip.begin(), sp_zip.end()};
-  return zip_open_owned(std::move(vec_copy));
-}
-
 [[nodiscard]] auto fn_zip_part(const ZipFile& zf, std::string_view str_name)
     -> const ZipEntry* {
   if (const ZipEntry* p_exact{zip_find(zf, str_name)}) {
@@ -309,7 +303,7 @@ struct SharedPend {
 };
 
 struct SheetCells {
-  std::vector<Cell> vec_cells;
+  std::vector<core::Cell> vec_cells;
   std::vector<SharedPend> vec_shared;
   std::map<std::uint32_t, SharedMaster> map_shared;
   std::uint32_t u4_maxrow{0};
@@ -317,20 +311,20 @@ struct SheetCells {
 };
 
 auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
-    -> Cell& {
+    -> core::Cell& {
   if (u4_row > cells.u4_maxrow) {
     cells.u4_maxrow = u4_row;
   }
   if (u4_col > cells.u4_maxcol) {
     cells.u4_maxcol = u4_col;
   }
-  Cell& cell{cells.vec_cells.emplace_back()};
+  core::Cell& cell{cells.vec_cells.emplace_back()};
   cell.u4_row = u4_row;
   cell.u4_col = u4_col;
   return cell;
 }
 
-[[nodiscard]] auto fn_read_c(core::XmlCursor& cur, const Workbook& wb,
+[[nodiscard]] auto fn_read_c(core::XmlCursor& cur, const core::Workbook& wb,
                              SheetCells& cells, std::uint32_t u4_row,
                              std::uint32_t u4_next_col)
     -> core::Result<std::uint32_t> {
@@ -347,7 +341,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   }
   const auto opt_t{core::xml_attr(cur, "t")};
   const auto opt_s{core::xml_attr(cur, "s")};
-  Cell& cell{fn_touch(cells, u4_row, u4_col)};
+  core::Cell& cell{fn_touch(cells, u4_row, u4_col)};
   const std::string_view str_type{opt_t ? std::string_view{*opt_t} : "n"};
   std::string str_v;
   std::string str_f;
@@ -410,20 +404,20 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
         u4_idx >= wb.vec_sst.size()) {
       return fn_fail(core::ErrorCode::kParse, "xlsx: sst index out of range");
     }
-    cell.e_id = Record::kLabelSst;
+    cell.e_id = core::Record::kLabelSst;
     cell.u4_sst = u4_idx;
   } else if (str_type == "inlineStr") {
-    cell.e_id = Record::kLabel;
+    cell.e_id = core::Record::kLabel;
     cell.opt_str = std::move(str_v);
   } else if (str_type == "str") {
-    cell.e_id = Record::kFormula;
+    cell.e_id = core::Record::kFormula;
     cell.opt_str = std::move(str_v);
   } else if (str_type == "b") {
-    cell.e_id = Record::kBoolErr;
+    cell.e_id = core::Record::kBoolErr;
     cell.b_bool = true;
     cell.fp8_value = str_v == "1" ? 1.0 : 0.0;
   } else if (str_type == "e") {
-    cell.e_id = Record::kBoolErr;
+    cell.e_id = core::Record::kBoolErr;
     cell.b_err = true;
     cell.u1_errcode = fn_err_code(str_v);
   } else {
@@ -435,7 +429,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
           res_num.ptr != std::to_address(str_v.end())) {
         return fn_fail(core::ErrorCode::kParse, "xlsx: bad numeric value");
       }
-      cell.e_id = Record::kNumber;
+      cell.e_id = core::Record::kNumber;
       cell.fp8_value = fp_val;
     }
   }
@@ -452,9 +446,9 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
         cells.vec_shared.push_back(
             SharedPend{u4_row, u4_col, opt_si.value_or(0)});
       }
-      cell.e_id = Record::kFormula;
+      cell.e_id = core::Record::kFormula;
     } else {
-      cell.e_id = Record::kFormula;
+      cell.e_id = core::Record::kFormula;
       cell.opt_formula = std::move(str_f);
     }
   }
@@ -471,7 +465,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   return u4_col + 1;
 }
 
-[[nodiscard]] auto fn_walk_row(core::XmlCursor& cur, const Workbook& wb,
+[[nodiscard]] auto fn_walk_row(core::XmlCursor& cur, const core::Workbook& wb,
                                SheetCells& cells, std::uint32_t u4_next_row)
     -> core::Result<std::uint32_t> {
   std::uint32_t u4_row{u4_next_row};
@@ -521,10 +515,10 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   }
 }
 
-[[nodiscard]] auto fn_walk_sheet(core::XmlCursor& cur, const Workbook& wb,
-                                 Worksheet& ws) -> core::Result<void> {
+[[nodiscard]] auto fn_walk_sheet(core::XmlCursor& cur, const core::Workbook& wb,
+                                 core::Worksheet& ws) -> core::Result<void> {
   SheetCells cells;
-  std::vector<MergeRange> vec_merges;
+  std::vector<core::MergeRange> vec_merges;
   std::uint32_t u4_next_row{0};
   bool b_data{false};
   while (true) {
@@ -600,7 +594,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
                     : fn_parse_a1(
                           std::string_view{*opt_ref}.substr(st_colon + 1))};
             if (o_first && o_last) {
-              vec_merges.push_back(MergeRange{
+              vec_merges.push_back(core::MergeRange{
                   std::min(o_first->u4_row, o_last->u4_row),
                   std::max(o_first->u4_row, o_last->u4_row),
                   std::min(o_first->u4_col, o_last->u4_col),
@@ -638,7 +632,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
           fn_attr_fp(cur, "width", opt_width);
           if (opt_min && opt_max && *opt_min >= 1 && *opt_max >= *opt_min &&
               *opt_max <= ku4_max_col + 1) {
-            ColInfoRec info;
+            core::ColInfoRec info;
             info.u2_first = static_cast<std::uint16_t>(*opt_min - 1);
             info.u2_last = static_cast<std::uint16_t>(*opt_max - 1);
             if (opt_width && *opt_width >= 0.0 && *opt_width < 256.0) {
@@ -677,8 +671,8 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
 
   bool b_sorted{true};
   for (std::size_t st_i{1}; st_i < cells.vec_cells.size(); ++st_i) {
-    const Cell& cell_prev{cells.vec_cells[st_i - 1]};
-    const Cell& cell_cur{cells.vec_cells[st_i]};
+    const core::Cell& cell_prev{cells.vec_cells[st_i - 1]};
+    const core::Cell& cell_cur{cells.vec_cells[st_i]};
     if (cell_cur.u4_row < cell_prev.u4_row ||
         (cell_cur.u4_row == cell_prev.u4_row &&
          cell_cur.u4_col < cell_prev.u4_col)) {
@@ -686,10 +680,10 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
       break;
     }
   }
-  std::vector<Cell> vec_sorted;
+  std::vector<core::Cell> vec_sorted;
   if (b_sorted) {
     vec_sorted.reserve(cells.vec_cells.size());
-    for (Cell& cell : cells.vec_cells) {
+    for (core::Cell& cell : cells.vec_cells) {
       if (!vec_sorted.empty() &&
           vec_sorted.back().u4_row == cell.u4_row &&
           vec_sorted.back().u4_col == cell.u4_col) {
@@ -699,19 +693,19 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
       }
     }
   } else {
-    std::vector<const Cell*> vec_ptr;
+    std::vector<const core::Cell*> vec_ptr;
     vec_ptr.reserve(cells.vec_cells.size());
-    for (const Cell& cell : cells.vec_cells) {
+    for (const core::Cell& cell : cells.vec_cells) {
       vec_ptr.push_back(&cell);
     }
     std::stable_sort(vec_ptr.begin(), vec_ptr.end(),
-                     [](const Cell* p_a, const Cell* p_b) {
+                     [](const core::Cell* p_a, const core::Cell* p_b) {
                        return p_a->u4_row != p_b->u4_row
                                   ? p_a->u4_row < p_b->u4_row
                                   : p_a->u4_col < p_b->u4_col;
                      });
     vec_sorted.reserve(vec_ptr.size());
-    for (const Cell* p_cell : vec_ptr) {
+    for (const core::Cell* p_cell : vec_ptr) {
       if (!vec_sorted.empty() &&
           vec_sorted.back().u4_row == p_cell->u4_row &&
           vec_sorted.back().u4_col == p_cell->u4_col) {
@@ -722,7 +716,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
     }
   }
 
-  for (const MergeRange& range : vec_merges) {
+  for (const core::MergeRange& range : vec_merges) {
     ws.vec_merges.push_back(range);
     if (range.u4_r2 > cells.u4_maxrow) {
       cells.u4_maxrow = range.u4_r2;
@@ -732,10 +726,10 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
     }
     const auto it_anchor{std::lower_bound(
         vec_sorted.begin(), vec_sorted.end(), range.u4_r1,
-        [](const Cell& cell, std::uint32_t u4_key) {
+        [](const core::Cell& cell, std::uint32_t u4_key) {
           return cell.u4_row < u4_key;
         })};
-    std::vector<Cell>::iterator it_cell{vec_sorted.end()};
+    std::vector<core::Cell>::iterator it_cell{vec_sorted.end()};
     for (auto it{it_anchor};
          it != vec_sorted.end() && it->u4_row == range.u4_r1; ++it) {
       if (it->u4_col == range.u4_c1) {
@@ -747,14 +741,14 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
       }
     }
     if (it_cell == vec_sorted.end()) {
-      Cell blank;
+      core::Cell blank;
       blank.u4_row = range.u4_r1;
       blank.u4_col = range.u4_c1;
       blank.u4_rowspan = range.u4_r2 - range.u4_r1 + 1;
       blank.u4_colspan = range.u4_c2 - range.u4_c1 + 1;
       vec_sorted.insert(
           std::upper_bound(vec_sorted.begin(), vec_sorted.end(), blank,
-                           [](const Cell& a, const Cell& b) {
+                           [](const core::Cell& a, const core::Cell& b) {
                              return a.u4_row != b.u4_row
                                         ? a.u4_row < b.u4_row
                                         : a.u4_col < b.u4_col;
@@ -771,7 +765,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
     ws.b_empty = false;
     ws.u4_maxcol = cells.u4_maxcol;
     ws.vec_rows.resize(static_cast<std::size_t>(cells.u4_maxrow) + 1);
-    for (Cell& cell : vec_sorted) {
+    for (core::Cell& cell : vec_sorted) {
       ws.vec_rows[cell.u4_row].vec_cells.push_back(std::move(cell));
     }
   }
@@ -785,8 +779,8 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
         pend.u4_row >= ws.vec_rows.size()) {
       continue;
     }
-    for (Cell& cell : ws.vec_rows[pend.u4_row].vec_cells) {
-      if (cell.u4_col != pend.u4_col || cell.e_id != Record::kFormula) {
+    for (core::Cell& cell : ws.vec_rows[pend.u4_row].vec_cells) {
+      if (cell.u4_col != pend.u4_col || cell.e_id != core::Record::kFormula) {
         continue;
       }
       SharedMaster& master{it_find->second};
@@ -817,7 +811,7 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
 
 constexpr std::uint32_t ku4SstReserveCap{1000000};
 
-[[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur, Workbook& wb)
+[[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur, core::Workbook& wb)
     -> core::Result<void> {
   bool b_reserved{false};
   while (true) {
@@ -885,7 +879,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   return {};
 }
 
-[[nodiscard]] auto fn_walk_workbook(core::XmlCursor& cur, Workbook& wb,
+[[nodiscard]] auto fn_walk_workbook(core::XmlCursor& cur, core::Workbook& wb,
                                     std::vector<std::string>& vec_ids)
     -> core::Result<std::optional<std::uint32_t>> {
   std::optional<std::uint32_t> opt_active;
@@ -926,7 +920,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
             return fn_fail(core::ErrorCode::kParse,
                            "xlsx: sheet missing r:id");
           }
-          SheetInfo info;
+          core::SheetInfo info;
           info.str_name = opt_name ? std::move(*opt_name) : std::string{};
           if (opt_state && *opt_state == "hidden") {
             info.u1_visibility = 1;
@@ -1042,7 +1036,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   return std::nullopt;
 }
 
-[[nodiscard]] auto fn_walk_font(core::XmlCursor& cur, FontInfo& font)
+[[nodiscard]] auto fn_walk_font(core::XmlCursor& cur, core::FontInfo& font)
     -> core::Result<void> {
   if (!core::xml_empty(cur)) {
     const int i_depth{core::xml_depth(cur)};
@@ -1131,7 +1125,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   return {};
 }
 
-[[nodiscard]] auto fn_walk_styles(core::XmlCursor& cur, Workbook& wb)
+[[nodiscard]] auto fn_walk_styles(core::XmlCursor& cur, core::Workbook& wb)
     -> core::Result<void> {
   while (true) {
     const auto res_kind{core::xml_next(cur)};
@@ -1167,7 +1161,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
           continue;
         }
         if (core::xml_local_name(cur) == "font") {
-          FontInfo font;
+          core::FontInfo font;
           const auto res_font{fn_walk_font(cur, font)};
           if (!res_font) {
             return std::unexpected{res_font.error()};
@@ -1197,7 +1191,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
           fn_attr_u32(cur, "numFmtId", opt_id);
           const auto opt_code{core::xml_attr(cur, "formatCode")};
           if (opt_id && *opt_id <= 0xFFFF) {
-            FormatInfo info;
+            core::FormatInfo info;
             info.u2_index = static_cast<std::uint16_t>(*opt_id);
             if (opt_code) {
               info.str_value = std::string{*opt_code};
@@ -1224,7 +1218,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
           continue;
         }
         if (core::xml_local_name(cur) == "xf") {
-          XfInfo info;
+          core::XfInfo info;
           std::optional<std::uint32_t> opt_font;
           std::optional<std::uint32_t> opt_fmt;
           fn_attr_u32(cur, "fontId", opt_font);
@@ -1260,8 +1254,8 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
 }
 
 [[nodiscard]] auto fn_walk_numfmt(core::XmlCursor& cur,
-                                  std::vector<FormatInfo>& vec_formats,
-                                  std::vector<XfInfo>& vec_xfs)
+                                  std::vector<core::FormatInfo>& vec_formats,
+                                  std::vector<core::XfInfo>& vec_xfs)
     -> core::Result<void> {
   while (true) {
     const auto res_kind{core::xml_next(cur)};
@@ -1309,7 +1303,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
         fn_attr_u32(cur, "numFmtId", opt_id);
         const auto opt_code{core::xml_attr(cur, "formatCode")};
         if (opt_id && *opt_id <= 0xFFFF) {
-          FormatInfo info;
+          core::FormatInfo info;
           info.u2_index = static_cast<std::uint16_t>(*opt_id);
           if (opt_code) {
             info.str_value = std::string{*opt_code};
@@ -1322,7 +1316,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
         }
         std::optional<std::uint32_t> opt_fmt;
         fn_attr_u32(cur, "numFmtId", opt_fmt);
-        XfInfo info;
+        core::XfInfo info;
         if (opt_fmt && *opt_fmt <= 0xFFFF) {
           info.u2_format = static_cast<std::uint16_t>(*opt_fmt);
         }
@@ -1353,9 +1347,9 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
 }
 
 [[nodiscard]] auto fn_open_xlsx(std::vector<std::byte> vec_data,
-                                OpenMode e_mode,
+                                core::OpenMode e_mode,
                                 std::string_view str_password)
-    -> core::Result<Workbook> {
+    -> core::Result<core::Workbook> {
   if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
     return std::unexpected{res_pw.error()};
   }
@@ -1371,6 +1365,26 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
     return std::unexpected{res_plain.error()};
   }
   return load_xlsx(std::move(*res_plain), e_mode);
+}
+
+struct XlsxState {
+  ZipFile zf_cache{};
+  std::vector<std::string> vec_parts{};
+};
+
+auto fn_attach_zip(core::Workbook& wb, ZipFile zf_in,
+                   std::vector<std::string> vec_parts) -> void {
+  std::unique_ptr<XlsxState> up_state{std::make_unique<XlsxState>(
+      std::move(zf_in), std::move(vec_parts))};
+  core::workbook_set_attachment(
+      wb, up_state.release(), [](void* p_raw) {
+        std::default_delete<XlsxState>{}(static_cast<XlsxState*>(p_raw));
+      });
+}
+
+[[nodiscard]] auto fn_xlsx_state(const core::Workbook& wb)
+    -> const XlsxState* {
+  return static_cast<const XlsxState*>(core::workbook_attachment(wb));
 }
 
 }
@@ -1402,9 +1416,10 @@ auto looks_like_xlsx(std::span<const std::byte> sp_data) -> bool {
   return static_cast<bool>(xls::ole_read_stream(*res_ole, "EncryptionInfo"));
 }
 
-auto load_styles_numfmt(const ZipFile& zf, std::string_view str_part,
-                        std::vector<FormatInfo>& vec_formats,
-                        std::vector<XfInfo>& vec_xfs) -> core::Result<void> {
+auto load_styles_numfmt(
+    const ZipFile& zf, std::string_view str_part,
+    std::vector<core::FormatInfo>& vec_formats,
+    std::vector<core::XfInfo>& vec_xfs) -> core::Result<void> {
   const auto res_bytes{fn_read_part(zf, str_part)};
   if (!res_bytes) {
     return std::unexpected{res_bytes.error()};
@@ -1419,17 +1434,14 @@ auto load_styles_numfmt(const ZipFile& zf, std::string_view str_part,
   return fn_walk_numfmt(*res_cur, vec_formats, vec_xfs);
 }
 
-auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode)
-    -> core::Result<Workbook> {
-  Workbook wb;
+auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
+    -> core::Result<core::Workbook> {
+  core::Workbook wb;
   auto res_zf{zip_open_owned(std::move(vec_zip))};
   if (!res_zf) {
     return std::unexpected{res_zf.error()};
   }
-  const std::shared_ptr<ZipFile> sp_zf{
-      std::make_shared<ZipFile>(std::move(*res_zf))};
-  wb.sp_xlsx_zip = sp_zf;
-  const ZipFile& zf{*sp_zf};
+  const ZipFile& zf{*res_zf};
 
   std::map<std::string, std::string> map_types;
   {
@@ -1481,7 +1493,8 @@ auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode)
     }
   }
 
-  wb.vec_xlsx_parts.reserve(vec_ids.size());
+  std::vector<std::string> vec_parts;
+  vec_parts.reserve(vec_ids.size());
   for (const std::string& str_id : vec_ids) {
     const auto it_find{map_rels.find(str_id)};
     if (it_find == map_rels.end()) {
@@ -1491,9 +1504,9 @@ auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode)
     const auto it_type{map_types.find(it_find->second)};
     if (it_type != map_types.end() &&
         it_type->second.ends_with("worksheet+xml")) {
-      wb.vec_sheets[wb.vec_xlsx_parts.size()].u1_type = 0;
+      wb.vec_sheets[vec_parts.size()].u1_type = 0;
     }
-    wb.vec_xlsx_parts.push_back(it_find->second);
+    vec_parts.push_back(it_find->second);
   }
   wb.u2_active_sheet =
       opt_active && *opt_active < wb.vec_sheets.size()
@@ -1512,7 +1525,7 @@ auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode)
   }
 
   if (const auto opt_st{fn_find_part_by_type(map_types, "styles+xml")}) {
-    if (e_mode == OpenMode::eFull) {
+    if (e_mode == core::OpenMode::eFull) {
       auto res_st{fn_xml_open_part(zf, *opt_st)};
       if (!res_st) {
         return std::unexpected{res_st.error()};
@@ -1533,13 +1546,15 @@ auto load_xlsx(std::vector<std::byte> vec_zip, OpenMode e_mode)
     }
   }
 
+  fn_attach_zip(wb, std::move(*res_zf), std::move(vec_parts));
   wb.u2_codepage = 1200;
   wb.b_xlsx = true;
   return wb;
 }
 
-auto open_xlsx_file(const std::filesystem::path& pth_file, OpenMode e_mode,
-                    std::string_view str_password) -> core::Result<Workbook> {
+auto open_xlsx_file(const std::filesystem::path& pth_file,
+                    core::OpenMode e_mode, std::string_view str_password)
+    -> core::Result<core::Workbook> {
   if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
     return std::unexpected{res_pw.error()};
   }
@@ -1550,14 +1565,16 @@ auto open_xlsx_file(const std::filesystem::path& pth_file, OpenMode e_mode,
   return fn_open_xlsx(std::move(*res_data), e_mode, str_password);
 }
 
-auto open_xlsx_buffer(std::span<const std::byte> sp_data, OpenMode e_mode,
-                      std::string_view str_password) -> core::Result<Workbook> {
+auto open_xlsx_buffer(std::span<const std::byte> sp_data,
+                      core::OpenMode e_mode, std::string_view str_password)
+    -> core::Result<core::Workbook> {
   return fn_open_xlsx(std::vector<std::byte>{sp_data.begin(), sp_data.end()},
                       e_mode, str_password);
 }
 
-auto open_xlsx_owned(std::vector<std::byte> vec_data, OpenMode e_mode,
-                     std::string_view str_password) -> core::Result<Workbook> {
+auto open_xlsx_owned(std::vector<std::byte> vec_data,
+                     core::OpenMode e_mode, std::string_view str_password)
+    -> core::Result<core::Workbook> {
   return fn_open_xlsx(std::move(vec_data), e_mode, str_password);
 }
 
@@ -1581,23 +1598,14 @@ auto xlsx_container_to_zip(std::vector<std::byte> vec_data,
   return core::ooxml_decrypt(*res_info, *res_pkg, str_password);
 }
 
-auto parse_xlsx_worksheet(const Workbook& wb, std::size_t st_idx)
-    -> core::Result<Worksheet> {
-  if (st_idx >= wb.vec_xlsx_parts.size()) {
+auto parse_xlsx_worksheet(const core::Workbook& wb, std::size_t st_idx)
+    -> core::Result<core::Worksheet> {
+  const XlsxState* p_state{fn_xlsx_state(wb)};
+  if (p_state == nullptr || st_idx >= p_state->vec_parts.size()) {
     return fn_fail(core::ErrorCode::kInvalid, "xlsx: bad sheet index");
   }
-  const ZipFile* p_zf{
-      static_cast<const ZipFile*>(wb.sp_xlsx_zip.get())};
-  std::optional<ZipFile> opt_fallback;
-  if (p_zf == nullptr) {
-    auto res_zf{fn_zip_open_copy(wb.vec_stream)};
-    if (!res_zf) {
-      return std::unexpected{res_zf.error()};
-    }
-    opt_fallback = std::move(*res_zf);
-    p_zf = &*opt_fallback;
-  }
-  const auto res_bytes{fn_read_part(*p_zf, wb.vec_xlsx_parts[st_idx])};
+  const auto res_bytes{
+      fn_read_part(p_state->zf_cache, p_state->vec_parts[st_idx])};
   if (!res_bytes) {
     return std::unexpected{res_bytes.error()};
   }
@@ -1609,7 +1617,7 @@ auto parse_xlsx_worksheet(const Workbook& wb, std::size_t st_idx)
   if (const auto res_root{fn_root(cur)}; !res_root) {
     return std::unexpected{res_root.error()};
   }
-  Worksheet ws;
+  core::Worksheet ws;
   const auto res_walk{fn_walk_sheet(cur, wb, ws)};
   if (!res_walk) {
     return std::unexpected{res_walk.error()};

@@ -3,8 +3,8 @@
 import std;
 
 #include "core/error.hpp"
+#include "core/model.hpp"
 #include "core/xml.hpp"
-#include "xls/reader.hpp"
 #include "xlsx/zip.hpp"
 
 namespace cppxls::xlsx {
@@ -12,7 +12,7 @@ namespace cppxls::xlsx {
 struct SeqCell {
   std::uint32_t u4_row{0};
   std::uint32_t u4_col{0};
-  xls::Record e_id{xls::Record::kBlank};
+  core::Record e_id{core::Record::kBlank};
   double fp8_value{0.0};
   std::string_view str_text{};
   std::string_view str_formula{};
@@ -29,9 +29,9 @@ struct SeqStream {
   std::vector<std::string> vec_sst;
   std::vector<std::string> vec_sheet_names;
   std::vector<std::string> vec_sheet_parts;
-  std::vector<xls::FormatInfo> vec_formats;
-  std::vector<xls::XfInfo> vec_xfs;
-  std::shared_ptr<ZipFile> sp_zf{};
+  std::vector<core::FormatInfo> vec_formats;
+  std::vector<core::XfInfo> vec_xfs;
+  std::optional<ZipFile> opt_zf{};
   std::optional<core::XmlCursor> opt_cur;
   std::string str_scratch;
   std::string str_scratch_f;

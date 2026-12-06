@@ -12,7 +12,7 @@ auto now_ms() -> double {
 }
 
 auto bench_mode(const std::filesystem::path& pth_file,
-                cppxls::xls::OpenMode e_mode, std::size_t st_rounds)
+                cppxls::core::OpenMode e_mode, std::size_t st_rounds)
     -> double {
   const auto fn_tick = [&] {
     std::uint64_t u8_cells{0};
@@ -22,7 +22,7 @@ auto bench_mode(const std::filesystem::path& pth_file,
                    cppxls::core::to_string(res_wb.error().u1_code));
       std::exit(1);
     }
-    const cppxls::xls::Workbook& wb{*res_wb};
+    const cppxls::core::Workbook& wb{*res_wb};
     for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
       if (wb.vec_sheets[st_i].u1_type != 0) {
         continue;
@@ -32,9 +32,9 @@ auto bench_mode(const std::filesystem::path& pth_file,
         std::println("error: {}", res_ws.error().str_message);
         std::exit(1);
       }
-      for (const cppxls::xls::RowData& row : res_ws->vec_rows) {
-        for (const cppxls::xls::Cell& cell : row.vec_cells) {
-          const cppxls::xls::CellText text{cppxls::xls::cell_text(wb, cell)};
+      for (const cppxls::core::RowData& row : res_ws->vec_rows) {
+        for (const cppxls::core::Cell& cell : row.vec_cells) {
+          const cppxls::core::CellText text{cppxls::core::cell_text(wb, cell)};
           u8_cells += text.str_value.size();
         }
       }
@@ -74,9 +74,9 @@ auto main(int argc, char** argv) -> int {
           : std::size_t{20}};
   std::println("file {} rounds {} (min of N after 1 warmup)",
                pth_file.string(), kst_rounds);
-  const double fp8_full{bench_mode(pth_file, cppxls::xls::OpenMode::eFull,
+  const double fp8_full{bench_mode(pth_file, cppxls::core::OpenMode::eFull,
                                    kst_rounds)};
-  const double fp8_fast{bench_mode(pth_file, cppxls::xls::OpenMode::eFastRead,
+  const double fp8_fast{bench_mode(pth_file, cppxls::core::OpenMode::eFastRead,
                                    kst_rounds)};
   std::println("full {:.3f} ms", fp8_full);
   std::println("fast {:.3f} ms", fp8_fast);

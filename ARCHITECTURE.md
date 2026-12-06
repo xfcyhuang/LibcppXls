@@ -39,7 +39,7 @@ LibcppXls/
 ├── ARCHITECTURE.md        # 本架构文档
 ├── CMakeLists.txt         # 构建脚本（根）
 ├── src/                   # 全部源码（按模块拆分子目录）
-│   ├── core/              # 公共基础：错误类型、单元格/坐标模型、字符串与编码转换、加密
+│   ├── core/              # 公共基础：错误类型、单元格/坐标模型、读侧共享数据模型（Workbook / Worksheet / Cell 与格式附件句柄）、字符串与编码转换、加密
 │   ├── xls/               # .xls 读取与写出（OLE2/CFB + BIFF5/8）
 │   ├── xlsx/              # .xlsx 读取与写出（读：完整管线 + 顺序流式两套；写：值四型一期）
 │   ├── formula/           # 公式：RPN↔A1 文本编解码（读写共用）

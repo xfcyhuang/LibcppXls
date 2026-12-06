@@ -107,7 +107,7 @@ auto zip_entries_bytes(const cppxls::xlsx::ZipFile& zf) -> std::size_t {
   return st_bytes;
 }
 
-auto workbook_cells(const cppxls::xls::Workbook& wb) -> std::size_t {
+auto workbook_cells(const cppxls::core::Workbook& wb) -> std::size_t {
   std::size_t st_cells{0};
   for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
     const auto res_ws{cppxls::xls::parse_worksheet(wb, st_i)};
@@ -115,7 +115,7 @@ auto workbook_cells(const cppxls::xls::Workbook& wb) -> std::size_t {
       std::println("full pipeline parse failed: {}", res_ws.error().str_message);
       std::exit(1);
     }
-    for (const cppxls::xls::RowData& row : res_ws->vec_rows) {
+    for (const cppxls::core::RowData& row : res_ws->vec_rows) {
       st_cells += row.vec_cells.size();
     }
   }
@@ -177,7 +177,7 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
   pool.refill(st_rounds);
   out.fp_ms_open = best_of(st_rounds, [&](double* fp_sink) {
     auto res_wb{cppxls::xlsx::open_xlsx_owned(
-        pool.take(), cppxls::xls::OpenMode::eFull, {})};
+        pool.take(), cppxls::core::OpenMode::eFull, {})};
     if (!res_wb) {
       std::println("open failed: {}", res_wb.error().str_message);
       std::exit(1);
@@ -187,9 +187,9 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
-  const cppxls::xls::Workbook wb{[&] {
+  const cppxls::core::Workbook wb{[&] {
     auto res_wb{cppxls::xlsx::open_xlsx_owned(std::vector<std::byte>{pool.vec_file},
-                                              cppxls::xls::OpenMode::eFull,
+                                              cppxls::core::OpenMode::eFull,
                                               {})};
     if (!res_wb) {
       std::exit(1);
@@ -331,7 +331,8 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
   });
 
   pool.refill(st_rounds);
-  const auto fn_open_tick = [&](cppxls::xls::OpenMode e_mode, double* fp_sink) {
+  const auto fn_open_tick = [&](cppxls::core::OpenMode e_mode,
+                                double* fp_sink) {
     const auto res_wb{cppxls::xls::open_workbook_owned(pool.take(), e_mode)};
     if (!res_wb) {
       std::println("xls open failed: {}", res_wb.error().str_message);
@@ -342,17 +343,17 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   };
   out.fp_ms_open_full = best_of(st_rounds, [&](double* fp_sink) {
-    fn_open_tick(cppxls::xls::OpenMode::eFull, fp_sink);
+    fn_open_tick(cppxls::core::OpenMode::eFull, fp_sink);
   });
 
   pool.refill(st_rounds);
   out.fp_ms_open_fast = best_of(st_rounds, [&](double* fp_sink) {
-    fn_open_tick(cppxls::xls::OpenMode::eFastRead, fp_sink);
+    fn_open_tick(cppxls::core::OpenMode::eFastRead, fp_sink);
   });
 
-  const cppxls::xls::Workbook wb{[&] {
-    const auto res_wb{cppxls::xls::open_workbook_owned(
-        std::vector<std::byte>{pool.vec_file}, cppxls::xls::OpenMode::eFull)};
+  const cppxls::core::Workbook wb{[&] {
+    auto res_wb{cppxls::xls::open_workbook_owned(
+        std::vector<std::byte>{pool.vec_file}, cppxls::core::OpenMode::eFull)};
     if (!res_wb) {
       std::exit(1);
     }

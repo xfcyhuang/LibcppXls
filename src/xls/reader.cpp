@@ -21,7 +21,7 @@ using core::u4_at;
 constexpr std::size_t kStRecHeader = 4;
 
 struct RecView {
-  Record e_id{Record::kEof};
+  core::Record e_id{core::Record::kEof};
   std::span<const std::byte> sp_body{};
 };
 
@@ -42,7 +42,7 @@ auto rec_next(RecCursor& cur) -> std::optional<RecView> {
     cur.b_bad = true;
     return std::nullopt;
   }
-  RecView view{static_cast<Record>(ku2_id),
+  RecView view{static_cast<core::Record>(ku2_id),
                cur.sp_stream.subspan(cur.st_pos, ku2_len)};
   cur.st_pos += ku2_len;
   return view;
@@ -63,7 +63,7 @@ auto src_advance(StrSource& src) -> void {
     const std::uint16_t ku2_id{u2_at(src.sp_stream, src.st_next)};
     const std::uint16_t ku2_len{u2_at(src.sp_stream, src.st_next + 2)};
     src.st_next += kStRecHeader;
-    if (ku2_id != static_cast<std::uint16_t>(Record::kContinue)) {
+    if (ku2_id != static_cast<std::uint16_t>(core::Record::kContinue)) {
       src.b_bad = true;
       return;
     }
@@ -319,40 +319,41 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
   return fp8_out;
 }
 
-[[nodiscard]] auto is_cell_record(Record e_id) -> bool {
+[[nodiscard]] auto is_cell_record(core::Record e_id) -> bool {
   switch (e_id) {
-    case Record::kFormula:
-    case Record::kFormulaAlt:
-    case Record::kNumber:
-    case Record::kRk:
-    case Record::kMulRk:
-    case Record::kMulBlank:
-    case Record::kLabel:
-    case Record::kLabelSst:
-    case Record::kBlank:
-    case Record::kBoolErr:
-    case Record::kRString:
+    case core::Record::kFormula:
+    case core::Record::kFormulaAlt:
+    case core::Record::kNumber:
+    case core::Record::kRk:
+    case core::Record::kMulRk:
+    case core::Record::kMulBlank:
+    case core::Record::kLabel:
+    case core::Record::kLabelSst:
+    case core::Record::kBlank:
+    case core::Record::kBoolErr:
+    case core::Record::kRString:
       return true;
     default:
       return false;
   }
 }
 
-[[nodiscard]] auto is_font_record(Record e_id) -> bool {
+[[nodiscard]] auto is_font_record(core::Record e_id) -> bool {
   switch (e_id) {
-    case Record::kFont:
-    case Record::kFontAlt:
+    case core::Record::kFont:
+    case core::Record::kFontAlt:
       return true;
     default:
       return false;
   }
 }
 
-auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
+auto parse_globals(core::Workbook& wb, core::OpenMode e_mode)
+    -> core::Result<void> {
   const std::span<const std::byte> sp_stream{wb.vec_stream};
   RecCursor cur_head{.sp_stream = sp_stream, .st_pos = 0, .b_bad = false};
   const auto o_bof{rec_next(cur_head)};
-  if (!o_bof || o_bof->e_id != Record::kBof) {
+  if (!o_bof || o_bof->e_id != core::Record::kBof) {
     return core::fail(core::ErrorCode::kParse, "workbook globals bof missing");
   }
   if (o_bof->sp_body.size() < 4 || u2_at(o_bof->sp_body, 2) != 0x0005) {
@@ -363,10 +364,10 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
   RecCursor cur_cp{.sp_stream = sp_stream, .st_pos = 0, .b_bad = false};
   while (true) {
     const auto o_rec{rec_next(cur_cp)};
-    if (!o_rec || o_rec->e_id == Record::kEof) {
+    if (!o_rec || o_rec->e_id == core::Record::kEof) {
       break;
     }
-    if (o_rec->e_id == Record::kCodepage && o_rec->sp_body.size() >= 2) {
+    if (o_rec->e_id == core::Record::kCodepage && o_rec->sp_body.size() >= 2) {
       wb.u2_codepage = u2_at(o_rec->sp_body, 0);
     }
   }
@@ -374,45 +375,45 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
     return core::fail(core::ErrorCode::kParse, "record body truncated");
   }
 
-  const bool b_skip_fonts{e_mode == OpenMode::eFastRead};
+  const bool b_skip_fonts{e_mode == core::OpenMode::eFastRead};
   RecCursor cur{.sp_stream = sp_stream, .st_pos = 0, .b_bad = false};
   while (true) {
     const auto o_rec{rec_next(cur)};
-    if (!o_rec || o_rec->e_id == Record::kEof) {
+    if (!o_rec || o_rec->e_id == core::Record::kEof) {
       break;
     }
-    const Record e_id{o_rec->e_id};
+    const core::Record e_id{o_rec->e_id};
     const std::span<const std::byte> sp{o_rec->sp_body};
     if (b_skip_fonts && is_font_record(e_id)) {
       continue;
     }
     switch (e_id) {
-      case Record::kBof: {
+      case core::Record::kBof: {
         if (sp.size() >= 4) {
           const std::uint16_t ku2_ver{u2_at(sp, 0)};
           wb.b_biff5 = ku2_ver < 0x0600;
         }
         break;
       }
-      case Record::kFilePass:
+      case core::Record::kFilePass:
         break;
-      case Record::kCodepage:
+      case core::Record::kCodepage:
         break;
-      case Record::kDateMode:
+      case core::Record::kDateMode:
         if (sp.size() >= 2) {
           wb.b_1904 = u2_at(sp, 0) != 0;
         }
         break;
-      case Record::kWindow1:
+      case core::Record::kWindow1:
         if (sp.size() >= 12) {
           wb.u2_active_sheet = u2_at(sp, 10);
         }
         break;
-      case Record::kBoundsheet: {
+      case core::Record::kBoundsheet: {
         if (sp.size() < 7) {
           break;
         }
-        SheetInfo sheet;
+        core::SheetInfo sheet;
         sheet.u4_filepos = u4_at(sp, 0);
         sheet.u1_visibility = u1_at(sp, 4);
         sheet.u1_type = u1_at(sp, 5);
@@ -442,7 +443,7 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
         wb.vec_sheets.push_back(std::move(sheet));
         break;
       }
-      case Record::kSst: {
+      case core::Record::kSst: {
         if (sp.size() < 8) {
           break;
         }
@@ -473,12 +474,12 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
         cur.st_pos = src.st_next;
         break;
       }
-      case Record::kFont:
-      case Record::kFontAlt: {
+      case core::Record::kFont:
+      case core::Record::kFontAlt: {
         if (sp.size() < 15) {
           break;
         }
-        FontInfo font;
+        core::FontInfo font;
         font.u2_height = u2_at(sp, 0);
         font.u2_attr = u2_at(sp, 2);
         font.u2_color = u2_at(sp, 4);
@@ -515,11 +516,11 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
         wb.vec_fonts.push_back(std::move(font));
         break;
       }
-      case Record::kFormat: {
+      case core::Record::kFormat: {
         if (sp.size() < 3) {
           break;
         }
-        FormatInfo format;
+        core::FormatInfo format;
         format.u2_index = u2_at(sp, 0);
         if (wb.b_biff5) {
           const std::uint8_t ku1_cch{u1_at(sp, 2)};
@@ -549,11 +550,11 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
         wb.vec_formats.push_back(std::move(format));
         break;
       }
-      case Record::kXf: {
+      case core::Record::kXf: {
         if (sp.size() < 4) {
           break;
         }
-        XfInfo xf;
+        core::XfInfo xf;
         xf.u2_font = u2_at(sp, 0);
         xf.u2_format = u2_at(sp, 2);
         wb.vec_xfs.push_back(xf);
@@ -574,14 +575,14 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
   return str_password.empty() || core::utf8_valid(str_password);
 }
 
-[[nodiscard]] auto load_workbook(OleFile&& ole, OpenMode e_mode,
+[[nodiscard]] auto load_workbook(OleFile&& ole, core::OpenMode e_mode,
                                  std::optional<std::u16string> str16_pw)
-    -> core::Result<Workbook> {
+    -> core::Result<core::Workbook> {
   auto res_stream{ole_read_workbook_stream(ole)};
   if (!res_stream) {
     return std::unexpected{res_stream.error()};
   }
-  Workbook wb;
+  core::Workbook wb;
   wb.vec_stream = std::move(*res_stream);
   ole.vec_data.clear();
   ole.vec_data.shrink_to_fit();
@@ -602,56 +603,59 @@ auto parse_globals(Workbook& wb, OpenMode e_mode) -> core::Result<void> {
 }
 
 auto open_workbook_file(const std::filesystem::path& pth_file)
-    -> core::Result<Workbook> {
-  return open_workbook_file(pth_file, OpenMode::eFull);
+    -> core::Result<core::Workbook> {
+  return open_workbook_file(pth_file, core::OpenMode::eFull);
 }
 
 auto open_workbook_buffer(std::span<const std::byte> sp_data)
-    -> core::Result<Workbook> {
-  return open_workbook_buffer(sp_data, OpenMode::eFull);
+    -> core::Result<core::Workbook> {
+  return open_workbook_buffer(sp_data, core::OpenMode::eFull);
 }
 
 auto open_workbook_owned(std::vector<std::byte> vec_data)
-    -> core::Result<Workbook> {
-  return open_workbook_owned(std::move(vec_data), OpenMode::eFull);
+    -> core::Result<core::Workbook> {
+  return open_workbook_owned(std::move(vec_data), core::OpenMode::eFull);
 }
 
-auto open_workbook_file(const std::filesystem::path& pth_file, OpenMode e_mode)
-    -> core::Result<Workbook> {
+auto open_workbook_file(const std::filesystem::path& pth_file,
+                        core::OpenMode e_mode)
+    -> core::Result<core::Workbook> {
   return open_workbook_file(pth_file, e_mode, {});
 }
 
-auto open_workbook_buffer(std::span<const std::byte> sp_data, OpenMode e_mode)
-    -> core::Result<Workbook> {
+auto open_workbook_buffer(std::span<const std::byte> sp_data,
+                          core::OpenMode e_mode)
+    -> core::Result<core::Workbook> {
   return open_workbook_buffer(sp_data, e_mode, {});
 }
 
-auto open_workbook_owned(std::vector<std::byte> vec_data, OpenMode e_mode)
-    -> core::Result<Workbook> {
+auto open_workbook_owned(std::vector<std::byte> vec_data, core::OpenMode e_mode)
+    -> core::Result<core::Workbook> {
   return open_workbook_owned(std::move(vec_data), e_mode, {});
 }
 
 auto open_workbook_file(const std::filesystem::path& pth_file,
-                        std::string_view str_password) -> core::Result<Workbook> {
-  return open_workbook_file(pth_file, OpenMode::eFull, str_password);
+                        std::string_view str_password)
+    -> core::Result<core::Workbook> {
+  return open_workbook_file(pth_file, core::OpenMode::eFull, str_password);
 }
 
 auto open_workbook_buffer(std::span<const std::byte> sp_data,
                           std::string_view str_password)
-    -> core::Result<Workbook> {
-  return open_workbook_buffer(sp_data, OpenMode::eFull, str_password);
+    -> core::Result<core::Workbook> {
+  return open_workbook_buffer(sp_data, core::OpenMode::eFull, str_password);
 }
 
 auto open_workbook_owned(std::vector<std::byte> vec_data,
                          std::string_view str_password)
-    -> core::Result<Workbook> {
-  return open_workbook_owned(std::move(vec_data), OpenMode::eFull,
+    -> core::Result<core::Workbook> {
+  return open_workbook_owned(std::move(vec_data), core::OpenMode::eFull,
                              str_password);
 }
 
-auto open_workbook_file(const std::filesystem::path& pth_file, OpenMode e_mode,
-                        std::string_view str_password)
-    -> core::Result<Workbook> {
+auto open_workbook_file(const std::filesystem::path& pth_file,
+                        core::OpenMode e_mode, std::string_view str_password)
+    -> core::Result<core::Workbook> {
   if (!fn_password_arg_valid(str_password)) {
     return core::fail(core::ErrorCode::kInvalid,
                       "password has invalid utf-8");
@@ -671,9 +675,9 @@ auto open_workbook_file(const std::filesystem::path& pth_file, OpenMode e_mode,
                                  core::encode_utf16(str_password)});
 }
 
-auto open_workbook_buffer(std::span<const std::byte> sp_data, OpenMode e_mode,
-                          std::string_view str_password)
-    -> core::Result<Workbook> {
+auto open_workbook_buffer(std::span<const std::byte> sp_data,
+                          core::OpenMode e_mode, std::string_view str_password)
+    -> core::Result<core::Workbook> {
   if (!fn_password_arg_valid(str_password)) {
     return core::fail(core::ErrorCode::kInvalid,
                       "password has invalid utf-8");
@@ -689,9 +693,9 @@ auto open_workbook_buffer(std::span<const std::byte> sp_data, OpenMode e_mode,
                                  core::encode_utf16(str_password)});
 }
 
-auto open_workbook_owned(std::vector<std::byte> vec_data, OpenMode e_mode,
+auto open_workbook_owned(std::vector<std::byte> vec_data, core::OpenMode e_mode,
                          std::string_view str_password)
-    -> core::Result<Workbook> {
+    -> core::Result<core::Workbook> {
   if (!fn_password_arg_valid(str_password)) {
     return core::fail(core::ErrorCode::kInvalid,
                       "password has invalid utf-8");
@@ -707,8 +711,8 @@ auto open_workbook_owned(std::vector<std::byte> vec_data, OpenMode e_mode,
                                  core::encode_utf16(str_password)});
 }
 
-auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
-    -> core::Result<Worksheet> {
+auto parse_worksheet(const core::Workbook& wb, std::size_t st_idx)
+    -> core::Result<core::Worksheet> {
   if (st_idx >= wb.vec_sheets.size()) {
     return core::fail(core::ErrorCode::kParse, "worksheet index out of range");
   }
@@ -725,7 +729,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
   const std::span<const std::byte> sp_stream{wb.vec_stream};
   RecCursor cur{.sp_stream = sp_stream, .st_pos = ku4_pos, .b_bad = false};
   const auto o_bof{rec_next(cur)};
-  if (!o_bof || o_bof->e_id != Record::kBof) {
+  if (!o_bof || o_bof->e_id != core::Record::kBof) {
     return core::fail(core::ErrorCode::kParse, "worksheet bof missing");
   }
   if (o_bof->sp_body.size() < 4 ||
@@ -736,16 +740,16 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
   std::uint16_t ku2_maxrow{0};
   std::uint32_t ku4_maxcol{0};
 
-  Worksheet ws;
+  core::Worksheet ws;
   struct PendCell {
     std::uint32_t u4_col{0};
     bool b_span{false};
-    Cell cell_value{};
+    core::Cell cell_value{};
   };
   std::unordered_map<std::uint32_t, std::vector<PendCell>> map_pend;
   const auto fn_pend_add{
       [&](std::uint32_t ku4_row, std::uint32_t ku4_col,
-          bool b_span) -> Cell* {
+          bool b_span) -> core::Cell* {
         PendCell& pend{map_pend[ku4_row].emplace_back()};
         pend.u4_col = ku4_col;
         pend.b_span = b_span;
@@ -755,23 +759,23 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
       }};
   const auto fn_store{
       [&](std::uint32_t ku4_row, std::uint32_t ku4_col,
-          bool b_span) -> Cell* {
+          bool b_span) -> core::Cell* {
         if (ku4_row >= ws.vec_rows.size()) {
           ws.vec_rows.resize(ku4_row + 1);
         }
         if (map_pend.find(ku4_row) != map_pend.end()) {
           return fn_pend_add(ku4_row, ku4_col, b_span);
         }
-        std::vector<Cell>& vec_cells{ws.vec_rows[ku4_row].vec_cells};
+        std::vector<core::Cell>& vec_cells{ws.vec_rows[ku4_row].vec_cells};
         if (vec_cells.empty() || vec_cells.back().u4_col < ku4_col) {
-          Cell& cell{vec_cells.emplace_back()};
+          core::Cell& cell{vec_cells.emplace_back()};
           cell.u4_row = ku4_row;
           cell.u4_col = ku4_col;
           return &cell;
         }
         const auto it_find{std::lower_bound(
             vec_cells.begin(), vec_cells.end(), ku4_col,
-            [](const Cell& cell, std::uint32_t ku4_key) {
+            [](const core::Cell& cell, std::uint32_t ku4_key) {
               return cell.u4_col < ku4_key;
             })};
         if (it_find != vec_cells.end() && it_find->u4_col == ku4_col) {
@@ -780,10 +784,11 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         return fn_pend_add(ku4_row, ku4_col, b_span);
       }};
 
-  const auto fn_find{[&](std::uint32_t ku4_row, std::uint32_t ku4_col) -> Cell* {
+  const auto fn_find{[&](std::uint32_t ku4_row,
+                        std::uint32_t ku4_col) -> core::Cell* {
     const auto it_pend{map_pend.find(ku4_row)};
     if (it_pend != map_pend.end()) {
-      Cell* p_last{nullptr};
+      core::Cell* p_last{nullptr};
       for (PendCell& pend : it_pend->second) {
         if (pend.u4_col == ku4_col && !pend.b_span) {
           p_last = &pend.cell_value;
@@ -796,10 +801,10 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     if (ku4_row >= ws.vec_rows.size()) {
       return nullptr;
     }
-    std::vector<Cell>& vec_cells{ws.vec_rows[ku4_row].vec_cells};
+    std::vector<core::Cell>& vec_cells{ws.vec_rows[ku4_row].vec_cells};
     const auto it_find{std::lower_bound(
         vec_cells.begin(), vec_cells.end(), ku4_col,
-        [](const Cell& cell, std::uint32_t ku4_key) {
+        [](const core::Cell& cell, std::uint32_t ku4_key) {
           return cell.u4_col < ku4_key;
         })};
     if (it_find != vec_cells.end() && it_find->u4_col == ku4_col) {
@@ -808,10 +813,10 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     return nullptr;
   }};
 
-  const auto fn_reset{[](Cell& cell) -> void {
+  const auto fn_reset{[](core::Cell& cell) -> void {
     cell.opt_str.reset();
     cell.opt_formula.reset();
-    cell.u4_sst = kU4SstNone;
+    cell.u4_sst = core::kU4SstNone;
     cell.fp8_value = 0.0;
     cell.b_bool = false;
     cell.b_err = false;
@@ -841,12 +846,12 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
 
   while (true) {
     const auto o_rec{rec_next(cur)};
-    if (!o_rec || o_rec->e_id == Record::kEof) {
+    if (!o_rec || o_rec->e_id == core::Record::kEof) {
       break;
     }
-    const Record e_id{o_rec->e_id};
+    const core::Record e_id{o_rec->e_id};
     const std::span<const std::byte> sp{o_rec->sp_body};
-    if (e_id == Record::kRow) {
+    if (e_id == core::Record::kRow) {
       if (sp.size() >= 2) {
         ku2_maxrow = std::max(ku2_maxrow, u2_at(sp, 0));
         ws.b_empty = false;
@@ -857,7 +862,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
       ws.b_empty = false;
       b_pending_string = false;
       ku2_maxrow = std::max(ku2_maxrow, u2_at(sp, 0));
-      if (e_id == Record::kMulRk || e_id == Record::kMulBlank) {
+      if (e_id == core::Record::kMulRk || e_id == core::Record::kMulBlank) {
         if (sp.size() >= 6) {
           ku4_maxcol = std::max(ku4_maxcol, static_cast<std::uint32_t>(u2_at(sp, sp.size() - 2)));
         }
@@ -866,31 +871,31 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
       }
     }
     switch (e_id) {
-      case Record::kNumber: {
+      case core::Record::kNumber: {
         if (sp.size() < 14) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
+        if (core::Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
-          p->e_id = Record::kNumber;
+          p->e_id = core::Record::kNumber;
           p->u2_xf = u2_at(sp, 4);
           p->fp8_value = f8_at(sp, 6);
         }
         break;
       }
-      case Record::kRk: {
+      case core::Record::kRk: {
         if (sp.size() < 10) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
+        if (core::Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
-          p->e_id = Record::kRk;
+          p->e_id = core::Record::kRk;
           p->u2_xf = u2_at(sp, 4);
           p->fp8_value = rk_to_double(u4_at(sp, 6));
         }
         break;
       }
-      case Record::kMulRk: {
+      case core::Record::kMulRk: {
         if (sp.size() < 6) {
           break;
         }
@@ -902,16 +907,18 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           if (kst_off + 6 > sp.size() - 2) {
             break;
           }
-          if (Cell* p{fn_store(ku4_row, static_cast<std::uint16_t>(u4_c), false)}) {
+          if (core::Cell* p{
+                  fn_store(ku4_row, static_cast<std::uint16_t>(u4_c),
+                           false)}) {
             fn_reset(*p);
-            p->e_id = Record::kRk;
+            p->e_id = core::Record::kRk;
             p->u2_xf = u2_at(sp, kst_off);
             p->fp8_value = rk_to_double(u4_at(sp, kst_off + 2));
           }
         }
         break;
       }
-      case Record::kMulBlank: {
+      case core::Record::kMulBlank: {
         if (sp.size() < 6) {
           break;
         }
@@ -923,46 +930,48 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           if (kst_off + 2 > sp.size() - 2) {
             break;
           }
-          if (Cell* p{fn_store(ku4_row, static_cast<std::uint16_t>(u4_c), false)}) {
+          if (core::Cell* p{
+                  fn_store(ku4_row, static_cast<std::uint16_t>(u4_c),
+                           false)}) {
             fn_reset(*p);
-            p->e_id = Record::kBlank;
+            p->e_id = core::Record::kBlank;
             p->u2_xf = u2_at(sp, kst_off);
           }
         }
         break;
       }
-      case Record::kBlank: {
+      case core::Record::kBlank: {
         if (sp.size() < 6) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
+        if (core::Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
-          p->e_id = Record::kBlank;
+          p->e_id = core::Record::kBlank;
           p->u2_xf = u2_at(sp, 4);
         }
         break;
       }
-      case Record::kLabelSst: {
+      case core::Record::kLabelSst: {
         if (sp.size() < 10) {
           break;
         }
         const std::uint32_t ku4_idx{u4_at(sp, 6)};
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
+        if (core::Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
-          p->e_id = Record::kLabelSst;
+          p->e_id = core::Record::kLabelSst;
           p->u2_xf = u2_at(sp, 4);
           p->u4_sst = ku4_idx;
         }
         break;
       }
-      case Record::kLabel:
-      case Record::kRString: {
+      case core::Record::kLabel:
+      case core::Record::kRString: {
         if (sp.size() < 8) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
+        if (core::Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
-          p->e_id = Record::kLabel;
+          p->e_id = core::Record::kLabel;
           p->u2_xf = u2_at(sp, 4);
           const std::uint16_t ku2_cch{u2_at(sp, 6)};
           if (wb.b_biff5) {
@@ -1021,13 +1030,13 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         }
         break;
       }
-      case Record::kBoolErr: {
+      case core::Record::kBoolErr: {
         if (sp.size() < 8) {
           break;
         }
-        if (Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
+        if (core::Cell* p{fn_store(u2_at(sp, 0), u2_at(sp, 2), false)}) {
           fn_reset(*p);
-          p->e_id = Record::kBoolErr;
+          p->e_id = core::Record::kBoolErr;
           p->u2_xf = u2_at(sp, 4);
           p->b_err = u1_at(sp, 7) != 0;
           if (p->b_err) {
@@ -1039,14 +1048,14 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         }
         break;
       }
-      case Record::kFormula:
-      case Record::kFormulaAlt: {
+      case core::Record::kFormula:
+      case core::Record::kFormulaAlt: {
         if (sp.size() < 16) {
           break;
         }
         const std::uint32_t ku4_row{u2_at(sp, 0)};
         const std::uint32_t ku4_col{u2_at(sp, 2)};
-        if (Cell* p{fn_store(ku4_row, ku4_col, false)}) {
+        if (core::Cell* p{fn_store(ku4_row, ku4_col, false)}) {
           fn_reset(*p);
           if (!vec_shared_pend.empty()) {
             std::erase_if(vec_shared_pend,
@@ -1055,7 +1064,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
                                    pend.u4_col == ku4_col;
                           });
           }
-          p->e_id = Record::kFormula;
+          p->e_id = core::Record::kFormula;
           p->u2_xf = u2_at(sp, 4);
           if (u2_at(sp, 12) == 0xFFFF) {
             const std::uint8_t ku1_kind{u1_at(sp, 6)};
@@ -1109,7 +1118,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         }
         break;
       }
-      case Record::kSharedFmla: {
+      case core::Record::kSharedFmla: {
         if (sp.size() >= 10) {
           const std::uint16_t ku2_r1{u2_at(sp, 0)};
           const std::uint16_t ku2_c1{u1_at(sp, 4)};
@@ -1146,7 +1155,7 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         }
         break;
       }
-      case Record::kArray: {
+      case core::Record::kArray: {
         if (sp.size() >= 14) {
           const std::uint16_t ku2_r1{u2_at(sp, 0)};
           const std::uint16_t ku2_c1{u1_at(sp, 4)};
@@ -1183,10 +1192,10 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         }
         break;
       }
-      case Record::kString: {
+      case core::Record::kString: {
         if (b_pending_string && sp.size() >= 2) {
           const std::uint16_t ku2_cch{u2_at(sp, 0)};
-          Cell* p_str{fn_find(ku2_pending_row, ku2_pending_col)};
+          core::Cell* p_str{fn_find(ku2_pending_row, ku2_pending_col)};
           if (p_str != nullptr) {
             if (wb.b_biff5) {
               if (sp.size() >= 2 + std::size_t{ku2_cch}) {
@@ -1247,21 +1256,21 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         b_pending_string = false;
         break;
       }
-      case Record::kDefColWidth: {
+      case core::Record::kDefColWidth: {
         if (sp.size() >= 2) {
           ws.u2_defcolwidth = u2_at(sp, 0);
         }
         break;
       }
-      case Record::kColInfo: {
+      case core::Record::kColInfo: {
         if (sp.size() >= 12) {
-          ws.vec_colinfo.push_back(ColInfoRec{u2_at(sp, 0), u2_at(sp, 2),
+          ws.vec_colinfo.push_back(core::ColInfoRec{u2_at(sp, 0), u2_at(sp, 2),
                                               u2_at(sp, 4), u2_at(sp, 6),
                                               u2_at(sp, 8)});
         }
         break;
       }
-      case Record::kMergedCells: {
+      case core::Record::kMergedCells: {
         if (sp.size() < 2) {
           break;
         }
@@ -1281,8 +1290,9 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           ku2_maxrow = std::max(ku2_maxrow, ku2_r2);
           ku4_maxcol = std::max(ku4_maxcol, static_cast<std::uint32_t>(ku2_c2));
           ws.b_empty = false;
-          ws.vec_merges.push_back(MergeRange{ku2_r1, ku2_r2, ku2_c1, ku2_c2});
-          if (Cell* p{fn_store(ku2_r1, ku2_c1, true)}) {
+          ws.vec_merges.push_back(
+              core::MergeRange{ku2_r1, ku2_r2, ku2_c1, ku2_c2});
+          if (core::Cell* p{fn_store(ku2_r1, ku2_c1, true)}) {
             p->u4_rowspan = ku2_r2 - ku2_r1 + 1;
             p->u4_colspan = ku2_c2 - ku2_c1 + 1;
           }
@@ -1302,8 +1312,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
                      [](const PendCell& p_a, const PendCell& p_b) {
                        return p_a.u4_col < p_b.u4_col;
                      });
-    std::vector<Cell>& vec_main{ws.vec_rows[u4_row_key].vec_cells};
-    std::vector<Cell> vec_out;
+    std::vector<core::Cell>& vec_main{ws.vec_rows[u4_row_key].vec_cells};
+    std::vector<core::Cell> vec_out;
     vec_out.reserve(vec_main.size() + vec_pend.size());
     std::size_t st_m{0};
     std::size_t st_p{0};
@@ -1318,8 +1328,8 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
         vec_out.push_back(vec_main[st_m]);
         ++st_m;
       }
-      const Cell* p_val{nullptr};
-      const Cell* p_span{nullptr};
+      const core::Cell* p_val{nullptr};
+      const core::Cell* p_span{nullptr};
       for (std::size_t st_i{st_p}; st_i < st_run_end; ++st_i) {
         if (vec_pend[st_i].b_span) {
           p_span = &vec_pend[st_i].cell_value;
@@ -1327,12 +1337,12 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
           p_val = &vec_pend[st_i].cell_value;
         }
       }
-      const Cell* p_main_same{nullptr};
+      const core::Cell* p_main_same{nullptr};
       if (st_m < vec_main.size() && vec_main[st_m].u4_col == ku4_col) {
         p_main_same = &vec_main[st_m];
         ++st_m;
       }
-      Cell cell_out;
+      core::Cell cell_out;
       if (p_val != nullptr) {
         cell_out = *p_val;
       } else if (p_main_same != nullptr) {
@@ -1366,14 +1376,14 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
     if (pend.u4_row >= ws.vec_rows.size()) {
       continue;
     }
-    std::vector<Cell>& vec_cells{ws.vec_rows[pend.u4_row].vec_cells};
+    std::vector<core::Cell>& vec_cells{ws.vec_rows[pend.u4_row].vec_cells};
     const auto it_cell{std::lower_bound(
         vec_cells.begin(), vec_cells.end(), pend.u4_col,
-        [](const Cell& cell, std::uint16_t ku2_key) {
+        [](const core::Cell& cell, std::uint16_t ku2_key) {
           return cell.u4_col < ku2_key;
         })};
     if (it_cell != vec_cells.end() && it_cell->u4_col == pend.u4_col &&
-        it_cell->e_id == Record::kFormula) {
+        it_cell->e_id == core::Record::kFormula) {
       if (it_find->second.b_shift) {
         const auto o_member{formula::decode_rpn_member(
             it_find->second.vec_rgce, pend.u4_row, pend.u4_col,
@@ -1398,59 +1408,4 @@ auto parse_worksheet(const Workbook& wb, std::size_t st_idx)
   }
   return ws;
 }
-
-auto worksheet_row_count(const Worksheet& ws) -> std::size_t {
-  return ws.vec_rows.size();
-}
-
-auto worksheet_col_count(const Worksheet& ws) -> std::size_t {
-  if (ws.b_empty) {
-    return 0;
-  }
-  return static_cast<std::size_t>(ws.u4_maxcol) + 1;
-}
-
-auto cell_text(const Workbook& wb, const Cell& cell) -> CellText {
-  if (cell.e_id == Record::kLabelSst) {
-    if (cell.u4_sst < wb.vec_sst.size()) {
-      return CellText{wb.vec_sst[cell.u4_sst], true};
-    }
-    return CellText{std::string{}, true};
-  }
-  if (cell.opt_str) {
-    return CellText{*cell.opt_str, true};
-  }
-  if (cell.b_err) {
-    return CellText{"#ERR", false};
-  }
-  if (cell.b_bool) {
-    return CellText{cell.fp8_value != 0.0 ? "true" : "false", false};
-  }
-  if (cell.e_id == Record::kLabel || cell.e_id == Record::kBlank) {
-    return CellText{std::string{}, false};
-  }
-  std::array<char, 48> arr_buf{};
-  const auto res_fmt{
-      std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()),
-                    cell.fp8_value)};
-  if (res_fmt.ec != std::errc{}) {
-    return CellText{"#FMT", false};
-  }
-  return CellText{std::string{arr_buf.data(),
-                              static_cast<std::size_t>(res_fmt.ptr
-                                                       - arr_buf.data())},
-                  false};
-}
-
-auto cell_font(const Workbook& wb, const Cell& cell) -> const FontInfo* {
-  if (cell.u2_xf >= wb.vec_xfs.size()) {
-    return nullptr;
-  }
-  const std::uint16_t ku2_font{wb.vec_xfs[cell.u2_xf].u2_font};
-  if (ku2_font >= wb.vec_fonts.size()) {
-    return nullptr;
-  }
-  return &wb.vec_fonts[ku2_font];
-}
-
 }

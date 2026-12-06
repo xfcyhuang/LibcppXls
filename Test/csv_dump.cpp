@@ -23,18 +23,18 @@ auto quoted_text(std::string_view str_v) -> std::string {
   return str_out;
 }
 
-auto cell_field(const cppxls::xls::Workbook& wb,
-                const cppxls::xls::Cell& cell) -> std::string {
-  const cppxls::xls::CellText text{cppxls::xls::cell_text(wb, cell)};
+auto cell_field(const cppxls::core::Workbook& wb,
+                const cppxls::core::Cell& cell) -> std::string {
+  const cppxls::core::CellText text{cppxls::core::cell_text(wb, cell)};
   if (!text.b_quoted) {
     return text.str_value;
   }
   return quoted_text(text.str_value);
 }
 
-auto merge_field(const cppxls::xls::Worksheet& ws) -> std::string {
+auto merge_field(const cppxls::core::Worksheet& ws) -> std::string {
   std::string str_out;
-  for (const cppxls::xls::MergeRange& range : ws.vec_merges) {
+  for (const cppxls::core::MergeRange& range : ws.vec_merges) {
     if (!str_out.empty()) {
       str_out += ';';
     }
@@ -67,9 +67,9 @@ auto main(int argc, char** argv) -> int {
         "usage: xls_csv_dump <file.xls|xlsx> [--fast] [--password=PW]");
     return 1;
   }
-  const cppxls::xls::OpenMode e_mode{
-      b_fast ? cppxls::xls::OpenMode::eFastRead
-             : cppxls::xls::OpenMode::eFull};
+  const cppxls::core::OpenMode e_mode{
+      b_fast ? cppxls::core::OpenMode::eFastRead
+             : cppxls::core::OpenMode::eFull};
   auto res_data{cppxls::core::read_file_bytes(str_path)};
   if (!res_data) {
     std::println("error: {} ({})", res_data.error().str_message,
@@ -87,7 +87,7 @@ auto main(int argc, char** argv) -> int {
                  cppxls::core::to_string(res_wb.error().u1_code));
     return 1;
   }
-  const cppxls::xls::Workbook& wb{*res_wb};
+  const cppxls::core::Workbook& wb{*res_wb};
   std::println("sheets: {} xlsx: {} biff5: {} codepage: {} active: {}",
                wb.vec_sheets.size(), wb.b_xlsx, wb.b_biff5, wb.u2_codepage,
                wb.u2_active_sheet);
@@ -103,11 +103,11 @@ auto main(int argc, char** argv) -> int {
     }
     std::println("=== {}", wb.vec_sheets[st_i].str_name);
     std::println("#merges {}", merge_field(*res_ws));
-    const std::size_t kst_cols{cppxls::xls::worksheet_col_count(*res_ws)};
-    for (const cppxls::xls::RowData& row : res_ws->vec_rows) {
+    const std::size_t kst_cols{cppxls::core::worksheet_col_count(*res_ws)};
+    for (const cppxls::core::RowData& row : res_ws->vec_rows) {
       std::string str_line{};
       std::size_t st_c{0};
-      for (const cppxls::xls::Cell& cell : row.vec_cells) {
+      for (const cppxls::core::Cell& cell : row.vec_cells) {
         while (st_c < cell.u4_col) {
           if (st_c > 0) {
             str_line += ';';

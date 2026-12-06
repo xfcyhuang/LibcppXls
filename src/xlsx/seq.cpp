@@ -403,7 +403,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
 }
 
 [[nodiscard]] auto fn_seq_init_parts(SeqStream& stream) -> core::Result<void> {
-  const ZipFile& zf{*stream.sp_zf};
+  const ZipFile& zf{*stream.opt_zf};
 
   std::map<std::string, std::string> map_types;
   {
@@ -495,7 +495,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
   if (!res_zf) {
     return std::unexpected{res_zf.error()};
   }
-  stream.sp_zf = std::make_shared<ZipFile>(std::move(*res_zf));
+  stream.opt_zf = std::move(*res_zf);
   return fn_seq_init_parts(stream);
 }
 
@@ -514,25 +514,25 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
         u4_idx >= stream.vec_sst.size()) {
       return false;
     }
-    cell.e_id = xls::Record::kLabelSst;
+    cell.e_id = core::Record::kLabelSst;
     cell.str_text = stream.vec_sst[u4_idx];
     return true;
   }
   if (str_type == "str") {
     stream.str_scratch.assign(str_v);
     cell.str_text = stream.str_scratch;
-    cell.e_id = xls::Record::kFormula;
+    cell.e_id = core::Record::kFormula;
     cell.b_text = true;
     return true;
   }
   if (str_type == "b") {
-    cell.e_id = xls::Record::kBoolErr;
+    cell.e_id = core::Record::kBoolErr;
     cell.b_bool = true;
     cell.fp8_value = str_v == "1" ? 1.0 : 0.0;
     return true;
   }
   if (str_type == "e") {
-    cell.e_id = xls::Record::kBoolErr;
+    cell.e_id = core::Record::kBoolErr;
     cell.b_err = true;
     if (str_v == "#NULL!") {
       cell.u1_errcode = 0x00;
@@ -565,7 +565,7 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
       res_num.ptr != std::to_address(str_v.end())) {
     return false;
   }
-  cell.e_id = xls::Record::kNumber;
+  cell.e_id = core::Record::kNumber;
   cell.fp8_value = fp_val;
   return true;
 }
@@ -670,7 +670,7 @@ auto seq_sheet_next(SeqStream& stream)
   ++stream.st_sheet;
   stream.opt_cur.reset();
   auto res_cur{
-      fn_open_part(*stream.sp_zf, stream.vec_sheet_parts[st_idx],
+      fn_open_part(*stream.opt_zf, stream.vec_sheet_parts[st_idx],
                    stream.vec_part)};
   if (!res_cur) {
     return std::unexpected{res_cur.error()};
@@ -849,7 +849,7 @@ auto seq_cell_next(SeqStream& stream)
           }
           stream.str_scratch = std::move(*res_text);
           cell.str_text = stream.str_scratch;
-          cell.e_id = xls::Record::kLabel;
+          cell.e_id = core::Record::kLabel;
         } else if (str_child == "f") {
           const auto res_text{fn_read_text(cur)};
           if (!res_text) {
@@ -872,7 +872,7 @@ auto seq_cell_next(SeqStream& stream)
       }
     }
     if (b_formula) {
-      cell.e_id = xls::Record::kFormula;
+      cell.e_id = core::Record::kFormula;
     }
     return cell;
   }
