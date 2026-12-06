@@ -256,6 +256,12 @@ target_link_libraries(xls_bench_save PRIVATE cppxls)
 target_compile_options(xls_bench_save PRIVATE ${CPPXLS_COMPILE_FLAGS})
 target_link_options(xls_bench_save PRIVATE ${CPPXLS_LINK_FLAGS})
 
+add_executable(xls_fuzz_xml_trunc Test/fuzz_xml_truncate.cpp)
+add_dependencies(xls_fuzz_xml_trunc cppxls_std_pcm)
+target_link_libraries(xls_fuzz_xml_trunc PRIVATE cppxls)
+target_compile_options(xls_fuzz_xml_trunc PRIVATE ${CPPXLS_COMPILE_FLAGS})
+target_link_options(xls_fuzz_xml_trunc PRIVATE ${CPPXLS_LINK_FLAGS})
+
 enable_testing()
 
 foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
@@ -312,6 +318,9 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
 endforeach()
 
 add_test(NAME unit_all COMMAND xls_unit --all)
+
+add_test(NAME fuzz_xml_truncate COMMAND xls_fuzz_xml_trunc)
+set_tests_properties(fuzz_xml_truncate PROPERTIES TIMEOUT 300)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
