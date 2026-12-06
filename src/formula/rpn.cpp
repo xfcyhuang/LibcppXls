@@ -381,907 +381,918 @@ struct RpnReader {
   std::vector<Node> vec_stack;
   RpnText result{};
   bool b_ok{true};
+};
 
-  auto need(std::size_t st_n) -> bool {
-    b_ok = b_ok && st_pos + st_n <= sp.size();
-    return b_ok;
+auto fn_need(RpnReader& rd, std::size_t st_n) -> bool {
+  rd.b_ok = rd.b_ok && rd.st_pos + st_n <= rd.sp.size();
+  return rd.b_ok;
+}
+
+auto fn_u1_next(RpnReader& rd) -> std::uint8_t {
+  const std::uint8_t ku1_v{std::to_integer<std::uint8_t>(rd.sp[rd.st_pos])};
+  rd.st_pos += 1;
+  return ku1_v;
+}
+
+auto fn_u2_next(RpnReader& rd) -> std::uint16_t {
+  const std::uint16_t ku2_v{static_cast<std::uint16_t>(
+      std::to_integer<std::uint8_t>(rd.sp[rd.st_pos]) |
+      (std::to_integer<std::uint8_t>(rd.sp[rd.st_pos + 1]) << 8))};
+  rd.st_pos += 2;
+  return ku2_v;
+}
+
+auto fn_f8_next(RpnReader& rd) -> double {
+  const double kFp{core::f8_at(rd.sp, rd.st_pos)};
+  rd.st_pos += 8;
+  return kFp;
+}
+
+auto fn_need_extra(RpnReader& rd, std::size_t st_n) -> bool {
+  rd.b_ok = rd.b_ok && rd.st_extra + st_n <= rd.sp_extra.size();
+  return rd.b_ok;
+}
+
+auto fn_u1_extra(RpnReader& rd) -> std::uint8_t {
+  const std::uint8_t ku1_v{
+      std::to_integer<std::uint8_t>(rd.sp_extra[rd.st_extra])};
+  rd.st_extra += 1;
+  return ku1_v;
+}
+
+auto fn_u2_extra(RpnReader& rd) -> std::uint16_t {
+  const std::uint16_t ku2_v{static_cast<std::uint16_t>(
+      std::to_integer<std::uint8_t>(rd.sp_extra[rd.st_extra]) |
+      (std::to_integer<std::uint8_t>(rd.sp_extra[rd.st_extra + 1]) << 8))};
+  rd.st_extra += 2;
+  return ku2_v;
+}
+
+auto fn_f8_extra(RpnReader& rd) -> double {
+  const double kFp{core::f8_at(rd.sp_extra, rd.st_extra)};
+  rd.st_extra += 8;
+  return kFp;
+}
+
+auto fn_push(RpnReader& rd, Node node) -> void {
+  rd.vec_stack.push_back(std::move(node));
+}
+
+auto fn_pop(RpnReader& rd) -> std::optional<Node> {
+  if (rd.vec_stack.empty()) {
+    rd.b_ok = false;
+    return std::nullopt;
   }
+  Node node{std::move(rd.vec_stack.back())};
+  rd.vec_stack.pop_back();
+  return node;
+}
 
-  auto u1_next() -> std::uint8_t {
-    const std::uint8_t ku1_v{std::to_integer<std::uint8_t>(sp[st_pos])};
-    st_pos += 1;
-    return ku1_v;
+auto fn_push_binary(RpnReader& rd, std::string_view str_op, int int4_prec)
+    -> void {
+  const auto o_right{fn_pop(rd)};
+  const auto o_left{fn_pop(rd)};
+  if (!o_left || !o_right) {
+    return;
   }
+  fn_push(rd, Node{wrap_left(*o_left, int4_prec) + std::string{str_op} +
+                       wrap_right(*o_right, int4_prec),
+                   int4_prec});
+}
 
-  auto u2_next() -> std::uint16_t {
-    const std::uint16_t ku2_v{static_cast<std::uint16_t>(
-        std::to_integer<std::uint8_t>(sp[st_pos]) |
-        (std::to_integer<std::uint8_t>(sp[st_pos + 1]) << 8))};
-    st_pos += 2;
-    return ku2_v;
+auto fn_push_str_token(RpnReader& rd) -> void {
+  if (!fn_need(rd, 1)) {
+    return;
   }
-
-  auto f8_next() -> double {
-    const double kFp{core::f8_at(sp, st_pos)};
-    st_pos += 8;
-    return kFp;
-  }
-
-  auto need_extra(std::size_t st_n) -> bool {
-    b_ok = b_ok && st_extra + st_n <= sp_extra.size();
-    return b_ok;
-  }
-
-  auto u1_extra() -> std::uint8_t {
-    const std::uint8_t ku1_v{
-        std::to_integer<std::uint8_t>(sp_extra[st_extra])};
-    st_extra += 1;
-    return ku1_v;
-  }
-
-  auto u2_extra() -> std::uint16_t {
-    const std::uint16_t ku2_v{static_cast<std::uint16_t>(
-        std::to_integer<std::uint8_t>(sp_extra[st_extra]) |
-        (std::to_integer<std::uint8_t>(sp_extra[st_extra + 1]) << 8))};
-    st_extra += 2;
-    return ku2_v;
-  }
-
-  auto f8_extra() -> double {
-    const double kFp{core::f8_at(sp_extra, st_extra)};
-    st_extra += 8;
-    return kFp;
-  }
-
-  auto push(Node node) -> void { vec_stack.push_back(std::move(node)); }
-
-  auto pop() -> std::optional<Node> {
-    if (vec_stack.empty()) {
-      b_ok = false;
-      return std::nullopt;
-    }
-    Node node{std::move(vec_stack.back())};
-    vec_stack.pop_back();
-    return node;
-  }
-
-  auto push_binary(std::string_view str_op, int int4_prec) -> void {
-    const auto o_right{pop()};
-    const auto o_left{pop()};
-    if (!o_left || !o_right) {
+  const std::uint16_t ku2_cch{fn_u1_next(rd)};
+  if (rd.b_biff5) {
+    if (!fn_need(rd, ku2_cch)) {
       return;
     }
-    push(Node{wrap_left(*o_left, int4_prec) + std::string{str_op} +
-                  wrap_right(*o_right, int4_prec),
-              int4_prec});
+    fn_push(rd, Node{quote_text(core::decode_8bit_span(
+                         rd.sp.subspan(rd.st_pos, ku2_cch), rd.u2_codepage)),
+                     kInt4_prec_atom});
+    rd.st_pos += ku2_cch;
+    return;
   }
-
-  auto push_str_token() -> void {
-    if (!need(1)) {
-      return;
-    }
-    const std::uint16_t ku2_cch{u1_next()};
-    if (b_biff5) {
-      if (!need(ku2_cch)) {
-        return;
-      }
-      push(Node{quote_text(core::decode_8bit_span(
-                    sp.subspan(st_pos, ku2_cch), u2_codepage)),
-                kInt4_prec_atom});
-      st_pos += ku2_cch;
-      return;
-    }
-    if (!need(1)) {
-      return;
-    }
-    const std::uint8_t ku1_flags{u1_next()};
-    if ((ku1_flags & 0x01) != 0) {
-      if (!need(std::size_t{ku2_cch} * 2)) {
-        return;
-      }
-      const std::size_t kst_start{st_pos};
-      st_pos += std::size_t{ku2_cch} * 2;
-      push(Node{quote_text(u16_units_to_utf8(sp.subspan(kst_start),
-                                                ku2_cch)),
-                kInt4_prec_atom});
-    } else {
-      if (!need(ku2_cch)) {
-        return;
-      }
-      std::string str_raw;
-      str_raw.reserve(ku2_cch);
-      for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
-        core::latin1_push(str_raw, u1_next());
-      }
-      push(Node{quote_text(str_raw), kInt4_prec_atom});
-    }
+  if (!fn_need(rd, 1)) {
+    return;
   }
+  const std::uint8_t ku1_flags{fn_u1_next(rd)};
+  if ((ku1_flags & 0x01) != 0) {
+    if (!fn_need(rd, std::size_t{ku2_cch} * 2)) {
+      return;
+    }
+    const std::size_t kst_start{rd.st_pos};
+    rd.st_pos += std::size_t{ku2_cch} * 2;
+    fn_push(rd, Node{quote_text(u16_units_to_utf8(rd.sp.subspan(kst_start),
+                                                      ku2_cch)),
+                     kInt4_prec_atom});
+  } else {
+    if (!fn_need(rd, ku2_cch)) {
+      return;
+    }
+    std::string str_raw;
+    str_raw.reserve(ku2_cch);
+    for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
+      core::latin1_push(str_raw, fn_u1_next(rd));
+    }
+    fn_push(rd, Node{quote_text(str_raw), kInt4_prec_atom});
+  }
+}
 
-  auto shift_row(std::uint32_t u4_row, bool b_rel) -> std::uint16_t {
+auto fn_shift_row(RpnReader& rd, std::uint32_t u4_row, bool b_rel)
+    -> std::uint16_t {
+  if (!b_rel) {
+    return u4_row;
+  }
+  return wrap_pos(static_cast<std::int64_t>(u4_row) + rd.int4_drow,
+                  0x10000);
+}
+
+auto fn_shift_col(RpnReader& rd, std::uint32_t u4_col, bool b_rel)
+    -> std::uint16_t {
+  if (!b_rel) {
+    return u4_col;
+  }
+  return wrap_pos(static_cast<std::int64_t>(u4_col) + rd.int4_dcol, 0x100);
+}
+
+auto fn_push_ref(RpnReader& rd, std::uint16_t u2_rw, std::uint16_t u2_cl)
+    -> void {
+  const bool kb_row_rel{(u2_cl & 0x8000) != 0};
+  const bool kb_col_rel{(u2_cl & 0x4000) != 0};
+  const std::uint16_t ku2_row{fn_shift_row(rd, u2_rw, kb_row_rel)};
+  const std::uint16_t ku2_col{
+      fn_shift_col(rd, static_cast<std::uint16_t>(u2_cl & 0x3FFF), kb_col_rel)};
+  const std::uint16_t ku2_flags{
+      static_cast<std::uint16_t>((kb_row_rel ? 0x8000 : 0) |
+                                 (kb_col_rel ? 0x4000 : 0) | ku2_col)};
+  fn_push(rd, Node{ref_text(ku2_row, ku2_flags), kInt4_prec_atom});
+}
+
+auto fn_push_ref5(RpnReader& rd, std::uint16_t u2_rw_field, std::uint8_t u1_cl)
+    -> void {
+  const bool kb_row_rel{(u2_rw_field & 0x8000) != 0};
+  const bool kb_col_rel{(u2_rw_field & 0x4000) != 0};
+  const std::uint16_t ku2_row{
+      fn_shift_row(rd, static_cast<std::uint16_t>(u2_rw_field & 0x3FFF),
+                       kb_row_rel)};
+  const std::uint16_t ku2_col{fn_shift_col(rd, u1_cl, kb_col_rel)};
+  const std::uint16_t ku2_flags{
+      static_cast<std::uint16_t>((kb_row_rel ? 0x8000 : 0) |
+                                 (kb_col_rel ? 0x4000 : 0) | ku2_col)};
+  fn_push(rd, Node{ref_text(ku2_row, ku2_flags), kInt4_prec_atom});
+}
+
+auto fn_push_refn5(RpnReader& rd, std::uint16_t u2_rw_field, std::uint8_t u1_cl)
+    -> void {
+  const bool kb_row_rel{(u2_rw_field & 0x8000) != 0};
+  const bool kb_col_rel{(u2_rw_field & 0x4000) != 0};
+  std::uint16_t u2_row_out{};
+  if (kb_row_rel) {
+    const std::int32_t kint4_raw{
+        static_cast<std::int32_t>(u2_rw_field & 0x3FFF)};
+    const std::int32_t kint4_delta{
+        kint4_raw >= 0x2000 ? kint4_raw - 0x4000 : kint4_raw};
+    u2_row_out =
+        wrap_pos(static_cast<std::int64_t>(rd.u4_row) + kint4_delta, 0x10000);
+  } else {
+    u2_row_out = static_cast<std::uint16_t>(u2_rw_field & 0x3FFF);
+  }
+  std::uint16_t u2_col_out{};
+  if (kb_col_rel) {
+    const std::int32_t kint4_delta{static_cast<std::int8_t>(u1_cl)};
+    u2_col_out =
+        wrap_pos(static_cast<std::int64_t>(rd.u4_col) + kint4_delta, 0x100);
+  } else {
+    u2_col_out = u1_cl;
+  }
+  const std::uint16_t ku2_flags{
+      static_cast<std::uint16_t>((kb_row_rel ? 0x8000 : 0) |
+                                 (kb_col_rel ? 0x4000 : 0) | u2_col_out)};
+  fn_push(rd, Node{ref_text(u2_row_out, ku2_flags), kInt4_prec_atom});
+}
+
+auto fn_push_ref_rel(RpnReader& rd, std::uint16_t u2_rw_field,
+                     std::uint16_t u2_cl_field) -> void {
+  const bool kb_row_rel{(u2_cl_field & 0x8000) != 0};
+  const bool kb_col_rel{(u2_cl_field & 0x4000) != 0};
+  std::uint16_t u2_row_out{};
+  if (kb_row_rel) {
+    const std::int64_t kint8_v{
+        static_cast<std::int64_t>(rd.u4_row) +
+        static_cast<std::int16_t>(u2_rw_field)};
+    u2_row_out = static_cast<std::uint16_t>(
+        ((kint8_v % 0x10000) + 0x10000) % 0x10000);
+  } else {
+    u2_row_out = u2_rw_field;
+  }
+  if (!kb_col_rel && (u2_cl_field & 0x3FFF) > 0xFF) {
+    rd.b_ok = false;
+    return;
+  }
+  std::uint16_t u2_col_out{};
+  if (kb_col_rel) {
+    const std::int32_t kint4_dc{
+        static_cast<std::int16_t>(static_cast<std::uint16_t>(
+            u2_cl_field << 2)) >>
+        2};
+    const std::int64_t kint8_v{
+        static_cast<std::int64_t>(rd.u4_col) + kint4_dc};
+    u2_col_out =
+        static_cast<std::uint16_t>(((kint8_v % 0x100) + 0x100) % 0x100);
+  } else {
+    u2_col_out = static_cast<std::uint16_t>(u2_cl_field & 0x3FFF);
+  }
+  const std::uint16_t ku2_flags{
+      static_cast<std::uint16_t>((kb_row_rel ? 0x8000 : 0) |
+                                 (kb_col_rel ? 0x4000 : 0) | u2_col_out)};
+  fn_push(rd, Node{ref_text(u2_row_out, ku2_flags), kInt4_prec_atom});
+}
+
+auto fn_push_area_rel(RpnReader& rd, std::uint32_t u4_r1, std::uint32_t u4_r2,
+                      std::uint32_t u4_c1, std::uint32_t u4_c2) -> void {
+  const auto fn_row{[](std::uint16_t u2_base, std::uint16_t u2_field,
+                       bool b_rel) -> std::uint16_t {
     if (!b_rel) {
-      return u4_row;
+      return u2_field;
     }
-    return wrap_pos(static_cast<std::int64_t>(u4_row) + int4_drow,
-                    0x10000);
-  }
-
-  auto shift_col(std::uint32_t u4_col, bool b_rel) -> std::uint16_t {
+    const std::int64_t kint8_v{
+        static_cast<std::int64_t>(u2_base) +
+        static_cast<std::int16_t>(u2_field)};
+    return static_cast<std::uint16_t>(((kint8_v % 0x10000) + 0x10000) %
+                                      0x10000);
+  }};
+  const auto fn_col{[](std::uint16_t u2_base, std::uint16_t u2_field,
+                       bool b_rel) -> std::optional<std::uint16_t> {
     if (!b_rel) {
-      return u4_col;
-    }
-    return wrap_pos(static_cast<std::int64_t>(u4_col) + int4_dcol, 0x100);
-  }
-
-  auto push_ref(std::uint16_t u2_rw, std::uint16_t u2_cl) -> void {
-    const bool kb_row_rel{(u2_cl & 0x8000) != 0};
-    const bool kb_col_rel{(u2_cl & 0x4000) != 0};
-    const std::uint16_t ku2_row{shift_row(u2_rw, kb_row_rel)};
-    const std::uint16_t ku2_col{
-        shift_col(static_cast<std::uint16_t>(u2_cl & 0x3FFF), kb_col_rel)};
-    const std::uint16_t ku2_flags{
-        static_cast<std::uint16_t>((kb_row_rel ? 0x8000 : 0) |
-                                   (kb_col_rel ? 0x4000 : 0) | ku2_col)};
-    push(Node{ref_text(ku2_row, ku2_flags), kInt4_prec_atom});
-  }
-
-  auto push_ref5(std::uint16_t u2_rw_field, std::uint8_t u1_cl) -> void {
-    const bool kb_row_rel{(u2_rw_field & 0x8000) != 0};
-    const bool kb_col_rel{(u2_rw_field & 0x4000) != 0};
-    const std::uint16_t ku2_row{
-        shift_row(static_cast<std::uint16_t>(u2_rw_field & 0x3FFF),
-                  kb_row_rel)};
-    const std::uint16_t ku2_col{shift_col(u1_cl, kb_col_rel)};
-    const std::uint16_t ku2_flags{
-        static_cast<std::uint16_t>((kb_row_rel ? 0x8000 : 0) |
-                                   (kb_col_rel ? 0x4000 : 0) | ku2_col)};
-    push(Node{ref_text(ku2_row, ku2_flags), kInt4_prec_atom});
-  }
-
-  auto push_refn5(std::uint16_t u2_rw_field, std::uint8_t u1_cl) -> void {
-    const bool kb_row_rel{(u2_rw_field & 0x8000) != 0};
-    const bool kb_col_rel{(u2_rw_field & 0x4000) != 0};
-    std::uint16_t u2_row_out{};
-    if (kb_row_rel) {
-      const std::int32_t kint4_raw{
-          static_cast<std::int32_t>(u2_rw_field & 0x3FFF)};
-      const std::int32_t kint4_delta{
-          kint4_raw >= 0x2000 ? kint4_raw - 0x4000 : kint4_raw};
-      u2_row_out =
-          wrap_pos(static_cast<std::int64_t>(u4_row) + kint4_delta, 0x10000);
-    } else {
-      u2_row_out = static_cast<std::uint16_t>(u2_rw_field & 0x3FFF);
-    }
-    std::uint16_t u2_col_out{};
-    if (kb_col_rel) {
-      const std::int32_t kint4_delta{static_cast<std::int8_t>(u1_cl)};
-      u2_col_out =
-          wrap_pos(static_cast<std::int64_t>(u4_col) + kint4_delta, 0x100);
-    } else {
-      u2_col_out = u1_cl;
-    }
-    const std::uint16_t ku2_flags{
-        static_cast<std::uint16_t>((kb_row_rel ? 0x8000 : 0) |
-                                   (kb_col_rel ? 0x4000 : 0) | u2_col_out)};
-    push(Node{ref_text(u2_row_out, ku2_flags), kInt4_prec_atom});
-  }
-
-  auto push_ref_rel(std::uint16_t u2_rw_field, std::uint16_t u2_cl_field)
-      -> void {
-    const bool kb_row_rel{(u2_cl_field & 0x8000) != 0};
-    const bool kb_col_rel{(u2_cl_field & 0x4000) != 0};
-    std::uint16_t u2_row_out{};
-    if (kb_row_rel) {
-      const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u4_row) +
-          static_cast<std::int16_t>(u2_rw_field)};
-      u2_row_out = static_cast<std::uint16_t>(
-          ((kint8_v % 0x10000) + 0x10000) % 0x10000);
-    } else {
-      u2_row_out = u2_rw_field;
-    }
-    if (!kb_col_rel && (u2_cl_field & 0x3FFF) > 0xFF) {
-      b_ok = false;
-      return;
-    }
-    std::uint16_t u2_col_out{};
-    if (kb_col_rel) {
-      const std::int32_t kint4_dc{
-          static_cast<std::int16_t>(static_cast<std::uint16_t>(
-              u2_cl_field << 2)) >>
-          2};
-      const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u4_col) + kint4_dc};
-      u2_col_out =
-          static_cast<std::uint16_t>(((kint8_v % 0x100) + 0x100) % 0x100);
-    } else {
-      u2_col_out = static_cast<std::uint16_t>(u2_cl_field & 0x3FFF);
-    }
-    const std::uint16_t ku2_flags{
-        static_cast<std::uint16_t>((kb_row_rel ? 0x8000 : 0) |
-                                   (kb_col_rel ? 0x4000 : 0) | u2_col_out)};
-    push(Node{ref_text(u2_row_out, ku2_flags), kInt4_prec_atom});
-  }
-
-  auto push_area_rel(std::uint32_t u4_r1, std::uint32_t u4_r2,
-                     std::uint32_t u4_c1, std::uint32_t u4_c2) -> void {
-    const auto fn_row{[](std::uint16_t u2_base, std::uint16_t u2_field,
-                         bool b_rel) -> std::uint16_t {
-      if (!b_rel) {
-        return u2_field;
-      }
-      const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u2_base) +
-          static_cast<std::int16_t>(u2_field)};
-      return static_cast<std::uint16_t>(((kint8_v % 0x10000) + 0x10000) %
-                                        0x10000);
-    }};
-    const auto fn_col{[](std::uint16_t u2_base, std::uint16_t u2_field,
-                         bool b_rel) -> std::optional<std::uint16_t> {
-      if (!b_rel) {
-        if ((u2_field & 0x3FFF) > 0xFF) {
-          return std::nullopt;
-        }
-        return static_cast<std::uint16_t>(u2_field & 0x3FFF);
-      }
-      const std::int32_t kint4_dc{
-          static_cast<std::int16_t>(static_cast<std::uint16_t>(
-              u2_field << 2)) >>
-          2};
-      const std::int64_t kint8_v{
-          static_cast<std::int64_t>(u2_base) + kint4_dc};
-      return static_cast<std::uint16_t>(((kint8_v % 0x100) + 0x100) % 0x100);
-    }};
-    const bool kb_r1_rel{(u4_c1 & 0x8000) != 0};
-    const bool kb_r2_rel{(u4_c2 & 0x8000) != 0};
-    const bool kb_c1_rel{(u4_c1 & 0x4000) != 0};
-    const bool kb_c2_rel{(u4_c2 & 0x4000) != 0};
-    const std::uint16_t ku2_r1{fn_row(u4_row, u4_r1, kb_r1_rel)};
-    const std::uint16_t ku2_r2{fn_row(u4_row, u4_r2, kb_r2_rel)};
-    const auto o_c1{fn_col(u4_col, u4_c1, kb_c1_rel)};
-    const auto o_c2{fn_col(u4_col, u4_c2, kb_c2_rel)};
-    if (!o_c1 || !o_c2 || ku2_r1 > ku2_r2 || *o_c1 > *o_c2) {
-      b_ok = false;
-      return;
-    }
-    const std::uint16_t ku2_f1{
-        static_cast<std::uint16_t>((kb_r1_rel ? 0x8000 : 0) |
-                                   (kb_c1_rel ? 0x4000 : 0) | *o_c1)};
-    const std::uint16_t ku2_f2{
-        static_cast<std::uint16_t>((kb_r2_rel ? 0x8000 : 0) |
-                                   (kb_c2_rel ? 0x4000 : 0) | *o_c2)};
-    push(Node{ref_text(ku2_r1, ku2_f1) + ":" + ref_text(ku2_r2, ku2_f2),
-              kInt4_prec_atom});
-  }
-
-  auto push_area_abs(std::uint32_t u4_r1, std::uint32_t u4_r2,
-                     std::uint32_t u4_c1, std::uint32_t u4_c2) -> void {
-    const bool kb_r1_rel{(u4_c1 & 0x8000) != 0};
-    const bool kb_c1_rel{(u4_c1 & 0x4000) != 0};
-    const bool kb_r2_rel{(u4_c2 & 0x8000) != 0};
-    const bool kb_c2_rel{(u4_c2 & 0x4000) != 0};
-    const std::uint16_t ku2_r1{shift_row(u4_r1, kb_r1_rel)};
-    const std::uint16_t ku2_r2{shift_row(u4_r2, kb_r2_rel)};
-    const std::uint16_t ku2_c1{
-        shift_col(static_cast<std::uint16_t>(u4_c1 & 0x3FFF), kb_c1_rel)};
-    const std::uint16_t ku2_c2{
-        shift_col(static_cast<std::uint16_t>(u4_c2 & 0x3FFF), kb_c2_rel)};
-    if (ku2_r1 > ku2_r2 || ku2_c1 > ku2_c2) {
-      b_ok = false;
-      return;
-    }
-    const std::uint16_t ku2_f1{
-        static_cast<std::uint16_t>((kb_r1_rel ? 0x8000 : 0) |
-                                   (kb_c1_rel ? 0x4000 : 0) | ku2_c1)};
-    const std::uint16_t ku2_f2{
-        static_cast<std::uint16_t>((kb_r2_rel ? 0x8000 : 0) |
-                                   (kb_c2_rel ? 0x4000 : 0) | ku2_c2)};
-    push(Node{ref_text(ku2_r1, ku2_f1) + ":" + ref_text(ku2_r2, ku2_f2),
-              kInt4_prec_atom});
-  }
-
-  auto push_area5(std::uint16_t u2_r1w, std::uint16_t u2_r2w,
-                  std::uint8_t u1_c1, std::uint8_t u1_c2) -> void {
-    const bool kb_r1_rel{(u2_r1w & 0x8000) != 0};
-    const bool kb_c1_rel{(u2_r1w & 0x4000) != 0};
-    const bool kb_r2_rel{(u2_r2w & 0x8000) != 0};
-    const bool kb_c2_rel{(u2_r2w & 0x4000) != 0};
-    const std::uint16_t ku2_r1{
-        shift_row(static_cast<std::uint16_t>(u2_r1w & 0x3FFF), kb_r1_rel)};
-    const std::uint16_t ku2_r2{
-        shift_row(static_cast<std::uint16_t>(u2_r2w & 0x3FFF), kb_r2_rel)};
-    const std::uint16_t ku2_c1{shift_col(u1_c1, kb_c1_rel)};
-    const std::uint16_t ku2_c2{shift_col(u1_c2, kb_c2_rel)};
-    if (ku2_r1 > ku2_r2 || ku2_c1 > ku2_c2) {
-      b_ok = false;
-      return;
-    }
-    const std::uint16_t ku2_f1{
-        static_cast<std::uint16_t>((kb_r1_rel ? 0x8000 : 0) |
-                                   (kb_c1_rel ? 0x4000 : 0) | ku2_c1)};
-    const std::uint16_t ku2_f2{
-        static_cast<std::uint16_t>((kb_r2_rel ? 0x8000 : 0) |
-                                   (kb_c2_rel ? 0x4000 : 0) | ku2_c2)};
-    push(Node{ref_text(ku2_r1, ku2_f1) + ":" + ref_text(ku2_r2, ku2_f2),
-              kInt4_prec_atom});
-  }
-
-  auto push_arean5(std::uint16_t u2_r1w, std::uint16_t u2_r2w,
-                   std::uint8_t u1_c1, std::uint8_t u1_c2) -> void {
-    const auto fn_row{
-        [this](std::uint16_t u2_field) -> std::uint16_t {
-          const bool kb_rel{(u2_field & 0x8000) != 0};
-          if (!kb_rel) {
-            return static_cast<std::uint16_t>(u2_field & 0x3FFF);
-          }
-          const std::int32_t kint4_raw{
-              static_cast<std::int32_t>(u2_field & 0x3FFF)};
-          const std::int32_t kint4_delta{
-              kint4_raw >= 0x2000 ? kint4_raw - 0x4000 : kint4_raw};
-          return wrap_pos(static_cast<std::int64_t>(u4_row) + kint4_delta,
-                          0x10000);
-        }};
-    const auto fn_col{
-        [this](std::uint8_t u1_field, bool b_rel) -> std::uint16_t {
-          if (!b_rel) {
-            return u1_field;
-          }
-          const std::int32_t kint4_delta{
-              static_cast<std::int8_t>(u1_field)};
-          return wrap_pos(static_cast<std::int64_t>(u4_col) + kint4_delta,
-                          0x100);
-        }};
-    const bool kb_r1_rel{(u2_r1w & 0x8000) != 0};
-    const bool kb_c1_rel{(u2_r1w & 0x4000) != 0};
-    const bool kb_r2_rel{(u2_r2w & 0x8000) != 0};
-    const bool kb_c2_rel{(u2_r2w & 0x4000) != 0};
-    const std::uint16_t ku2_r1{fn_row(u2_r1w)};
-    const std::uint16_t ku2_r2{fn_row(u2_r2w)};
-    const std::uint16_t ku2_c1{fn_col(u1_c1, kb_c1_rel)};
-    const std::uint16_t ku2_c2{fn_col(u1_c2, kb_c2_rel)};
-    if (ku2_r1 > ku2_r2 || ku2_c1 > ku2_c2) {
-      b_ok = false;
-      return;
-    }
-    const std::uint16_t ku2_f1{
-        static_cast<std::uint16_t>((kb_r1_rel ? 0x8000 : 0) |
-                                   (kb_c1_rel ? 0x4000 : 0) | ku2_c1)};
-    const std::uint16_t ku2_f2{
-        static_cast<std::uint16_t>((kb_r2_rel ? 0x8000 : 0) |
-                                   (kb_c2_rel ? 0x4000 : 0) | ku2_c2)};
-    push(Node{ref_text(ku2_r1, ku2_f1) + ":" + ref_text(ku2_r2, ku2_f2),
-              kInt4_prec_atom});
-  }
-
-  auto array_text() -> std::string {
-    if (!need_extra(3)) {
-      return {};
-    }
-    const std::size_t kst_cols{std::size_t{u1_extra()} + 1};
-    const std::size_t kst_rows{std::size_t{u2_extra()} + 1};
-    std::string str_out{"{"};
-    for (std::size_t st_r{0}; st_r < kst_rows; ++st_r) {
-      for (std::size_t st_c{0}; st_c < kst_cols; ++st_c) {
-        if (st_r != 0 && st_c == 0) {
-          str_out.push_back(';');
-        } else if (st_r != 0 || st_c != 0) {
-          str_out.push_back(',');
-        }
-        if (!need_extra(1)) {
-          return {};
-        }
-        switch (u1_extra()) {
-          case 0x00: {
-            if (!need_extra(8)) {
-              return {};
-            }
-            st_extra += 8;
-            break;
-          }
-          case 0x01: {
-            if (!need_extra(8)) {
-              return {};
-            }
-            const double kfp{f8_extra()};
-            if (!std::isfinite(kfp)) {
-              b_ok = false;
-              return {};
-            }
-            str_out += num_text(kfp);
-            break;
-          }
-          case 0x02: {
-            if (!need_extra(3)) {
-              return {};
-            }
-            const std::uint16_t ku2_cch{u2_extra()};
-            const std::uint8_t ku1_flags{u1_extra()};
-            std::string str_raw;
-            if ((ku1_flags & 0x01) != 0) {
-              if (!need_extra(std::size_t{ku2_cch} * 2)) {
-                return {};
-              }
-              const std::size_t kst_start{st_extra};
-              st_extra += std::size_t{ku2_cch} * 2;
-              str_raw = u16_units_to_utf8(sp_extra.subspan(kst_start),
-                                          ku2_cch);
-            } else {
-              if (!need_extra(ku2_cch)) {
-                return {};
-              }
-              str_raw.reserve(ku2_cch);
-              for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
-                core::latin1_push(str_raw, u1_extra());
-              }
-            }
-            str_out += quote_text(str_raw);
-            break;
-          }
-          case 0x04: {
-            if (!need_extra(8)) {
-              return {};
-            }
-            const std::uint8_t ku1_b{u1_extra()};
-            if (ku1_b > 1) {
-              b_ok = false;
-              return {};
-            }
-            st_extra += 7;
-            str_out += ku1_b != 0 ? "TRUE" : "FALSE";
-            break;
-          }
-          case 0x10: {
-            if (!need_extra(8)) {
-              return {};
-            }
-            const std::uint16_t ku2_code{u2_extra()};
-            if (ku2_code > 0xFF) {
-              b_ok = false;
-              return {};
-            }
-            const auto o_text{err_text(static_cast<std::uint8_t>(ku2_code))};
-            if (!o_text) {
-              b_ok = false;
-              return {};
-            }
-            st_extra += 6;
-            str_out += *o_text;
-            break;
-          }
-          default:
-            b_ok = false;
-            return {};
-        }
-      }
-    }
-    str_out.push_back('}');
-    return str_out;
-  }
-
-  auto push_call(std::string_view str_name, std::uint32_t u4_args) -> void {
-    std::vector<Node> vec_args_rev;
-    vec_args_rev.reserve(u4_args);
-    for (std::uint32_t u4_n{0}; u4_n < u4_args; ++u4_n) {
-      auto o_arg{pop()};
-      if (!o_arg) {
-        return;
-      }
-      vec_args_rev.push_back(std::move(*o_arg));
-    }
-    std::string str_out{std::string{str_name} + "("};
-    for (std::size_t st_i{vec_args_rev.size()}; st_i-- > 0;) {
-      if (st_i + 1 < vec_args_rev.size()) {
-        str_out.push_back(',');
-      }
-      str_out += vec_args_rev[st_i].str;
-    }
-    str_out.push_back(')');
-    push(Node{std::move(str_out), kInt4_prec_atom});
-  }
-
-  auto run() -> std::optional<RpnText> {
-    while (b_ok && st_pos < sp.size()) {
-      const std::uint8_t ku1_ptg{
-          std::to_integer<std::uint8_t>(sp[st_pos])};
-      st_pos += 1;
-      if (ku1_ptg == ku1_ptg_exp || ku1_ptg == ku1_ptg_tbl) {
-        if (st_pos != 1 || !need(4)) {
-          b_ok = false;
-          break;
-        }
-        result.b_shared = true;
-        result.u4_base_row = u2_next();
-        result.u4_base_col = u2_next();
-        continue;
-      }
-      if (ku1_ptg == ku1_ptg_space) {
-        if (!need(2)) {
-          break;
-        }
-        st_pos += 2;
-        continue;
-      }
-      if (ku1_ptg == ku1_ptg_attr) {
-        if (!need(3)) {
-          break;
-        }
-        const std::uint8_t ku1_type{u1_next()};
-        const std::uint16_t ku2_data{u2_next()};
-        if ((ku1_type & 0x04) != 0) {
-          const std::size_t kst_jump{(std::size_t{ku2_data} + 1) * 2};
-          if (!need(kst_jump)) {
-            break;
-          }
-          st_pos += kst_jump;
-        }
-        continue;
-      }
-      if (ku1_ptg == ku1_ptg_str) {
-        push_str_token();
-        continue;
-      }
-      switch (ku1_ptg) {
-        case ku1_ptg_add:
-          push_binary("+", kInt4_prec_add);
-          continue;
-        case ku1_ptg_sub:
-          push_binary("-", kInt4_prec_add);
-          continue;
-        case ku1_ptg_mul:
-          push_binary("*", kInt4_prec_mul);
-          continue;
-        case ku1_ptg_div:
-          push_binary("/", kInt4_prec_mul);
-          continue;
-        case ku1_ptg_pow:
-          push_binary("^", kInt4_prec_pow);
-          continue;
-        case ku1_ptg_concat:
-          push_binary("&", kInt4_prec_concat);
-          continue;
-        case ku1_ptg_lt:
-          push_binary("<", kInt4_prec_cmp);
-          continue;
-        case ku1_ptg_le:
-          push_binary("<=", kInt4_prec_cmp);
-          continue;
-        case ku1_ptg_eq:
-          push_binary("=", kInt4_prec_cmp);
-          continue;
-        case ku1_ptg_ge:
-          push_binary(">=", kInt4_prec_cmp);
-          continue;
-        case ku1_ptg_gt:
-          push_binary(">", kInt4_prec_cmp);
-          continue;
-        case ku1_ptg_ne:
-          push_binary("<>", kInt4_prec_cmp);
-          continue;
-        case ku1_ptg_isect: {
-          const auto o_right{pop()};
-          const auto o_left{pop()};
-          if (!o_left || !o_right) {
-            break;
-          }
-          push(Node{wrap_left(*o_left, kInt4_prec_atom) + " " +
-                        wrap_right(*o_right, kInt4_prec_atom),
-                    kInt4_prec_atom});
-          continue;
-        }
-        case ku1_ptg_list: {
-          const auto o_right{pop()};
-          const auto o_left{pop()};
-          if (!o_left || !o_right) {
-            break;
-          }
-          push(Node{o_left->str + "," + o_right->str, 0});
-          continue;
-        }
-        case ku1_ptg_range: {
-          const auto o_right{pop()};
-          const auto o_left{pop()};
-          if (!o_left || !o_right) {
-            break;
-          }
-          push(Node{wrap_left(*o_left, kInt4_prec_atom) + ":" +
-                        (o_right->int4_prec < kInt4_prec_atom
-                             ? "(" + o_right->str + ")"
-                             : o_right->str),
-                    kInt4_prec_atom});
-          continue;
-        }
-        case ku1_ptg_uplus: {
-          const auto o_v{pop()};
-          if (!o_v) {
-            break;
-          }
-          push(Node{"+" + wrap_left(*o_v, kInt4_prec_unary),
-                    kInt4_prec_unary});
-          continue;
-        }
-        case ku1_ptg_uminus: {
-          const auto o_v{pop()};
-          if (!o_v) {
-            break;
-          }
-          push(Node{"-" + wrap_left(*o_v, kInt4_prec_unary),
-                    kInt4_prec_unary});
-          continue;
-        }
-        case ku1_ptg_percent: {
-          const auto o_v{pop()};
-          if (!o_v) {
-            break;
-          }
-          push(Node{wrap_left(*o_v, kInt4_prec_pct) + "%", kInt4_prec_pct});
-          continue;
-        }
-        case ku1_ptg_paren: {
-          const auto o_v{pop()};
-          if (!o_v) {
-            break;
-          }
-          push(Node{"(" + o_v->str + ")", kInt4_prec_atom});
-          continue;
-        }
-        case ku1_ptg_missarg:
-          push(Node{"", kInt4_prec_atom});
-          continue;
-        case ku1_ptg_err: {
-          if (!need(1)) {
-            break;
-          }
-          const auto o_text{err_text(u1_next())};
-          if (!o_text) {
-            b_ok = false;
-            break;
-          }
-          push(Node{std::string{*o_text}, kInt4_prec_atom});
-          continue;
-        }
-        case ku1_ptg_bool: {
-          if (!need(1)) {
-            break;
-          }
-          push(Node{u1_next() != 0 ? "TRUE" : "FALSE", kInt4_prec_atom});
-          continue;
-        }
-        case ku1_ptg_int: {
-          if (!need(2)) {
-            break;
-          }
-          std::array<char, 8> arr_buf{};
-          const auto res_num{
-              std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()),
-                            u2_next())};
-          push(Node{std::string{arr_buf.data(),
-                                 static_cast<std::size_t>(res_num.ptr -
-                                                          arr_buf.data())},
-                    kInt4_prec_atom});
-          continue;
-        }
-        case ku1_ptg_num: {
-          if (!need(8)) {
-            break;
-          }
-          const double kfp{f8_next()};
-          if (!std::isfinite(kfp)) {
-            b_ok = false;
-            break;
-          }
-          push(Node{num_text(kfp), kInt4_prec_atom});
-          continue;
-        }
-        default:
-          break;
-      }
-      if (!b_ok) {
-        break;
-      }
-      if (ku1_ptg < 0x20) {
-        b_ok = false;
-        break;
-      }
-      const std::uint8_t ku1_id{static_cast<std::uint8_t>(ku1_ptg & 0x1F)};
-      switch (ku1_id) {
-        case ku1_ptg_array: {
-          if (!need(7)) {
-            break;
-          }
-          st_pos += 7;
-          push(Node{array_text(), kInt4_prec_atom});
-          continue;
-        }
-        case ku1_ptg_func: {
-          if (!need(2)) {
-            break;
-          }
-          const std::uint16_t ku2_ift{u2_next()};
-          const FuncDef* p_def{fn_def(ku2_ift)};
-          if (p_def == nullptr || p_def->u2_min != p_def->u2_max) {
-            b_ok = false;
-            break;
-          }
-          push_call(p_def->str_name, p_def->u2_max);
-          continue;
-        }
-        case ku1_ptg_funcvar: {
-          if (!need(3)) {
-            break;
-          }
-          const std::uint16_t ku2_cargs{u1_next()};
-          const std::uint16_t ku2_ift{u2_next()};
-          if (ku2_ift == 0xFFFF) {
-            if (!need(2)) {
-              break;
-            }
-            const std::uint16_t ku2_cch{u1_next()};
-            const std::uint8_t ku1_flags{u1_next()};
-            std::string str_name;
-            if ((ku1_flags & 0x01) != 0) {
-              if (!need(std::size_t{ku2_cch} * 2)) {
-                break;
-              }
-              const std::size_t kst_start{st_pos};
-              st_pos += std::size_t{ku2_cch} * 2;
-              str_name = u16_units_to_utf8(sp.subspan(kst_start), ku2_cch);
-            } else {
-              if (!need(ku2_cch)) {
-                break;
-              }
-              std::string str_raw;
-              str_raw.reserve(ku2_cch);
-              for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
-                core::latin1_push(str_raw, u1_next());
-              }
-              str_name = std::move(str_raw);
-            }
-            push_call(str_name, ku2_cargs & 0x7F);
-            continue;
-          }
-          const FuncDef* p_def{fn_def(ku2_ift)};
-          if (p_def == nullptr) {
-            b_ok = false;
-            break;
-          }
-          push_call(p_def->str_name, ku2_cargs & 0x7F);
-          continue;
-        }
-        case ku1_ptg_name:
-          b_ok = false;
-          break;
-        case ku1_ptg_ref: {
-          if (b_biff5) {
-            if (!need(3)) {
-              break;
-            }
-            const std::uint16_t ku2_rw{u2_next()};
-            const std::uint8_t ku1_cl{u1_next()};
-            push_ref5(ku2_rw, ku1_cl);
-            continue;
-          }
-          if (!need(4)) {
-            break;
-          }
-          const std::uint16_t ku2_rw{u2_next()};
-          const std::uint16_t ku2_cl{u2_next()};
-          push_ref(ku2_rw, ku2_cl);
-          continue;
-        }
-        case ku1_ptg_area: {
-          if (b_biff5) {
-            if (!need(6)) {
-              break;
-            }
-            const std::uint16_t ku2_r1{u2_next()};
-            const std::uint16_t ku2_r2{u2_next()};
-            const std::uint8_t ku1_c1{u1_next()};
-            const std::uint8_t ku1_c2{u1_next()};
-            push_area5(ku2_r1, ku2_r2, ku1_c1, ku1_c2);
-            continue;
-          }
-          if (!need(8)) {
-            break;
-          }
-          const std::uint16_t ku2_r1{u2_next()};
-          const std::uint16_t ku2_r2{u2_next()};
-          const std::uint16_t ku2_c1{u2_next()};
-          const std::uint16_t ku2_c2{u2_next()};
-          push_area_abs(ku2_r1, ku2_r2, ku2_c1, ku2_c2);
-          continue;
-        }
-        case ku1_ptg_mem_area:
-        case ku1_ptg_mem_nomem:
-        case ku1_ptg_mem_err: {
-          if (!need(6)) {
-            break;
-          }
-          st_pos += 6;
-          continue;
-        }
-        case ku1_ptg_mem_func: {
-          if (!need(2)) {
-            break;
-          }
-          st_pos += 2;
-          continue;
-        }
-        case ku1_ptg_ref_err: {
-          if (!need(4)) {
-            break;
-          }
-          st_pos += 4;
-          push(Node{"#REF!", kInt4_prec_atom});
-          continue;
-        }
-        case ku1_ptg_area_err: {
-          if (!need(8)) {
-            break;
-          }
-          st_pos += 8;
-          push(Node{"#REF!", kInt4_prec_atom});
-          continue;
-        }
-        case ku1_ptg_refn: {
-          if (b_biff5) {
-            if (!need(3)) {
-              break;
-            }
-            const std::uint16_t ku2_rw{u2_next()};
-            const std::uint8_t ku1_cl{u1_next()};
-            push_refn5(ku2_rw, ku1_cl);
-            continue;
-          }
-          if (!need(4)) {
-            break;
-          }
-          const std::uint16_t ku2_rw{u2_next()};
-          const std::uint16_t ku2_cl{u2_next()};
-          push_ref_rel(ku2_rw, ku2_cl);
-          continue;
-        }
-        case ku1_ptg_arean: {
-          if (b_biff5) {
-            if (!need(6)) {
-              break;
-            }
-            const std::uint16_t ku2_r1{u2_next()};
-            const std::uint16_t ku2_r2{u2_next()};
-            const std::uint8_t ku1_c1{u1_next()};
-            const std::uint8_t ku1_c2{u1_next()};
-            push_arean5(ku2_r1, ku2_r2, ku1_c1, ku1_c2);
-            continue;
-          }
-          if (!need(8)) {
-            break;
-          }
-          const std::uint16_t ku2_r1{u2_next()};
-          const std::uint16_t ku2_r2{u2_next()};
-          const std::uint16_t ku2_c1{u2_next()};
-          const std::uint16_t ku2_c2{u2_next()};
-          push_area_rel(ku2_r1, ku2_r2, ku2_c1, ku2_c2);
-          continue;
-        }
-        default:
-          b_ok = false;
-          break;
-      }
-      if (!b_ok) {
-        break;
-      }
-    }
-    if (!b_ok || vec_stack.size() != 1 || result.b_shared) {
-      if (!b_ok || !result.b_shared) {
+      if ((u2_field & 0x3FFF) > 0xFF) {
         return std::nullopt;
       }
-      return result;
+      return static_cast<std::uint16_t>(u2_field & 0x3FFF);
     }
-    result.str_formula = std::move(vec_stack.back().str);
-    if (result.str_formula.empty()) {
+    const std::int32_t kint4_dc{
+        static_cast<std::int16_t>(static_cast<std::uint16_t>(
+            u2_field << 2)) >>
+        2};
+    const std::int64_t kint8_v{
+        static_cast<std::int64_t>(u2_base) + kint4_dc};
+    return static_cast<std::uint16_t>(((kint8_v % 0x100) + 0x100) % 0x100);
+  }};
+  const bool kb_r1_rel{(u4_c1 & 0x8000) != 0};
+  const bool kb_r2_rel{(u4_c2 & 0x8000) != 0};
+  const bool kb_c1_rel{(u4_c1 & 0x4000) != 0};
+  const bool kb_c2_rel{(u4_c2 & 0x4000) != 0};
+  const std::uint16_t ku2_r1{fn_row(rd.u4_row, u4_r1, kb_r1_rel)};
+  const std::uint16_t ku2_r2{fn_row(rd.u4_row, u4_r2, kb_r2_rel)};
+  const auto o_c1{fn_col(rd.u4_col, u4_c1, kb_c1_rel)};
+  const auto o_c2{fn_col(rd.u4_col, u4_c2, kb_c2_rel)};
+  if (!o_c1 || !o_c2 || ku2_r1 > ku2_r2 || *o_c1 > *o_c2) {
+    rd.b_ok = false;
+    return;
+  }
+  const std::uint16_t ku2_f1{
+      static_cast<std::uint16_t>((kb_r1_rel ? 0x8000 : 0) |
+                                 (kb_c1_rel ? 0x4000 : 0) | *o_c1)};
+  const std::uint16_t ku2_f2{
+      static_cast<std::uint16_t>((kb_r2_rel ? 0x8000 : 0) |
+                                 (kb_c2_rel ? 0x4000 : 0) | *o_c2)};
+  fn_push(rd, Node{ref_text(ku2_r1, ku2_f1) + ":" + ref_text(ku2_r2, ku2_f2),
+                   kInt4_prec_atom});
+}
+
+auto fn_push_area_abs(RpnReader& rd, std::uint32_t u4_r1, std::uint32_t u4_r2,
+                      std::uint32_t u4_c1, std::uint32_t u4_c2) -> void {
+  const bool kb_r1_rel{(u4_c1 & 0x8000) != 0};
+  const bool kb_c1_rel{(u4_c1 & 0x4000) != 0};
+  const bool kb_r2_rel{(u4_c2 & 0x8000) != 0};
+  const bool kb_c2_rel{(u4_c2 & 0x4000) != 0};
+  const std::uint16_t ku2_r1{fn_shift_row(rd, u4_r1, kb_r1_rel)};
+  const std::uint16_t ku2_r2{fn_shift_row(rd, u4_r2, kb_r2_rel)};
+  const std::uint16_t ku2_c1{
+      fn_shift_col(rd, static_cast<std::uint16_t>(u4_c1 & 0x3FFF), kb_c1_rel)};
+  const std::uint16_t ku2_c2{
+      fn_shift_col(rd, static_cast<std::uint16_t>(u4_c2 & 0x3FFF), kb_c2_rel)};
+  if (ku2_r1 > ku2_r2 || ku2_c1 > ku2_c2) {
+    rd.b_ok = false;
+    return;
+  }
+  const std::uint16_t ku2_f1{
+      static_cast<std::uint16_t>((kb_r1_rel ? 0x8000 : 0) |
+                                 (kb_c1_rel ? 0x4000 : 0) | ku2_c1)};
+  const std::uint16_t ku2_f2{
+      static_cast<std::uint16_t>((kb_r2_rel ? 0x8000 : 0) |
+                                 (kb_c2_rel ? 0x4000 : 0) | ku2_c2)};
+  fn_push(rd, Node{ref_text(ku2_r1, ku2_f1) + ":" + ref_text(ku2_r2, ku2_f2),
+                   kInt4_prec_atom});
+}
+
+auto fn_push_area5(RpnReader& rd, std::uint16_t u2_r1w, std::uint16_t u2_r2w,
+                   std::uint8_t u1_c1, std::uint8_t u1_c2) -> void {
+  const bool kb_r1_rel{(u2_r1w & 0x8000) != 0};
+  const bool kb_c1_rel{(u2_r1w & 0x4000) != 0};
+  const bool kb_r2_rel{(u2_r2w & 0x8000) != 0};
+  const bool kb_c2_rel{(u2_r2w & 0x4000) != 0};
+  const std::uint16_t ku2_r1{
+      fn_shift_row(rd, static_cast<std::uint16_t>(u2_r1w & 0x3FFF), kb_r1_rel)};
+  const std::uint16_t ku2_r2{
+      fn_shift_row(rd, static_cast<std::uint16_t>(u2_r2w & 0x3FFF), kb_r2_rel)};
+  const std::uint16_t ku2_c1{fn_shift_col(rd, u1_c1, kb_c1_rel)};
+  const std::uint16_t ku2_c2{fn_shift_col(rd, u1_c2, kb_c2_rel)};
+  if (ku2_r1 > ku2_r2 || ku2_c1 > ku2_c2) {
+    rd.b_ok = false;
+    return;
+  }
+  const std::uint16_t ku2_f1{
+      static_cast<std::uint16_t>((kb_r1_rel ? 0x8000 : 0) |
+                                 (kb_c1_rel ? 0x4000 : 0) | ku2_c1)};
+  const std::uint16_t ku2_f2{
+      static_cast<std::uint16_t>((kb_r2_rel ? 0x8000 : 0) |
+                                 (kb_c2_rel ? 0x4000 : 0) | ku2_c2)};
+  fn_push(rd, Node{ref_text(ku2_r1, ku2_f1) + ":" + ref_text(ku2_r2, ku2_f2),
+                   kInt4_prec_atom});
+}
+
+auto fn_push_arean5(RpnReader& rd, std::uint16_t u2_r1w, std::uint16_t u2_r2w,
+                    std::uint8_t u1_c1, std::uint8_t u1_c2) -> void {
+  const auto fn_row{
+      [&](std::uint16_t u2_field) -> std::uint16_t {
+        const bool kb_rel{(u2_field & 0x8000) != 0};
+        if (!kb_rel) {
+          return static_cast<std::uint16_t>(u2_field & 0x3FFF);
+        }
+        const std::int32_t kint4_raw{
+            static_cast<std::int32_t>(u2_field & 0x3FFF)};
+        const std::int32_t kint4_delta{
+            kint4_raw >= 0x2000 ? kint4_raw - 0x4000 : kint4_raw};
+        return wrap_pos(static_cast<std::int64_t>(rd.u4_row) + kint4_delta,
+                        0x10000);
+      }};
+  const auto fn_col{
+      [&](std::uint8_t u1_field, bool b_rel) -> std::uint16_t {
+        if (!b_rel) {
+          return u1_field;
+        }
+        const std::int32_t kint4_delta{
+            static_cast<std::int8_t>(u1_field)};
+        return wrap_pos(static_cast<std::int64_t>(rd.u4_col) + kint4_delta,
+                        0x100);
+      }};
+  const bool kb_r1_rel{(u2_r1w & 0x8000) != 0};
+  const bool kb_c1_rel{(u2_r1w & 0x4000) != 0};
+  const bool kb_r2_rel{(u2_r2w & 0x8000) != 0};
+  const bool kb_c2_rel{(u2_r2w & 0x4000) != 0};
+  const std::uint16_t ku2_r1{fn_row(u2_r1w)};
+  const std::uint16_t ku2_r2{fn_row(u2_r2w)};
+  const std::uint16_t ku2_c1{fn_col(u1_c1, kb_c1_rel)};
+  const std::uint16_t ku2_c2{fn_col(u1_c2, kb_c2_rel)};
+  if (ku2_r1 > ku2_r2 || ku2_c1 > ku2_c2) {
+    rd.b_ok = false;
+    return;
+  }
+  const std::uint16_t ku2_f1{
+      static_cast<std::uint16_t>((kb_r1_rel ? 0x8000 : 0) |
+                                 (kb_c1_rel ? 0x4000 : 0) | ku2_c1)};
+  const std::uint16_t ku2_f2{
+      static_cast<std::uint16_t>((kb_r2_rel ? 0x8000 : 0) |
+                                 (kb_c2_rel ? 0x4000 : 0) | ku2_c2)};
+  fn_push(rd, Node{ref_text(ku2_r1, ku2_f1) + ":" + ref_text(ku2_r2, ku2_f2),
+                   kInt4_prec_atom});
+}
+
+auto fn_array_text(RpnReader& rd) -> std::string {
+  if (!fn_need_extra(rd, 3)) {
+    return {};
+  }
+  const std::size_t kst_cols{std::size_t{fn_u1_extra(rd)} + 1};
+  const std::size_t kst_rows{std::size_t{fn_u2_extra(rd)} + 1};
+  std::string str_out{"{"};
+  for (std::size_t st_r{0}; st_r < kst_rows; ++st_r) {
+    for (std::size_t st_c{0}; st_c < kst_cols; ++st_c) {
+      if (st_r != 0 && st_c == 0) {
+        str_out.push_back(';');
+      } else if (st_r != 0 || st_c != 0) {
+        str_out.push_back(',');
+      }
+      if (!fn_need_extra(rd, 1)) {
+        return {};
+      }
+      switch (fn_u1_extra(rd)) {
+        case 0x00: {
+          if (!fn_need_extra(rd, 8)) {
+            return {};
+          }
+          rd.st_extra += 8;
+          break;
+        }
+        case 0x01: {
+          if (!fn_need_extra(rd, 8)) {
+            return {};
+          }
+          const double kfp{fn_f8_extra(rd)};
+          if (!std::isfinite(kfp)) {
+            rd.b_ok = false;
+            return {};
+          }
+          str_out += num_text(kfp);
+          break;
+        }
+        case 0x02: {
+          if (!fn_need_extra(rd, 3)) {
+            return {};
+          }
+          const std::uint16_t ku2_cch{fn_u2_extra(rd)};
+          const std::uint8_t ku1_flags{fn_u1_extra(rd)};
+          std::string str_raw;
+          if ((ku1_flags & 0x01) != 0) {
+            if (!fn_need_extra(rd, std::size_t{ku2_cch} * 2)) {
+              return {};
+            }
+            const std::size_t kst_start{rd.st_extra};
+            rd.st_extra += std::size_t{ku2_cch} * 2;
+            str_raw = u16_units_to_utf8(rd.sp_extra.subspan(kst_start),
+                                        ku2_cch);
+          } else {
+            if (!fn_need_extra(rd, ku2_cch)) {
+              return {};
+            }
+            str_raw.reserve(ku2_cch);
+            for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
+              core::latin1_push(str_raw, fn_u1_extra(rd));
+            }
+          }
+          str_out += quote_text(str_raw);
+          break;
+        }
+        case 0x04: {
+          if (!fn_need_extra(rd, 8)) {
+            return {};
+          }
+          const std::uint8_t ku1_b{fn_u1_extra(rd)};
+          if (ku1_b > 1) {
+            rd.b_ok = false;
+            return {};
+          }
+          rd.st_extra += 7;
+          str_out += ku1_b != 0 ? "TRUE" : "FALSE";
+          break;
+        }
+        case 0x10: {
+          if (!fn_need_extra(rd, 8)) {
+            return {};
+          }
+          const std::uint16_t ku2_code{fn_u2_extra(rd)};
+          if (ku2_code > 0xFF) {
+            rd.b_ok = false;
+            return {};
+          }
+          const auto o_text{err_text(static_cast<std::uint8_t>(ku2_code))};
+          if (!o_text) {
+            rd.b_ok = false;
+            return {};
+          }
+          rd.st_extra += 6;
+          str_out += *o_text;
+          break;
+        }
+        default:
+          rd.b_ok = false;
+          return {};
+      }
+    }
+  }
+  str_out.push_back('}');
+  return str_out;
+}
+
+auto fn_push_call(RpnReader& rd, std::string_view str_name,
+                  std::uint32_t u4_args) -> void {
+  std::vector<Node> vec_args_rev;
+  vec_args_rev.reserve(u4_args);
+  for (std::uint32_t u4_n{0}; u4_n < u4_args; ++u4_n) {
+    auto o_arg{fn_pop(rd)};
+    if (!o_arg) {
+      return;
+    }
+    vec_args_rev.push_back(std::move(*o_arg));
+  }
+  std::string str_out{std::string{str_name} + "("};
+  for (std::size_t st_i{vec_args_rev.size()}; st_i-- > 0;) {
+    if (st_i + 1 < vec_args_rev.size()) {
+      str_out.push_back(',');
+    }
+    str_out += vec_args_rev[st_i].str;
+  }
+  str_out.push_back(')');
+  fn_push(rd, Node{std::move(str_out), kInt4_prec_atom});
+}
+
+auto fn_run(RpnReader& rd) -> std::optional<RpnText> {
+  while (rd.b_ok && rd.st_pos < rd.sp.size()) {
+    const std::uint8_t ku1_ptg{
+        std::to_integer<std::uint8_t>(rd.sp[rd.st_pos])};
+    rd.st_pos += 1;
+    if (ku1_ptg == ku1_ptg_exp || ku1_ptg == ku1_ptg_tbl) {
+      if (rd.st_pos != 1 || !fn_need(rd, 4)) {
+        rd.b_ok = false;
+        break;
+      }
+      rd.result.b_shared = true;
+      rd.result.u4_base_row = fn_u2_next(rd);
+      rd.result.u4_base_col = fn_u2_next(rd);
+      continue;
+    }
+    if (ku1_ptg == ku1_ptg_space) {
+      if (!fn_need(rd, 2)) {
+        break;
+      }
+      rd.st_pos += 2;
+      continue;
+    }
+    if (ku1_ptg == ku1_ptg_attr) {
+      if (!fn_need(rd, 3)) {
+        break;
+      }
+      const std::uint8_t ku1_type{fn_u1_next(rd)};
+      const std::uint16_t ku2_data{fn_u2_next(rd)};
+      if ((ku1_type & 0x04) != 0) {
+        const std::size_t kst_jump{(std::size_t{ku2_data} + 1) * 2};
+        if (!fn_need(rd, kst_jump)) {
+          break;
+        }
+        rd.st_pos += kst_jump;
+      }
+      continue;
+    }
+    if (ku1_ptg == ku1_ptg_str) {
+      fn_push_str_token(rd);
+      continue;
+    }
+    switch (ku1_ptg) {
+      case ku1_ptg_add:
+        fn_push_binary(rd, "+", kInt4_prec_add);
+        continue;
+      case ku1_ptg_sub:
+        fn_push_binary(rd, "-", kInt4_prec_add);
+        continue;
+      case ku1_ptg_mul:
+        fn_push_binary(rd, "*", kInt4_prec_mul);
+        continue;
+      case ku1_ptg_div:
+        fn_push_binary(rd, "/", kInt4_prec_mul);
+        continue;
+      case ku1_ptg_pow:
+        fn_push_binary(rd, "^", kInt4_prec_pow);
+        continue;
+      case ku1_ptg_concat:
+        fn_push_binary(rd, "&", kInt4_prec_concat);
+        continue;
+      case ku1_ptg_lt:
+        fn_push_binary(rd, "<", kInt4_prec_cmp);
+        continue;
+      case ku1_ptg_le:
+        fn_push_binary(rd, "<=", kInt4_prec_cmp);
+        continue;
+      case ku1_ptg_eq:
+        fn_push_binary(rd, "=", kInt4_prec_cmp);
+        continue;
+      case ku1_ptg_ge:
+        fn_push_binary(rd, ">=", kInt4_prec_cmp);
+        continue;
+      case ku1_ptg_gt:
+        fn_push_binary(rd, ">", kInt4_prec_cmp);
+        continue;
+      case ku1_ptg_ne:
+        fn_push_binary(rd, "<>", kInt4_prec_cmp);
+        continue;
+      case ku1_ptg_isect: {
+        const auto o_right{fn_pop(rd)};
+        const auto o_left{fn_pop(rd)};
+        if (!o_left || !o_right) {
+          break;
+        }
+        fn_push(rd, Node{wrap_left(*o_left, kInt4_prec_atom) + " " +
+                             wrap_right(*o_right, kInt4_prec_atom),
+                         kInt4_prec_atom});
+        continue;
+      }
+      case ku1_ptg_list: {
+        const auto o_right{fn_pop(rd)};
+        const auto o_left{fn_pop(rd)};
+        if (!o_left || !o_right) {
+          break;
+        }
+        fn_push(rd, Node{o_left->str + "," + o_right->str, 0});
+        continue;
+      }
+      case ku1_ptg_range: {
+        const auto o_right{fn_pop(rd)};
+        const auto o_left{fn_pop(rd)};
+        if (!o_left || !o_right) {
+          break;
+        }
+        fn_push(rd, Node{wrap_left(*o_left, kInt4_prec_atom) + ":" +
+                             (o_right->int4_prec < kInt4_prec_atom
+                                  ? "(" + o_right->str + ")"
+                                  : o_right->str),
+                         kInt4_prec_atom});
+        continue;
+      }
+      case ku1_ptg_uplus: {
+        const auto o_v{fn_pop(rd)};
+        if (!o_v) {
+          break;
+        }
+        fn_push(rd, Node{"+" + wrap_left(*o_v, kInt4_prec_unary),
+                         kInt4_prec_unary});
+        continue;
+      }
+      case ku1_ptg_uminus: {
+        const auto o_v{fn_pop(rd)};
+        if (!o_v) {
+          break;
+        }
+        fn_push(rd, Node{"-" + wrap_left(*o_v, kInt4_prec_unary),
+                         kInt4_prec_unary});
+        continue;
+      }
+      case ku1_ptg_percent: {
+        const auto o_v{fn_pop(rd)};
+        if (!o_v) {
+          break;
+        }
+        fn_push(rd, Node{wrap_left(*o_v, kInt4_prec_pct) + "%",
+                         kInt4_prec_pct});
+        continue;
+      }
+      case ku1_ptg_paren: {
+        const auto o_v{fn_pop(rd)};
+        if (!o_v) {
+          break;
+        }
+        fn_push(rd, Node{"(" + o_v->str + ")", kInt4_prec_atom});
+        continue;
+      }
+      case ku1_ptg_missarg:
+        fn_push(rd, Node{"", kInt4_prec_atom});
+        continue;
+      case ku1_ptg_err: {
+        if (!fn_need(rd, 1)) {
+          break;
+        }
+        const auto o_text{err_text(fn_u1_next(rd))};
+        if (!o_text) {
+          rd.b_ok = false;
+          break;
+        }
+        fn_push(rd, Node{std::string{*o_text}, kInt4_prec_atom});
+        continue;
+      }
+      case ku1_ptg_bool: {
+        if (!fn_need(rd, 1)) {
+          break;
+        }
+        fn_push(rd, Node{fn_u1_next(rd) != 0 ? "TRUE" : "FALSE",
+                         kInt4_prec_atom});
+        continue;
+      }
+      case ku1_ptg_int: {
+        if (!fn_need(rd, 2)) {
+          break;
+        }
+        std::array<char, 8> arr_buf{};
+        const auto res_num{
+            std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()),
+                          fn_u2_next(rd))};
+        fn_push(rd, Node{std::string{arr_buf.data(),
+                                      static_cast<std::size_t>(res_num.ptr -
+                                                               arr_buf.data())},
+                         kInt4_prec_atom});
+        continue;
+      }
+      case ku1_ptg_num: {
+        if (!fn_need(rd, 8)) {
+          break;
+        }
+        const double kfp{fn_f8_next(rd)};
+        if (!std::isfinite(kfp)) {
+          rd.b_ok = false;
+          break;
+        }
+        fn_push(rd, Node{num_text(kfp), kInt4_prec_atom});
+        continue;
+      }
+      default:
+        break;
+    }
+    if (!rd.b_ok) {
+      break;
+    }
+    if (ku1_ptg < 0x20) {
+      rd.b_ok = false;
+      break;
+    }
+    const std::uint8_t ku1_id{static_cast<std::uint8_t>(ku1_ptg & 0x1F)};
+    switch (ku1_id) {
+      case ku1_ptg_array: {
+        if (!fn_need(rd, 7)) {
+          break;
+        }
+        rd.st_pos += 7;
+        fn_push(rd, Node{fn_array_text(rd), kInt4_prec_atom});
+        continue;
+      }
+      case ku1_ptg_func: {
+        if (!fn_need(rd, 2)) {
+          break;
+        }
+        const std::uint16_t ku2_ift{fn_u2_next(rd)};
+        const FuncDef* p_def{fn_def(ku2_ift)};
+        if (p_def == nullptr || p_def->u2_min != p_def->u2_max) {
+          rd.b_ok = false;
+          break;
+        }
+        fn_push_call(rd, p_def->str_name, p_def->u2_max);
+        continue;
+      }
+      case ku1_ptg_funcvar: {
+        if (!fn_need(rd, 3)) {
+          break;
+        }
+        const std::uint16_t ku2_cargs{fn_u1_next(rd)};
+        const std::uint16_t ku2_ift{fn_u2_next(rd)};
+        if (ku2_ift == 0xFFFF) {
+          if (!fn_need(rd, 2)) {
+            break;
+          }
+          const std::uint16_t ku2_cch{fn_u1_next(rd)};
+          const std::uint8_t ku1_flags{fn_u1_next(rd)};
+          std::string str_name;
+          if ((ku1_flags & 0x01) != 0) {
+            if (!fn_need(rd, std::size_t{ku2_cch} * 2)) {
+              break;
+            }
+            const std::size_t kst_start{rd.st_pos};
+            rd.st_pos += std::size_t{ku2_cch} * 2;
+            str_name = u16_units_to_utf8(rd.sp.subspan(kst_start), ku2_cch);
+          } else {
+            if (!fn_need(rd, ku2_cch)) {
+              break;
+            }
+            std::string str_raw;
+            str_raw.reserve(ku2_cch);
+            for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
+              core::latin1_push(str_raw, fn_u1_next(rd));
+            }
+            str_name = std::move(str_raw);
+          }
+          fn_push_call(rd, str_name, ku2_cargs & 0x7F);
+          continue;
+        }
+        const FuncDef* p_def{fn_def(ku2_ift)};
+        if (p_def == nullptr) {
+          rd.b_ok = false;
+          break;
+        }
+        fn_push_call(rd, p_def->str_name, ku2_cargs & 0x7F);
+        continue;
+      }
+      case ku1_ptg_name:
+        rd.b_ok = false;
+        break;
+      case ku1_ptg_ref: {
+        if (rd.b_biff5) {
+          if (!fn_need(rd, 3)) {
+            break;
+          }
+          const std::uint16_t ku2_rw{fn_u2_next(rd)};
+          const std::uint8_t ku1_cl{fn_u1_next(rd)};
+          fn_push_ref5(rd, ku2_rw, ku1_cl);
+          continue;
+        }
+        if (!fn_need(rd, 4)) {
+          break;
+        }
+        const std::uint16_t ku2_rw{fn_u2_next(rd)};
+        const std::uint16_t ku2_cl{fn_u2_next(rd)};
+        fn_push_ref(rd, ku2_rw, ku2_cl);
+        continue;
+      }
+      case ku1_ptg_area: {
+        if (rd.b_biff5) {
+          if (!fn_need(rd, 6)) {
+            break;
+          }
+          const std::uint16_t ku2_r1{fn_u2_next(rd)};
+          const std::uint16_t ku2_r2{fn_u2_next(rd)};
+          const std::uint8_t ku1_c1{fn_u1_next(rd)};
+          const std::uint8_t ku1_c2{fn_u1_next(rd)};
+          fn_push_area5(rd, ku2_r1, ku2_r2, ku1_c1, ku1_c2);
+          continue;
+        }
+        if (!fn_need(rd, 8)) {
+          break;
+        }
+        const std::uint16_t ku2_r1{fn_u2_next(rd)};
+        const std::uint16_t ku2_r2{fn_u2_next(rd)};
+        const std::uint16_t ku2_c1{fn_u2_next(rd)};
+        const std::uint16_t ku2_c2{fn_u2_next(rd)};
+        fn_push_area_abs(rd, ku2_r1, ku2_r2, ku2_c1, ku2_c2);
+        continue;
+      }
+      case ku1_ptg_mem_area:
+      case ku1_ptg_mem_nomem:
+      case ku1_ptg_mem_err: {
+        if (!fn_need(rd, 6)) {
+          break;
+        }
+        rd.st_pos += 6;
+        continue;
+      }
+      case ku1_ptg_mem_func: {
+        if (!fn_need(rd, 2)) {
+          break;
+        }
+        rd.st_pos += 2;
+        continue;
+      }
+      case ku1_ptg_ref_err: {
+        if (!fn_need(rd, 4)) {
+          break;
+        }
+        rd.st_pos += 4;
+        fn_push(rd, Node{"#REF!", kInt4_prec_atom});
+        continue;
+      }
+      case ku1_ptg_area_err: {
+        if (!fn_need(rd, 8)) {
+          break;
+        }
+        rd.st_pos += 8;
+        fn_push(rd, Node{"#REF!", kInt4_prec_atom});
+        continue;
+      }
+      case ku1_ptg_refn: {
+        if (rd.b_biff5) {
+          if (!fn_need(rd, 3)) {
+            break;
+          }
+          const std::uint16_t ku2_rw{fn_u2_next(rd)};
+          const std::uint8_t ku1_cl{fn_u1_next(rd)};
+          fn_push_refn5(rd, ku2_rw, ku1_cl);
+          continue;
+        }
+        if (!fn_need(rd, 4)) {
+          break;
+        }
+        const std::uint16_t ku2_rw{fn_u2_next(rd)};
+        const std::uint16_t ku2_cl{fn_u2_next(rd)};
+        fn_push_ref_rel(rd, ku2_rw, ku2_cl);
+        continue;
+      }
+      case ku1_ptg_arean: {
+        if (rd.b_biff5) {
+          if (!fn_need(rd, 6)) {
+            break;
+          }
+          const std::uint16_t ku2_r1{fn_u2_next(rd)};
+          const std::uint16_t ku2_r2{fn_u2_next(rd)};
+          const std::uint8_t ku1_c1{fn_u1_next(rd)};
+          const std::uint8_t ku1_c2{fn_u1_next(rd)};
+          fn_push_arean5(rd, ku2_r1, ku2_r2, ku1_c1, ku1_c2);
+          continue;
+        }
+        if (!fn_need(rd, 8)) {
+          break;
+        }
+        const std::uint16_t ku2_r1{fn_u2_next(rd)};
+        const std::uint16_t ku2_r2{fn_u2_next(rd)};
+        const std::uint16_t ku2_c1{fn_u2_next(rd)};
+        const std::uint16_t ku2_c2{fn_u2_next(rd)};
+        fn_push_area_rel(rd, ku2_r1, ku2_r2, ku2_c1, ku2_c2);
+        continue;
+      }
+      default:
+        rd.b_ok = false;
+        break;
+    }
+    if (!rd.b_ok) {
+      break;
+    }
+  }
+  if (!rd.b_ok || rd.vec_stack.size() != 1 || rd.result.b_shared) {
+    if (!rd.b_ok || !rd.result.b_shared) {
       return std::nullopt;
     }
-    return result;
+    return rd.result;
   }
-};
+  rd.result.str_formula = std::move(rd.vec_stack.back().str);
+  if (rd.result.str_formula.empty()) {
+    return std::nullopt;
+  }
+  return rd.result;
+}
 
 struct RefField {
   std::uint32_t u4_row{0};
@@ -1574,390 +1585,403 @@ struct Parser {
   std::size_t st_pos{0};
   std::size_t st_depth{0};
   bool b_pct_capped{false};
+};
 
-  auto peek() -> const Tok& {
-    static constexpr Tok kTok_end{};
-    if (st_pos >= vec_toks.size()) {
-      return kTok_end;
-    }
-    return vec_toks[st_pos];
+auto fn_parse_cmp(Parser& ps) -> core::Result<std::uint32_t>;
+auto fn_parse_concat(Parser& ps) -> core::Result<std::uint32_t>;
+auto fn_parse_add(Parser& ps) -> core::Result<std::uint32_t>;
+auto fn_parse_term(Parser& ps) -> core::Result<std::uint32_t>;
+auto fn_parse_pow(Parser& ps) -> core::Result<std::uint32_t>;
+auto fn_parse_unary(Parser& ps) -> core::Result<std::uint32_t>;
+auto fn_parse_postfix(Parser& ps) -> core::Result<std::uint32_t>;
+auto fn_parse_primary(Parser& ps) -> core::Result<std::uint32_t>;
+
+auto fn_peek(Parser& ps) -> const Tok& {
+  static constexpr Tok kTok_end{};
+  if (ps.st_pos >= ps.vec_toks.size()) {
+    return kTok_end;
   }
+  return ps.vec_toks[ps.st_pos];
+}
 
-  auto match_op(std::string_view str_op) -> bool {
-    if (peek().e_kind == Tok::E::kOp && peek().str_text == str_op) {
-      st_pos += 1;
-      return true;
-    }
-    return false;
+auto fn_match_op(Parser& ps, std::string_view str_op) -> bool {
+  if (fn_peek(ps).e_kind == Tok::E::kOp && fn_peek(ps).str_text == str_op) {
+    ps.st_pos += 1;
+    return true;
   }
+  return false;
+}
 
-  auto fail_msg(std::string_view str_msg)
-      -> core::Result<std::uint32_t> {
-    return core::fail(core::ErrorCode::kInvalid, str_msg);
+auto fn_fail_msg(std::string_view str_msg) -> core::Result<std::uint32_t> {
+  return core::fail(core::ErrorCode::kInvalid, str_msg);
+}
+
+auto fn_add_node(Parser& ps, Ast ast_node) -> std::uint32_t {
+  ps.vec_nodes.push_back(std::move(ast_node));
+  return static_cast<std::uint32_t>(ps.vec_nodes.size() - 1);
+}
+
+auto fn_unit_depth(Parser& ps, std::uint32_t u4_node) -> std::uint16_t {
+  return ps.vec_nodes[u4_node].u2_unit_depth;
+}
+
+auto fn_merge_unit(Parser& ps, std::uint32_t u4_node, std::uint32_t u4_other)
+    -> void {
+  Ast& ast_node{ps.vec_nodes[u4_node]};
+  ast_node.u2_unit_depth =
+      std::max(ast_node.u2_unit_depth, fn_unit_depth(ps, u4_other));
+}
+
+auto fn_add_unit(Parser& ps, std::uint32_t u4_node) -> void {
+  Ast& ast_node{ps.vec_nodes[u4_node]};
+  ast_node.u2_unit_depth =
+      static_cast<std::uint16_t>(ast_node.u2_unit_depth + 1);
+}
+
+auto fn_add_arg(Parser& ps, std::uint32_t u4_node, std::uint32_t u4_arg)
+    -> void {
+  ps.vec_nodes[u4_node].vec_args.push_back(u4_arg);
+}
+
+auto fn_add_unary(Parser& ps, Ast::E e_kind, std::uint32_t u4_child)
+    -> std::uint32_t {
+  Ast ast_node;
+  ast_node.e_kind = e_kind;
+  ast_node.u2_unit_depth =
+      static_cast<std::uint16_t>(fn_unit_depth(ps, u4_child) + 1);
+  ast_node.vec_kids = {u4_child};
+  return fn_add_node(ps, std::move(ast_node));
+}
+
+auto fn_add_bin(Parser& ps, std::uint8_t u1_ptg, std::uint32_t u4_left,
+                std::uint32_t u4_right) -> std::uint32_t {
+  Ast ast_bin;
+  ast_bin.e_kind = Ast::E::kBin;
+  ast_bin.u1_op = u1_ptg;
+  ast_bin.u2_unit_depth =
+      std::max(fn_unit_depth(ps, u4_left), fn_unit_depth(ps, u4_right));
+  ast_bin.vec_kids = {u4_left, u4_right};
+  return fn_add_node(ps, std::move(ast_bin));
+}
+
+auto fn_parse_cmp(Parser& ps) -> core::Result<std::uint32_t> {
+  DepthScope scope{ps.st_depth};
+  if (ps.st_depth > kst_depth_max) {
+    return fn_fail_msg("formula nesting too deep");
   }
-
-  auto add_node(Ast ast_node) -> std::uint32_t {
-    vec_nodes.push_back(std::move(ast_node));
-    return static_cast<std::uint32_t>(vec_nodes.size() - 1);
+  auto res_left{fn_parse_concat(ps)};
+  if (!res_left) {
+    return res_left;
   }
-
-  auto unit_depth(std::uint32_t u4_node) -> std::uint16_t {
-    return vec_nodes[u4_node].u2_unit_depth;
+  std::uint32_t u4_node{*res_left};
+  while (fn_peek(ps).e_kind == Tok::E::kOp) {
+    const std::string& kstr_op{fn_peek(ps).str_text};
+    std::uint8_t u1_ptg{0};
+    if (kstr_op == "=") {
+      u1_ptg = ku1_ptg_eq;
+    } else if (kstr_op == "<>") {
+      u1_ptg = ku1_ptg_ne;
+    } else if (kstr_op == "<") {
+      u1_ptg = ku1_ptg_lt;
+    } else if (kstr_op == "<=") {
+      u1_ptg = ku1_ptg_le;
+    } else if (kstr_op == ">") {
+      u1_ptg = ku1_ptg_gt;
+    } else if (kstr_op == ">=") {
+      u1_ptg = ku1_ptg_ge;
+    } else {
+      break;
+    }
+    ps.st_pos += 1;
+    auto res_right{fn_parse_concat(ps)};
+    if (!res_right) {
+      return res_right;
+    }
+    u4_node = fn_add_bin(ps, u1_ptg, u4_node, *res_right);
   }
+  return u4_node;
+}
 
-  auto merge_unit(std::uint32_t u4_node, std::uint32_t u4_other) -> void {
-    Ast& ast_node{vec_nodes[u4_node]};
-    ast_node.u2_unit_depth =
-        std::max(ast_node.u2_unit_depth, unit_depth(u4_other));
+auto fn_parse_concat(Parser& ps) -> core::Result<std::uint32_t> {
+  auto res_left{fn_parse_add(ps)};
+  if (!res_left) {
+    return res_left;
   }
-
-  auto add_unit(std::uint32_t u4_node) -> void {
-    Ast& ast_node{vec_nodes[u4_node]};
-    ast_node.u2_unit_depth =
-        static_cast<std::uint16_t>(ast_node.u2_unit_depth + 1);
+  std::uint32_t u4_node{*res_left};
+  while (fn_match_op(ps, "&")) {
+    auto res_right{fn_parse_add(ps)};
+    if (!res_right) {
+      return res_right;
+    }
+    u4_node = fn_add_bin(ps, ku1_ptg_concat, u4_node, *res_right);
   }
+  return u4_node;
+}
 
-  auto add_arg(std::uint32_t u4_node, std::uint32_t u4_arg) -> void {
-    vec_nodes[u4_node].vec_args.push_back(u4_arg);
+auto fn_parse_add(Parser& ps) -> core::Result<std::uint32_t> {
+  auto res_left{fn_parse_term(ps)};
+  if (!res_left) {
+    return res_left;
   }
-
-  auto add_unary(Ast::E e_kind, std::uint32_t u4_child) -> std::uint32_t {
-    Ast ast_node;
-    ast_node.e_kind = e_kind;
-    ast_node.u2_unit_depth =
-        static_cast<std::uint16_t>(unit_depth(u4_child) + 1);
-    ast_node.vec_kids = {u4_child};
-    return add_node(std::move(ast_node));
+  std::uint32_t u4_node{*res_left};
+  while (true) {
+    std::uint8_t u1_ptg{0};
+    if (fn_match_op(ps, "+")) {
+      u1_ptg = ku1_ptg_add;
+    } else if (fn_match_op(ps, "-")) {
+      u1_ptg = ku1_ptg_sub;
+    } else {
+      break;
+    }
+    auto res_right{fn_parse_term(ps)};
+    if (!res_right) {
+      return res_right;
+    }
+    u4_node = fn_add_bin(ps, u1_ptg, u4_node, *res_right);
   }
+  return u4_node;
+}
 
-  auto add_bin(std::uint8_t u1_ptg, std::uint32_t u4_left,
-               std::uint32_t u4_right) -> std::uint32_t {
-    Ast ast_bin;
-    ast_bin.e_kind = Ast::E::kBin;
-    ast_bin.u1_op = u1_ptg;
-    ast_bin.u2_unit_depth = std::max(unit_depth(u4_left), unit_depth(u4_right));
-    ast_bin.vec_kids = {u4_left, u4_right};
-    return add_node(std::move(ast_bin));
+auto fn_parse_term(Parser& ps) -> core::Result<std::uint32_t> {
+  auto res_left{fn_parse_pow(ps)};
+  if (!res_left) {
+    return res_left;
   }
-
-  auto parse_cmp() -> core::Result<std::uint32_t> {
-    DepthScope scope{st_depth};
-    if (st_depth > kst_depth_max) {
-      return fail_msg("formula nesting too deep");
+  std::uint32_t u4_node{*res_left};
+  while (true) {
+    std::uint8_t u1_ptg{0};
+    if (fn_match_op(ps, "*")) {
+      u1_ptg = ku1_ptg_mul;
+    } else if (fn_match_op(ps, "/")) {
+      u1_ptg = ku1_ptg_div;
+    } else {
+      break;
     }
-    auto res_left{parse_concat()};
-    if (!res_left) {
-      return res_left;
+    auto res_right{fn_parse_pow(ps)};
+    if (!res_right) {
+      return res_right;
     }
-    std::uint32_t u4_node{*res_left};
-    while (peek().e_kind == Tok::E::kOp) {
-      const std::string& kstr_op{peek().str_text};
-      std::uint8_t u1_ptg{0};
-      if (kstr_op == "=") {
-        u1_ptg = ku1_ptg_eq;
-      } else if (kstr_op == "<>") {
-        u1_ptg = ku1_ptg_ne;
-      } else if (kstr_op == "<") {
-        u1_ptg = ku1_ptg_lt;
-      } else if (kstr_op == "<=") {
-        u1_ptg = ku1_ptg_le;
-      } else if (kstr_op == ">") {
-        u1_ptg = ku1_ptg_gt;
-      } else if (kstr_op == ">=") {
-        u1_ptg = ku1_ptg_ge;
-      } else {
-        break;
-      }
-      st_pos += 1;
-      auto res_right{parse_concat()};
-      if (!res_right) {
-        return res_right;
-      }
-      u4_node = add_bin(u1_ptg, u4_node, *res_right);
-    }
-    return u4_node;
+    u4_node = fn_add_bin(ps, u1_ptg, u4_node, *res_right);
   }
+  return u4_node;
+}
 
-  auto parse_concat() -> core::Result<std::uint32_t> {
-    auto res_left{parse_add()};
-    if (!res_left) {
-      return res_left;
-    }
-    std::uint32_t u4_node{*res_left};
-    while (match_op("&")) {
-      auto res_right{parse_add()};
-      if (!res_right) {
-        return res_right;
-      }
-      u4_node = add_bin(ku1_ptg_concat, u4_node, *res_right);
-    }
-    return u4_node;
+auto fn_parse_pow(Parser& ps) -> core::Result<std::uint32_t> {
+  auto res_left{fn_parse_unary(ps)};
+  if (!res_left) {
+    return res_left;
   }
-
-  auto parse_add() -> core::Result<std::uint32_t> {
-    auto res_left{parse_term()};
-    if (!res_left) {
-      return res_left;
+  std::uint32_t u4_node{*res_left};
+  while (fn_match_op(ps, "^")) {
+    auto res_right{fn_parse_unary(ps)};
+    if (!res_right) {
+      return res_right;
     }
-    std::uint32_t u4_node{*res_left};
-    while (true) {
-      std::uint8_t u1_ptg{0};
-      if (match_op("+")) {
-        u1_ptg = ku1_ptg_add;
-      } else if (match_op("-")) {
-        u1_ptg = ku1_ptg_sub;
-      } else {
-        break;
-      }
-      auto res_right{parse_term()};
-      if (!res_right) {
-        return res_right;
-      }
-      u4_node = add_bin(u1_ptg, u4_node, *res_right);
-    }
-    return u4_node;
+    u4_node = fn_add_bin(ps, ku1_ptg_pow, u4_node, *res_right);
   }
+  return u4_node;
+}
 
-  auto parse_term() -> core::Result<std::uint32_t> {
-    auto res_left{parse_pow()};
-    if (!res_left) {
-      return res_left;
-    }
-    std::uint32_t u4_node{*res_left};
-    while (true) {
-      std::uint8_t u1_ptg{0};
-      if (match_op("*")) {
-        u1_ptg = ku1_ptg_mul;
-      } else if (match_op("/")) {
-        u1_ptg = ku1_ptg_div;
-      } else {
-        break;
-      }
-      auto res_right{parse_pow()};
-      if (!res_right) {
-        return res_right;
-      }
-      u4_node = add_bin(u1_ptg, u4_node, *res_right);
-    }
-    return u4_node;
+auto fn_parse_unary(Parser& ps) -> core::Result<std::uint32_t> {
+  DepthScope scope{ps.st_depth};
+  if (ps.st_depth > kst_depth_max) {
+    return fn_fail_msg("formula nesting too deep");
   }
-
-  auto parse_pow() -> core::Result<std::uint32_t> {
-    auto res_left{parse_unary()};
-    if (!res_left) {
-      return res_left;
-    }
-    std::uint32_t u4_node{*res_left};
-    while (match_op("^")) {
-      auto res_right{parse_unary()};
-      if (!res_right) {
-        return res_right;
-      }
-      u4_node = add_bin(ku1_ptg_pow, u4_node, *res_right);
-    }
-    return u4_node;
-  }
-
-  auto parse_unary() -> core::Result<std::uint32_t> {
-    DepthScope scope{st_depth};
-    if (st_depth > kst_depth_max) {
-      return fail_msg("formula nesting too deep");
-    }
-    if (match_op("-")) {
-      auto res_child{parse_unary()};
-      if (!res_child) {
-        return res_child;
-      }
-      return add_unary(Ast::E::kUnNeg, *res_child);
-    }
-    if (match_op("+")) {
-      auto res_child{parse_unary()};
-      if (!res_child) {
-        return res_child;
-      }
-      return add_unary(Ast::E::kUnPos, *res_child);
-    }
-    return parse_postfix();
-  }
-
-  auto parse_postfix() -> core::Result<std::uint32_t> {
-    auto res_child{parse_primary()};
+  if (fn_match_op(ps, "-")) {
+    auto res_child{fn_parse_unary(ps)};
     if (!res_child) {
       return res_child;
     }
-    std::uint32_t u4_node{*res_child};
-    const std::size_t kst_base{st_depth};
-    while (match_op("%")) {
-      if (b_pct_capped || kst_base + unit_depth(u4_node) + 1 > kst_depth_max) {
-        b_pct_capped = true;
-        continue;
-      }
-      u4_node = add_unary(Ast::E::kPct, u4_node);
-    }
-    return u4_node;
+    return fn_add_unary(ps, Ast::E::kUnNeg, *res_child);
   }
+  if (fn_match_op(ps, "+")) {
+    auto res_child{fn_parse_unary(ps)};
+    if (!res_child) {
+      return res_child;
+    }
+    return fn_add_unary(ps, Ast::E::kUnPos, *res_child);
+  }
+  return fn_parse_postfix(ps);
+}
 
-  auto parse_primary() -> core::Result<std::uint32_t> {
-    const Tok& tok{peek()};
-    switch (tok.e_kind) {
-      case Tok::E::kNum: {
-        Ast node;
-        node.e_kind = Ast::E::kNum;
-        node.fp8_num = tok.fp8_num;
-        st_pos += 1;
-        return add_node(std::move(node));
-      }
-      case Tok::E::kStr: {
-        Ast node;
-        node.e_kind = Ast::E::kStr;
-        node.str_text = tok.str_text;
-        st_pos += 1;
-        return add_node(std::move(node));
-      }
-      case Tok::E::kBool: {
-        if (st_pos + 2 < vec_toks.size() &&
-            vec_toks[st_pos + 1].e_kind == Tok::E::kLP &&
-            vec_toks[st_pos + 2].e_kind == Tok::E::kRP) {
-          Ast node;
-          node.e_kind = Ast::E::kCall;
-          node.u2_func = tok.b_bool ? 34 : 35;
-          node.u2_unit_depth = 1;
-          st_pos += 3;
-          return add_node(std::move(node));
-        }
-        Ast node;
-        node.e_kind = Ast::E::kBool;
-        node.b_bool = tok.b_bool;
-        st_pos += 1;
-        return add_node(std::move(node));
-      }
-      case Tok::E::kErr: {
-        Ast node;
-        node.e_kind = Ast::E::kErr;
-        node.u1_err = tok.u1_err;
-        st_pos += 1;
-        return add_node(std::move(node));
-      }
-      case Tok::E::kLP: {
-        st_pos += 1;
-        auto res_first{parse_cmp()};
-        if (!res_first) {
-          return res_first;
-        }
-        std::uint32_t u4_node{*res_first};
-        while (peek().e_kind == Tok::E::kComma) {
-          st_pos += 1;
-          auto res_next{parse_cmp()};
-          if (!res_next) {
-            return res_next;
-          }
-          u4_node = add_bin(ku1_ptg_list, u4_node, *res_next);
-        }
-        if (peek().e_kind != Tok::E::kRP) {
-          return fail_msg("formula right paren missing");
-        }
-        st_pos += 1;
-        return add_unary(Ast::E::kParen, u4_node);
-      }
-      case Tok::E::kIdent: {
-        if (st_pos + 1 < vec_toks.size() &&
-            vec_toks[st_pos + 1].e_kind == Tok::E::kLP) {
-          const std::string kstr_name{tok.str_text};
-          const FuncDef* p_def{fn_def_name(kstr_name)};
-          if (p_def == nullptr) {
-            return fail_msg("formula function unknown: " + kstr_name);
-          }
-          st_pos += 2;
-          Ast node;
-          node.e_kind = Ast::E::kCall;
-          node.u2_func = p_def->u2_index;
-          const std::uint32_t ku4_call{add_node(std::move(node))};
-          if (peek().e_kind != Tok::E::kRP) {
-            while (true) {
-              if (peek().e_kind == Tok::E::kComma ||
-                  peek().e_kind == Tok::E::kRP) {
-                Ast miss;
-                miss.e_kind = Ast::E::kMissArg;
-                add_arg(ku4_call, add_node(std::move(miss)));
-              } else {
-                auto res_arg{parse_cmp()};
-                if (!res_arg) {
-                  return res_arg;
-                }
-                merge_unit(ku4_call, *res_arg);
-                add_arg(ku4_call, *res_arg);
-              }
-              if (peek().e_kind == Tok::E::kComma) {
-                st_pos += 1;
-                continue;
-              }
-              break;
-            }
-            if (peek().e_kind != Tok::E::kRP) {
-              return fail_msg("formula call right paren missing");
-            }
-          }
-          st_pos += 1;
-          add_unit(ku4_call);
-          if (vec_nodes[ku4_call].vec_args.size() < p_def->u2_min ||
-              vec_nodes[ku4_call].vec_args.size() > p_def->u2_max) {
-            return fail_msg("formula function arg count: " + kstr_name);
-          }
-          return ku4_call;
-        }
-        const auto o_ref{parse_ref_word(tok.str_text)};
-        if (!o_ref) {
-          return fail_msg("formula identifier unknown: " + tok.str_text);
-        }
-        st_pos += 1;
-        if (peek().e_kind == Tok::E::kColon) {
-          st_pos += 1;
-          if (peek().e_kind != Tok::E::kIdent) {
-            return fail_msg("formula range second ref missing");
-          }
-          const auto o_ref2{parse_ref_word(peek().str_text)};
-          if (!o_ref2) {
-            return fail_msg("formula range second ref invalid");
-          }
-          if (o_ref->u4_row > o_ref2->u4_row ||
-              o_ref->u4_col > o_ref2->u4_col) {
-            return fail_msg("formula range inverted");
-          }
-          st_pos += 1;
-          Ast node;
-          node.e_kind = Ast::E::kRange;
-          node.ref_a = *o_ref;
-          node.ref_b = *o_ref2;
-          std::uint32_t u4_node{add_node(std::move(node))};
-          while (peek().e_kind == Tok::E::kColon) {
-            st_pos += 1;
-            if (peek().e_kind != Tok::E::kIdent) {
-              return fail_msg("formula range ref missing");
-            }
-            const auto o_next{parse_ref_word(peek().str_text)};
-            if (!o_next) {
-              return fail_msg("formula range ref invalid");
-            }
-            st_pos += 1;
-            Ast right;
-            right.e_kind = Ast::E::kRef;
-            right.ref_a = *o_next;
-            const std::uint32_t ku4_right{add_node(std::move(right))};
-            u4_node = add_bin(ku1_ptg_range, u4_node, ku4_right);
-          }
-          return u4_node;
-        }
-        Ast node;
-        node.e_kind = Ast::E::kRef;
-        node.ref_a = *o_ref;
-        return add_node(std::move(node));
-      }
-      default:
-        break;
-    }
-    return fail_msg("formula token unexpected");
+auto fn_parse_postfix(Parser& ps) -> core::Result<std::uint32_t> {
+  auto res_child{fn_parse_primary(ps)};
+  if (!res_child) {
+    return res_child;
   }
-};
+  std::uint32_t u4_node{*res_child};
+  const std::size_t kst_base{ps.st_depth};
+  while (fn_match_op(ps, "%")) {
+    if (ps.b_pct_capped ||
+        kst_base + fn_unit_depth(ps, u4_node) + 1 > kst_depth_max) {
+      ps.b_pct_capped = true;
+      continue;
+    }
+    u4_node = fn_add_unary(ps, Ast::E::kPct, u4_node);
+  }
+  return u4_node;
+}
+
+auto fn_parse_primary(Parser& ps) -> core::Result<std::uint32_t> {
+  const Tok& tok{fn_peek(ps)};
+  switch (tok.e_kind) {
+    case Tok::E::kNum: {
+      Ast node;
+      node.e_kind = Ast::E::kNum;
+      node.fp8_num = tok.fp8_num;
+      ps.st_pos += 1;
+      return fn_add_node(ps, std::move(node));
+    }
+    case Tok::E::kStr: {
+      Ast node;
+      node.e_kind = Ast::E::kStr;
+      node.str_text = tok.str_text;
+      ps.st_pos += 1;
+      return fn_add_node(ps, std::move(node));
+    }
+    case Tok::E::kBool: {
+      if (ps.st_pos + 2 < ps.vec_toks.size() &&
+          ps.vec_toks[ps.st_pos + 1].e_kind == Tok::E::kLP &&
+          ps.vec_toks[ps.st_pos + 2].e_kind == Tok::E::kRP) {
+        Ast node;
+        node.e_kind = Ast::E::kCall;
+        node.u2_func = tok.b_bool ? 34 : 35;
+        node.u2_unit_depth = 1;
+        ps.st_pos += 3;
+        return fn_add_node(ps, std::move(node));
+      }
+      Ast node;
+      node.e_kind = Ast::E::kBool;
+      node.b_bool = tok.b_bool;
+      ps.st_pos += 1;
+      return fn_add_node(ps, std::move(node));
+    }
+    case Tok::E::kErr: {
+      Ast node;
+      node.e_kind = Ast::E::kErr;
+      node.u1_err = tok.u1_err;
+      ps.st_pos += 1;
+      return fn_add_node(ps, std::move(node));
+    }
+    case Tok::E::kLP: {
+      ps.st_pos += 1;
+      auto res_first{fn_parse_cmp(ps)};
+      if (!res_first) {
+        return res_first;
+      }
+      std::uint32_t u4_node{*res_first};
+      while (fn_peek(ps).e_kind == Tok::E::kComma) {
+        ps.st_pos += 1;
+        auto res_next{fn_parse_cmp(ps)};
+        if (!res_next) {
+          return res_next;
+        }
+        u4_node = fn_add_bin(ps, ku1_ptg_list, u4_node, *res_next);
+      }
+      if (fn_peek(ps).e_kind != Tok::E::kRP) {
+        return fn_fail_msg("formula right paren missing");
+      }
+      ps.st_pos += 1;
+      return fn_add_unary(ps, Ast::E::kParen, u4_node);
+    }
+    case Tok::E::kIdent: {
+      if (ps.st_pos + 1 < ps.vec_toks.size() &&
+          ps.vec_toks[ps.st_pos + 1].e_kind == Tok::E::kLP) {
+        const std::string kstr_name{tok.str_text};
+        const FuncDef* p_def{fn_def_name(kstr_name)};
+        if (p_def == nullptr) {
+          return fn_fail_msg("formula function unknown: " + kstr_name);
+        }
+        ps.st_pos += 2;
+        Ast node;
+        node.e_kind = Ast::E::kCall;
+        node.u2_func = p_def->u2_index;
+        const std::uint32_t ku4_call{fn_add_node(ps, std::move(node))};
+        if (fn_peek(ps).e_kind != Tok::E::kRP) {
+          while (true) {
+            if (fn_peek(ps).e_kind == Tok::E::kComma ||
+                fn_peek(ps).e_kind == Tok::E::kRP) {
+              Ast miss;
+              miss.e_kind = Ast::E::kMissArg;
+              fn_add_arg(ps, ku4_call, fn_add_node(ps, std::move(miss)));
+            } else {
+              auto res_arg{fn_parse_cmp(ps)};
+              if (!res_arg) {
+                return res_arg;
+              }
+              fn_merge_unit(ps, ku4_call, *res_arg);
+              fn_add_arg(ps, ku4_call, *res_arg);
+            }
+            if (fn_peek(ps).e_kind == Tok::E::kComma) {
+              ps.st_pos += 1;
+              continue;
+            }
+            break;
+          }
+          if (fn_peek(ps).e_kind != Tok::E::kRP) {
+            return fn_fail_msg("formula call right paren missing");
+          }
+        }
+        ps.st_pos += 1;
+        fn_add_unit(ps, ku4_call);
+        if (ps.vec_nodes[ku4_call].vec_args.size() < p_def->u2_min ||
+            ps.vec_nodes[ku4_call].vec_args.size() > p_def->u2_max) {
+          return fn_fail_msg("formula function arg count: " + kstr_name);
+        }
+        return ku4_call;
+      }
+      const auto o_ref{parse_ref_word(tok.str_text)};
+      if (!o_ref) {
+        return fn_fail_msg("formula identifier unknown: " + tok.str_text);
+      }
+      ps.st_pos += 1;
+      if (fn_peek(ps).e_kind == Tok::E::kColon) {
+        ps.st_pos += 1;
+        if (fn_peek(ps).e_kind != Tok::E::kIdent) {
+          return fn_fail_msg("formula range second ref missing");
+        }
+        const auto o_ref2{parse_ref_word(fn_peek(ps).str_text)};
+        if (!o_ref2) {
+          return fn_fail_msg("formula range second ref invalid");
+        }
+        if (o_ref->u4_row > o_ref2->u4_row ||
+            o_ref->u4_col > o_ref2->u4_col) {
+          return fn_fail_msg("formula range inverted");
+        }
+        ps.st_pos += 1;
+        Ast node;
+        node.e_kind = Ast::E::kRange;
+        node.ref_a = *o_ref;
+        node.ref_b = *o_ref2;
+        std::uint32_t u4_node{fn_add_node(ps, std::move(node))};
+        while (fn_peek(ps).e_kind == Tok::E::kColon) {
+          ps.st_pos += 1;
+          if (fn_peek(ps).e_kind != Tok::E::kIdent) {
+            return fn_fail_msg("formula range ref missing");
+          }
+          const auto o_next{parse_ref_word(fn_peek(ps).str_text)};
+          if (!o_next) {
+            return fn_fail_msg("formula range ref invalid");
+          }
+          ps.st_pos += 1;
+          Ast right;
+          right.e_kind = Ast::E::kRef;
+          right.ref_a = *o_next;
+          const std::uint32_t ku4_right{fn_add_node(ps, std::move(right))};
+          u4_node = fn_add_bin(ps, ku1_ptg_range, u4_node, ku4_right);
+        }
+        return u4_node;
+      }
+      Ast node;
+      node.e_kind = Ast::E::kRef;
+      node.ref_a = *o_ref;
+      return fn_add_node(ps, std::move(node));
+    }
+    default:
+      break;
+  }
+  return fn_fail_msg("formula token unexpected");
+}
 
 auto ref_word_flags(const RefField& ref) -> std::pair<std::uint16_t, std::uint16_t> {
   const std::uint16_t ku2_rw{static_cast<std::uint16_t>(ref.u4_row)};
@@ -1987,12 +2011,14 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
         if (kFp >= 0.0 && kFp <= 65535.0 &&
             kFp == std::floor(kFp) &&
             kFp == static_cast<double>(static_cast<std::int64_t>(kFp))) {
-          out.u1(ku1_ptg_int)
-              .u2(static_cast<std::uint16_t>(static_cast<std::int64_t>(kFp)));
+          core::u1_put(out, ku1_ptg_int);
+          core::u2_put(
+              out, static_cast<std::uint16_t>(static_cast<std::int64_t>(kFp)));
           vec_stack.pop_back();
           continue;
         }
-        out.u1(ku1_ptg_num).f8(kFp);
+        core::u1_put(out, ku1_ptg_num);
+        core::f8_put(out, kFp);
         vec_stack.pop_back();
         continue;
       }
@@ -2002,39 +2028,43 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
           return core::fail(core::ErrorCode::kInvalid,
                             "formula string literal too long");
         }
-        out.u1(ku1_ptg_str)
-            .u1(static_cast<std::uint8_t>(str16.size()))
-            .u1(0x01)
-            .u16s(str16);
+        core::u1_put(out, ku1_ptg_str);
+        core::u1_put(out, static_cast<std::uint8_t>(str16.size()));
+        core::u1_put(out, 0x01);
+        core::u16s_put(out, str16);
         vec_stack.pop_back();
         continue;
       }
       case Ast::E::kBool:
-        out.u1(ku1_ptg_bool).u1(ast_node.b_bool ? 1 : 0);
+        core::u1_put(out, ku1_ptg_bool);
+        core::u1_put(out, ast_node.b_bool ? 1 : 0);
         vec_stack.pop_back();
         continue;
       case Ast::E::kErr:
-        out.u1(ku1_ptg_err).u1(ast_node.u1_err);
+        core::u1_put(out, ku1_ptg_err);
+        core::u1_put(out, ast_node.u1_err);
         vec_stack.pop_back();
         continue;
       case Ast::E::kMissArg:
-        out.u1(ku1_ptg_missarg);
+        core::u1_put(out, ku1_ptg_missarg);
         vec_stack.pop_back();
         continue;
       case Ast::E::kRef: {
         const auto [ku2_rw, ku2_cl] = ref_word_flags(ast_node.ref_a);
-        out.u1(0x24).u2(ku2_rw).u2(ku2_cl);
+        core::u1_put(out, 0x24);
+        core::u2_put(out, ku2_rw);
+        core::u2_put(out, ku2_cl);
         vec_stack.pop_back();
         continue;
       }
       case Ast::E::kRange: {
         const auto [ku2_rw1, ku2_cl1] = ref_word_flags(ast_node.ref_a);
         const auto [ku2_rw2, ku2_cl2] = ref_word_flags(ast_node.ref_b);
-        out.u1(0x25)
-            .u2(ku2_rw1)
-            .u2(ku2_rw2)
-            .u2(ku2_cl1)
-            .u2(ku2_cl2);
+        core::u1_put(out, 0x25);
+        core::u2_put(out, ku2_rw1);
+        core::u2_put(out, ku2_rw2);
+        core::u2_put(out, ku2_cl1);
+        core::u2_put(out, ku2_cl2);
         vec_stack.pop_back();
         continue;
       }
@@ -2045,9 +2075,9 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
               Frame{ast_node.vec_args[ku4_step], 0});
           continue;
         }
-        out.u1(0x42)
-            .u1(static_cast<std::uint8_t>(ast_node.vec_args.size()))
-            .u2(ast_node.u2_func);
+        core::u1_put(out, 0x42);
+        core::u1_put(out, static_cast<std::uint8_t>(ast_node.vec_args.size()));
+        core::u2_put(out, ast_node.u2_func);
         vec_stack.pop_back();
         continue;
       }
@@ -2062,16 +2092,16 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
         }
         switch (ast_node.e_kind) {
           case Ast::E::kUnPos:
-            out.u1(ku1_ptg_uplus);
+            core::u1_put(out, ku1_ptg_uplus);
             break;
           case Ast::E::kUnNeg:
-            out.u1(ku1_ptg_uminus);
+            core::u1_put(out, ku1_ptg_uminus);
             break;
           case Ast::E::kPct:
-            out.u1(ku1_ptg_percent);
+            core::u1_put(out, ku1_ptg_percent);
             break;
           default:
-            out.u1(ku1_ptg_paren);
+            core::u1_put(out, ku1_ptg_paren);
             break;
         }
         vec_stack.pop_back();
@@ -2088,7 +2118,7 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
           vec_stack.push_back(Frame{ast_node.vec_kids.back(), 0});
           continue;
         }
-        out.u1(ast_node.u1_op);
+        core::u1_put(out, ast_node.u1_op);
         vec_stack.pop_back();
         continue;
       }
@@ -2118,7 +2148,7 @@ auto decode_rpn_impl(std::span<const std::byte> sp_rpn, std::uint32_t u4_row,
   reader.int4_drow = int4_drow;
   reader.int4_dcol = int4_dcol;
   reader.sp_extra = sp_array;
-  return reader.run();
+  return fn_run(reader);
 }
 
 }
@@ -2163,7 +2193,7 @@ auto encode_rpn(std::string_view str_formula)
     return core::fail(core::ErrorCode::kInvalid, "formula empty");
   }
   Parser parser{*res_toks};
-  auto res_ast{parser.parse_cmp()};
+  auto res_ast{fn_parse_cmp(parser)};
   if (!res_ast) {
     return std::unexpected{res_ast.error()};
   }

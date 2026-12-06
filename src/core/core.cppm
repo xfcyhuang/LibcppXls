@@ -202,25 +202,25 @@ auto workbook_set_attachment(Workbook& wb, void* p_state,
 
 struct OutBytes {
   std::vector<std::byte> vec;
-
-  auto u1(std::uint8_t u1_v) -> OutBytes&;
-
-  auto u2(std::uint16_t u2_v) -> OutBytes&;
-
-  auto u4(std::uint32_t u4_v) -> OutBytes&;
-
-  auto u8(std::uint64_t u8_v) -> OutBytes&;
-
-  auto f8(double fp8_v) -> OutBytes&;
-
-  auto raw(std::string_view str_v) -> OutBytes&;
-
-  auto u16s(std::u16string_view str16_v) -> OutBytes&;
-
-  auto bytes(std::span<const std::byte> sp) -> OutBytes&;
-
-  auto pad_to(std::size_t st_len) -> OutBytes&;
 };
+
+auto u1_put(OutBytes& ob, std::uint8_t u1_v) -> void;
+
+auto u2_put(OutBytes& ob, std::uint16_t u2_v) -> void;
+
+auto u4_put(OutBytes& ob, std::uint32_t u4_v) -> void;
+
+auto u8_put(OutBytes& ob, std::uint64_t u8_v) -> void;
+
+auto f8_put(OutBytes& ob, double fp8_v) -> void;
+
+auto raw_put(OutBytes& ob, std::string_view str_v) -> void;
+
+auto u16s_put(OutBytes& ob, std::u16string_view str16_v) -> void;
+
+auto bytes_put(OutBytes& ob, std::span<const std::byte> sp) -> void;
+
+auto pad_to(OutBytes& ob, std::size_t st_len) -> void;
 
 auto utf8_push(std::string& str_out, std::uint32_t u4_cp) -> void;
 

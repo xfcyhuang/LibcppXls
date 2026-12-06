@@ -46,15 +46,16 @@ constexpr std::size_t kst_formula_header = 22;
 auto rec(std::uint16_t u2_id, std::vector<std::byte> vec_body)
     -> std::vector<std::byte> {
   OutBytes out;
-  out.u2(u2_id)
-      .u2(static_cast<std::uint16_t>(vec_body.size()))
-      .bytes(vec_body);
+  core::u2_put(out, u2_id);
+  core::u2_put(out, static_cast<std::uint16_t>(vec_body.size()));
+  core::bytes_put(out, vec_body);
   return std::move(out.vec);
 }
 
 auto bof_rec(std::uint16_t u2_substream) -> std::vector<std::byte> {
   OutBytes body;
-  body.u2(0x0600).u2(u2_substream);
+  core::u2_put(body, 0x0600);
+  core::u2_put(body, u2_substream);
   return rec(ku2_rec_bof, std::move(body.vec));
 }
 
@@ -77,18 +78,18 @@ auto font_rec(const WriteFont& font) -> core::Result<std::vector<std::byte>> {
     return core::fail(core::ErrorCode::kInvalid, "font name too long");
   }
   OutBytes body;
-  body.u2(font.u2_height)
-      .u2(font.u2_attr)
-      .u2(font.u2_color)
-      .u2(font.u2_bold)
-      .u2(font.u2_escapement)
-      .u1(font.u1_underline)
-      .u1(font.u1_family)
-      .u1(font.u1_charset)
-      .u1(0)
-      .u1(static_cast<std::uint8_t>(str16.size()))
-      .u1(0x01)
-      .u16s(str16);
+  core::u2_put(body, font.u2_height);
+  core::u2_put(body, font.u2_attr);
+  core::u2_put(body, font.u2_color);
+  core::u2_put(body, font.u2_bold);
+  core::u2_put(body, font.u2_escapement);
+  core::u1_put(body, font.u1_underline);
+  core::u1_put(body, font.u1_family);
+  core::u1_put(body, font.u1_charset);
+  core::u1_put(body, 0);
+  core::u1_put(body, static_cast<std::uint8_t>(str16.size()));
+  core::u1_put(body, 0x01);
+  core::u16s_put(body, str16);
   return rec(ku2_rec_font, std::move(body.vec));
 }
 
@@ -241,13 +242,17 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
     fn_expand(range.u4_r2, range.u4_c2);
   }
 
-  out.u2(ku2_rec_bof).u2(4).u2(0x0600).u2(0x0010);
-  out.u2(ku2_rec_dimensions).u2(14)
-      .u4(ku2_row_first)
-      .u4(b_any ? static_cast<std::uint32_t>(ku2_row_last) + 1 : 0U)
-      .u2(ku2_col_first)
-      .u2(static_cast<std::uint16_t>(b_any ? ku2_col_last + 1 : 0))
-      .u2(0);
+  core::u2_put(out, ku2_rec_bof);
+  core::u2_put(out, 4);
+  core::u2_put(out, 0x0600);
+  core::u2_put(out, 0x0010);
+  core::u2_put(out, ku2_rec_dimensions);
+  core::u2_put(out, 14);
+  core::u4_put(out, ku2_row_first);
+  core::u4_put(out, b_any ? static_cast<std::uint32_t>(ku2_row_last) + 1 : 0U);
+  core::u2_put(out, ku2_col_first);
+  core::u2_put(out, static_cast<std::uint16_t>(b_any ? ku2_col_last + 1 : 0));
+  core::u2_put(out, 0);
 
   std::u16string str16_scratch;
   std::size_t st_i{0};
@@ -257,16 +262,18 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
            vec_final[st_row_end]->u4_row == vec_final[st_i]->u4_row) {
       ++st_row_end;
     }
-    out.u2(ku2_rec_row).u2(16)
-        .u2(vec_final[st_i]->u4_row)
-        .u2(vec_final[st_i]->u4_col)
-        .u2(static_cast<std::uint16_t>(vec_final[st_row_end - 1]->u4_col) + 1)
-        .u2(0x00F0)
-        .u2(0)
-        .u2(0)
-        .u1(0)
-        .u1(1)
-        .u2(ku2_default_xf);
+    core::u2_put(out, ku2_rec_row);
+    core::u2_put(out, 16);
+    core::u2_put(out, vec_final[st_i]->u4_row);
+    core::u2_put(out, vec_final[st_i]->u4_col);
+    core::u2_put(
+        out, static_cast<std::uint16_t>(vec_final[st_row_end - 1]->u4_col) + 1);
+    core::u2_put(out, 0x00F0);
+    core::u2_put(out, 0);
+    core::u2_put(out, 0);
+    core::u1_put(out, 0);
+    core::u1_put(out, 1);
+    core::u2_put(out, ku2_default_xf);
     for (std::size_t st_c{st_i}; st_c < st_row_end; ++st_c) {
       const WriteCell& cell{*vec_final[st_c]};
       if (cell.opt_str) {
@@ -280,14 +287,15 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
           return core::fail(core::ErrorCode::kInvalid,
                             "inline string too long: " + ws.str_name);
         }
-        out.u2(ku2_rec_label)
-            .u2(static_cast<std::uint16_t>(9 + str16_scratch.size() * 2))
-            .u2(cell.u4_row)
-            .u2(cell.u4_col)
-            .u2(fn_cell_xf(cell))
-            .u2(static_cast<std::uint16_t>(str16_scratch.size()))
-            .u1(0x01)
-            .u16s(str16_scratch);
+        core::u2_put(out, ku2_rec_label);
+        core::u2_put(
+            out, static_cast<std::uint16_t>(9 + str16_scratch.size() * 2));
+        core::u2_put(out, cell.u4_row);
+        core::u2_put(out, cell.u4_col);
+        core::u2_put(out, fn_cell_xf(cell));
+        core::u2_put(out, static_cast<std::uint16_t>(str16_scratch.size()));
+        core::u1_put(out, 0x01);
+        core::u16s_put(out, str16_scratch);
       } else if (cell.opt_formula) {
         if (!core::utf8_valid(*cell.opt_formula)) {
           return core::fail(core::ErrorCode::kInvalid,
@@ -305,22 +313,23 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
         const double kfp8_cached{std::isnan(cell.fp8_value)
                                      ? std::numeric_limits<double>::quiet_NaN()
                                      : cell.fp8_value};
-        out.u2(ku2_rec_formula)
-            .u2(static_cast<std::uint16_t>(kst_body))
-            .u2(cell.u4_row)
-            .u2(cell.u4_col)
-            .u2(fn_cell_xf(cell))
-            .f8(kfp8_cached)
-            .u2(0x0003)
-            .u4(0)
-            .u2(static_cast<std::uint16_t>(res_rpn->size()))
-            .bytes(*res_rpn);
+        core::u2_put(out, ku2_rec_formula);
+        core::u2_put(out, static_cast<std::uint16_t>(kst_body));
+        core::u2_put(out, cell.u4_row);
+        core::u2_put(out, cell.u4_col);
+        core::u2_put(out, fn_cell_xf(cell));
+        core::f8_put(out, kfp8_cached);
+        core::u2_put(out, 0x0003);
+        core::u4_put(out, 0);
+        core::u2_put(out, static_cast<std::uint16_t>(res_rpn->size()));
+        core::bytes_put(out, *res_rpn);
       } else {
-        out.u2(ku2_rec_number).u2(14)
-            .u2(cell.u4_row)
-            .u2(cell.u4_col)
-            .u2(fn_cell_xf(cell))
-            .f8(cell.fp8_value);
+        core::u2_put(out, ku2_rec_number);
+        core::u2_put(out, 14);
+        core::u2_put(out, cell.u4_row);
+        core::u2_put(out, cell.u4_col);
+        core::u2_put(out, fn_cell_xf(cell));
+        core::f8_put(out, cell.fp8_value);
       }
     }
     st_i = st_row_end;
@@ -330,26 +339,31 @@ auto serialize_sheet(OutBytes& out, const WriteSheet& ws, SaveMode e_mode,
        st_m += kst_merge_per_rec) {
     const std::size_t kst_take{
         std::min(kst_merge_per_rec, ws.vec_merges.size() - st_m)};
-    out.u2(ku2_rec_mergedcells)
-        .u2(static_cast<std::uint16_t>(2 + kst_take * 8))
-        .u2(static_cast<std::uint16_t>(kst_take));
+    core::u2_put(out, ku2_rec_mergedcells);
+    core::u2_put(out, static_cast<std::uint16_t>(2 + kst_take * 8));
+    core::u2_put(out, static_cast<std::uint16_t>(kst_take));
     for (std::size_t st_j{0}; st_j < kst_take; ++st_j) {
       const core::MergeRange& range{ws.vec_merges[st_m + st_j]};
-      out.u2(range.u4_r1).u2(range.u4_r2).u2(range.u4_c1).u2(range.u4_c2);
+      core::u2_put(out, range.u4_r1);
+      core::u2_put(out, range.u4_r2);
+      core::u2_put(out, range.u4_c1);
+      core::u2_put(out, range.u4_c2);
     }
   }
 
-  out.u2(ku2_rec_window2).u2(18)
-      .u2(0x00B6)
-      .u2(0)
-      .u2(0)
-      .u2(0x0040)
-      .u2(0)
-      .u2(0)
-      .u2(0)
-      .u2(0)
-      .u2(0);
-  out.u2(ku2_rec_eof).u2(0);
+  core::u2_put(out, ku2_rec_window2);
+  core::u2_put(out, 18);
+  core::u2_put(out, 0x00B6);
+  core::u2_put(out, 0);
+  core::u2_put(out, 0);
+  core::u2_put(out, 0x0040);
+  core::u2_put(out, 0);
+  core::u2_put(out, 0);
+  core::u2_put(out, 0);
+  core::u2_put(out, 0);
+  core::u2_put(out, 0);
+  core::u2_put(out, ku2_rec_eof);
+  core::u2_put(out, 0);
   return {};
 }
 
@@ -376,36 +390,36 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
                        const std::vector<std::byte>& vec_file_pass)
     -> core::Result<std::vector<std::byte>> {
   OutBytes out;
-  out.bytes(bof_rec(0x0005));
+  core::bytes_put(out, bof_rec(0x0005));
   if (!vec_file_pass.empty()) {
-    out.bytes(vec_file_pass);
+    core::bytes_put(out, vec_file_pass);
   }
 
   OutBytes win;
-  win.u2(0x0078)
-      .u2(0x0078)
-      .u2(0x1F40)
-      .u2(0x0E4C)
-      .u2(0x0038)
-      .u2(0)
-      .u2(0)
-      .u2(1)
-      .u2(0x0258);
-  out.bytes(rec(ku2_rec_window1, std::move(win.vec)));
+  core::u2_put(win, 0x0078);
+  core::u2_put(win, 0x0078);
+  core::u2_put(win, 0x1F40);
+  core::u2_put(win, 0x0E4C);
+  core::u2_put(win, 0x0038);
+  core::u2_put(win, 0);
+  core::u2_put(win, 0);
+  core::u2_put(win, 1);
+  core::u2_put(win, 0x0258);
+  core::bytes_put(out, rec(ku2_rec_window1, std::move(win.vec)));
 
   if (wb.vec_fonts.empty()) {
     auto res_font{font_rec(default_font())};
     if (!res_font) {
       return std::unexpected{res_font.error()};
     }
-    out.bytes(std::move(*res_font));
+    core::bytes_put(out, std::move(*res_font));
   } else {
     for (const WriteFont& font : wb.vec_fonts) {
       auto res_font{font_rec(font)};
       if (!res_font) {
         return std::unexpected{res_font.error()};
       }
-      out.bytes(std::move(*res_font));
+      core::bytes_put(out, std::move(*res_font));
     }
   }
 
@@ -413,26 +427,26 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
       wb.vec_fonts.empty() ? std::size_t{0} : wb.vec_fonts.size()};
   for (std::size_t st_x{0}; st_x < xf_count(wb); ++st_x) {
     OutBytes xf;
-    xf.u2(static_cast<std::uint16_t>(
-              kst_fonts == 0 ? 0 : std::min(st_x, kst_fonts - 1)))
-        .u2(0)
-        .u2(0x0001);
+    core::u2_put(xf, static_cast<std::uint16_t>(
+                         kst_fonts == 0 ? 0 : std::min(st_x, kst_fonts - 1)));
+    core::u2_put(xf, 0);
+    core::u2_put(xf, 0x0001);
     xf.vec.resize(20);
-    out.bytes(rec(ku2_rec_xf, std::move(xf.vec)));
+    core::bytes_put(out, rec(ku2_rec_xf, std::move(xf.vec)));
   }
 
   for (std::size_t st_s{0}; st_s < vec_names.size(); ++st_s) {
     OutBytes bs;
-    bs.u4(vec_positions[st_s])
-        .u1(0)
-        .u1(0)
-        .u1(static_cast<std::uint8_t>(vec_names[st_s].size()))
-        .u1(0x01)
-        .u16s(vec_names[st_s]);
-    out.bytes(rec(ku2_rec_boundsheet, std::move(bs.vec)));
+    core::u4_put(bs, vec_positions[st_s]);
+    core::u1_put(bs, 0);
+    core::u1_put(bs, 0);
+    core::u1_put(bs, static_cast<std::uint8_t>(vec_names[st_s].size()));
+    core::u1_put(bs, 0x01);
+    core::u16s_put(bs, vec_names[st_s]);
+    core::bytes_put(out, rec(ku2_rec_boundsheet, std::move(bs.vec)));
   }
 
-  out.bytes(rec(ku2_rec_eof, {}));
+  core::bytes_put(out, rec(ku2_rec_eof, {}));
   return std::move(out.vec);
 }
 

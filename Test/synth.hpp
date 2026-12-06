@@ -10,49 +10,47 @@ namespace cppxls::test {
 
 struct ByteBuilder {
   std::vector<std::byte> vec;
-
-  auto u1(std::uint8_t u1_v) -> ByteBuilder& {
-    vec.push_back(static_cast<std::byte>(u1_v));
-    return *this;
-  }
-
-  auto u2(std::uint16_t u2_v) -> ByteBuilder& {
-    return u1(static_cast<std::uint8_t>(u2_v))
-        .u1(static_cast<std::uint8_t>(u2_v >> 8));
-  }
-
-  auto u4(std::uint32_t u4_v) -> ByteBuilder& {
-    return u2(static_cast<std::uint16_t>(u4_v))
-        .u2(static_cast<std::uint16_t>(u4_v >> 16));
-  }
-
-  auto f8(double fp8_v) -> ByteBuilder& {
-    const std::uint64_t ku8_bits{std::bit_cast<std::uint64_t>(fp8_v)};
-    return u4(static_cast<std::uint32_t>(ku8_bits))
-        .u4(static_cast<std::uint32_t>(ku8_bits >> 32));
-  }
-
-  auto raw(std::span<const std::byte> sp_v) -> ByteBuilder& {
-    vec.insert(vec.end(), sp_v.begin(), sp_v.end());
-    return *this;
-  }
-
-  auto raw(std::string_view str_v) -> ByteBuilder& {
-    for (const char ch : str_v) {
-      vec.push_back(static_cast<std::byte>(ch));
-    }
-    return *this;
-  }
-
-  auto utf16(std::u16string_view str16_v) -> ByteBuilder& {
-    for (const char16_t ch : str16_v) {
-      u2(static_cast<std::uint16_t>(ch));
-    }
-    return *this;
-  }
-
-  auto take() -> std::vector<std::byte> { return std::move(vec); }
 };
+
+auto fn_bb_u1(ByteBuilder& bb, std::uint8_t u1_v) -> void {
+  bb.vec.push_back(static_cast<std::byte>(u1_v));
+}
+
+auto fn_bb_u2(ByteBuilder& bb, std::uint16_t u2_v) -> void {
+  fn_bb_u1(bb, static_cast<std::uint8_t>(u2_v));
+  fn_bb_u1(bb, static_cast<std::uint8_t>(u2_v >> 8));
+}
+
+auto fn_bb_u4(ByteBuilder& bb, std::uint32_t u4_v) -> void {
+  fn_bb_u2(bb, static_cast<std::uint16_t>(u4_v));
+  fn_bb_u2(bb, static_cast<std::uint16_t>(u4_v >> 16));
+}
+
+auto fn_bb_f8(ByteBuilder& bb, double fp8_v) -> void {
+  const std::uint64_t ku8_bits{std::bit_cast<std::uint64_t>(fp8_v)};
+  fn_bb_u4(bb, static_cast<std::uint32_t>(ku8_bits));
+  fn_bb_u4(bb, static_cast<std::uint32_t>(ku8_bits >> 32));
+}
+
+auto fn_bb_raw(ByteBuilder& bb, std::span<const std::byte> sp_v) -> void {
+  bb.vec.insert(bb.vec.end(), sp_v.begin(), sp_v.end());
+}
+
+auto fn_bb_raw(ByteBuilder& bb, std::string_view str_v) -> void {
+  for (const char ch : str_v) {
+    bb.vec.push_back(static_cast<std::byte>(ch));
+  }
+}
+
+auto fn_bb_utf16(ByteBuilder& bb, std::u16string_view str16_v) -> void {
+  for (const char16_t ch : str16_v) {
+    fn_bb_u2(bb, static_cast<std::uint16_t>(ch));
+  }
+}
+
+[[nodiscard]] auto fn_bb_take(ByteBuilder& bb) -> std::vector<std::byte> {
+  return std::move(bb.vec);
+}
 
 auto join(std::initializer_list<std::vector<std::byte>> vec_parts)
     -> std::vector<std::byte> {
@@ -75,22 +73,25 @@ auto join(std::vector<std::vector<std::byte>> vec_parts)
 auto rec(std::uint16_t u2_id, std::vector<std::byte> vec_body)
     -> std::vector<std::byte> {
   ByteBuilder bb;
-  bb.u2(u2_id).u2(static_cast<std::uint16_t>(vec_body.size()));
-  std::vector<std::byte> vec_out{bb.take()};
+  fn_bb_u2(bb, u2_id);
+  fn_bb_u2(bb, static_cast<std::uint16_t>(vec_body.size()));
+  std::vector<std::byte> vec_out{fn_bb_take(bb)};
   vec_out.insert(vec_out.end(), vec_body.begin(), vec_body.end());
   return vec_out;
 }
 
 auto bof_globals() -> std::vector<std::byte> {
   ByteBuilder bb;
-  bb.u2(0x0600).u2(0x0005);
-  return rec(0x0809, bb.take());
+  fn_bb_u2(bb, 0x0600);
+  fn_bb_u2(bb, 0x0005);
+  return rec(0x0809, fn_bb_take(bb));
 }
 
 auto bof_sheet() -> std::vector<std::byte> {
   ByteBuilder bb;
-  bb.u2(0x0600).u2(0x0010);
-  return rec(0x0809, bb.take());
+  fn_bb_u2(bb, 0x0600);
+  fn_bb_u2(bb, 0x0010);
+  return rec(0x0809, fn_bb_take(bb));
 }
 
 auto eof_rec() -> std::vector<std::byte> { return rec(0x000A, {}); }
@@ -98,15 +99,20 @@ auto eof_rec() -> std::vector<std::byte> { return rec(0x000A, {}); }
 auto pad_rec(std::size_t st_len) -> std::vector<std::byte> {
   ByteBuilder pad;
   for (std::size_t st_i{0}; st_i < st_len; ++st_i) {
-    pad.u1(0);
+    fn_bb_u1(pad, 0);
   }
-  return rec(0x0001, pad.take());
+  return rec(0x0001, fn_bb_take(pad));
 }
 
 auto boundsheet(std::uint32_t u4_pos) -> std::vector<std::byte> {
   ByteBuilder bb;
-  bb.u4(u4_pos).u1(0).u1(0).u1(1).u1(0).raw("S");
-  return rec(0x0085, bb.take());
+  fn_bb_u4(bb, u4_pos);
+  fn_bb_u1(bb, 0);
+  fn_bb_u1(bb, 0);
+  fn_bb_u1(bb, 1);
+  fn_bb_u1(bb, 0);
+  fn_bb_raw(bb, "S");
+  return rec(0x0085, fn_bb_take(bb));
 }
 
 struct OleSpec {
@@ -119,8 +125,9 @@ struct OleSpec {
 
 auto utf16le_bytes(std::u16string_view str16_v) -> std::vector<std::byte> {
   ByteBuilder bb;
-  bb.utf16(str16_v).u2(0);
-  return bb.take();
+  fn_bb_utf16(bb, str16_v);
+  fn_bb_u2(bb, 0);
+  return fn_bb_take(bb);
 }
 
 auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
@@ -144,19 +151,20 @@ auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
   const std::uint32_t ku4_data_start{b_mini ? 3U : 2U};
 
   ByteBuilder fat;
-  fat.u4(ku4Fat).u4(ku4End);
+  fn_bb_u4(fat, ku4Fat);
+  fn_bb_u4(fat, ku4End);
   if (b_mini) {
-    fat.u4(ku4End);
+    fn_bb_u4(fat, ku4End);
   }
   for (std::size_t st_i{0}; st_i < kst_data; ++st_i) {
-    fat.u4(st_i + 1 < kst_data
-               ? ku4_data_start + static_cast<std::uint32_t>(st_i) + 1
-               : ku4End);
+    fn_bb_u4(fat, st_i + 1 < kst_data
+                  ? ku4_data_start + static_cast<std::uint32_t>(st_i) + 1
+                  : ku4End);
   }
   while (fat.vec.size() < kStSector) {
-    fat.u4(ku4Free);
+    fn_bb_u4(fat, ku4Free);
   }
-  std::vector<std::byte> vec_fat{fat.take()};
+  std::vector<std::byte> vec_fat{fn_bb_take(fat)};
 
   ByteBuilder dir;
   auto push_entry = [&dir](std::span<const std::byte> sp_name,
@@ -168,21 +176,21 @@ auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
       dir.vec[kst_base + st_i] = sp_name[st_i];
     }
     ByteBuilder meta;
-    meta.u2(static_cast<std::uint16_t>(sp_name.size()))
-        .u1(u1_type)
-        .u1(1)
-        .u4(0xFFFFFFFF)
-        .u4(0xFFFFFFFF)
-        .u4(u4_child);
+    fn_bb_u2(meta, static_cast<std::uint16_t>(sp_name.size()));
+    fn_bb_u1(meta, u1_type);
+    fn_bb_u1(meta, 1);
+    fn_bb_u4(meta, 0xFFFFFFFF);
+    fn_bb_u4(meta, 0xFFFFFFFF);
+    fn_bb_u4(meta, u4_child);
     for (std::size_t st_i{0}; st_i < 4; ++st_i) {
-      meta.u4(0);
+      fn_bb_u4(meta, 0);
     }
     for (std::size_t st_i{0}; st_i < 5; ++st_i) {
-      meta.u4(0);
+      fn_bb_u4(meta, 0);
     }
-    meta.u4(u4_start)
-        .u4(static_cast<std::uint32_t>(u8_size))
-        .u4(static_cast<std::uint32_t>(u8_size >> 32));
+    fn_bb_u4(meta, u4_start);
+    fn_bb_u4(meta, static_cast<std::uint32_t>(u8_size));
+    fn_bb_u4(meta, static_cast<std::uint32_t>(u8_size >> 32));
     std::copy(meta.vec.begin(), meta.vec.end(),
               dir.vec.begin() + kst_base + 64);
   };
@@ -194,29 +202,33 @@ auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
     push_entry(spec.vec_extra_name, 2, 0xFFFFFFFF, 0xFFFFFFFE, 0);
   }
   while (dir.vec.size() < kStSector) {
-    dir.u4(0);
+    fn_bb_u4(dir, 0);
   }
-  std::vector<std::byte> vec_dir{dir.take()};
+  std::vector<std::byte> vec_dir{fn_bb_take(dir)};
 
   ByteBuilder head;
   const std::array<std::uint8_t, 8> karr_sig{0xD0, 0xCF, 0x11, 0xE0,
                                              0xA1, 0xB1, 0x1A, 0xE1};
   for (const std::uint8_t u1_b : karr_sig) {
-    head.u1(u1_b);
+    fn_bb_u1(head, u1_b);
   }
   head.vec.resize(28);
-  head.u1(0xFE).u1(0xFF);
-  head.u2(9).u2(6);
+  fn_bb_u1(head, 0xFE);
+  fn_bb_u1(head, 0xFF);
+  fn_bb_u2(head, 9);
+  fn_bb_u2(head, 6);
   head.vec.resize(44);
-  head.u4(1).u4(1);
+  fn_bb_u4(head, 1);
+  fn_bb_u4(head, 1);
   head.vec.resize(60);
-  head.u4(ku4_minifat_start);
+  fn_bb_u4(head, ku4_minifat_start);
   head.vec.resize(68);
-  head.u4(ku4End).u4(0);
+  fn_bb_u4(head, ku4End);
+  fn_bb_u4(head, 0);
   head.vec.resize(76);
-  head.u4(0);
+  fn_bb_u4(head, 0);
   head.vec.resize(512);
-  std::vector<std::byte> vec_head{head.take()};
+  std::vector<std::byte> vec_head{fn_bb_take(head)};
 
   std::vector<std::byte> vec_out{std::move(vec_head)};
   vec_out.insert(vec_out.end(), vec_fat.begin(), vec_fat.end());
@@ -224,13 +236,14 @@ auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
   if (b_mini) {
     ByteBuilder minifat;
     for (std::size_t st_i{0}; st_i < kst_mini; ++st_i) {
-      minifat.u4(st_i + 1 < kst_mini ? static_cast<std::uint32_t>(st_i + 1)
-                                     : ku4End);
+      fn_bb_u4(minifat, st_i + 1 < kst_mini
+                        ? static_cast<std::uint32_t>(st_i + 1)
+                        : ku4End);
     }
     while (minifat.vec.size() < kStSector) {
-      minifat.u4(ku4Free);
+      fn_bb_u4(minifat, ku4Free);
     }
-    std::vector<std::byte> vec_minifat{minifat.take()};
+    std::vector<std::byte> vec_minifat{fn_bb_take(minifat)};
     vec_out.insert(vec_out.end(), vec_minifat.begin(), vec_minifat.end());
   }
   vec_out.insert(vec_out.end(), sp_stream.begin(), sp_stream.end());
@@ -305,25 +318,25 @@ auto make_zip(const std::vector<ZipSpec>& vec_entries)
         b_use_deflate
             ? static_cast<std::uint32_t>(vec_payloads.back().size())
             : static_cast<std::uint32_t>(spec.str_data.size()));
-    out.u4(0x04034B50)
-        .u2(20)
-        .u2(0)
-        .u2(b_use_deflate ? 8 : 0)
-        .u2(0)
-        .u2(0)
-        .u4(ku4_crc)
-        .u4(vec_sizes_comp.back())
-        .u4(static_cast<std::uint32_t>(spec.str_data.size()))
-        .u2(static_cast<std::uint16_t>(spec.str_name.size()))
-        .u2(0);
+    fn_bb_u4(out, 0x04034B50);
+    fn_bb_u2(out, 20);
+    fn_bb_u2(out, 0);
+    fn_bb_u2(out, b_use_deflate ? 8 : 0);
+    fn_bb_u2(out, 0);
+    fn_bb_u2(out, 0);
+    fn_bb_u4(out, ku4_crc);
+    fn_bb_u4(out, vec_sizes_comp.back());
+    fn_bb_u4(out, static_cast<std::uint32_t>(spec.str_data.size()));
+    fn_bb_u2(out, static_cast<std::uint16_t>(spec.str_name.size()));
+    fn_bb_u2(out, 0);
     for (const char ch : spec.str_name) {
-      out.u1(static_cast<std::uint8_t>(ch));
+      fn_bb_u1(out, static_cast<std::uint8_t>(ch));
     }
     if (b_use_deflate) {
-      out.raw(vec_payloads.back());
+      fn_bb_raw(out, vec_payloads.back());
     } else {
       for (const char ch : spec.str_data) {
-        out.u1(static_cast<std::uint8_t>(ch));
+        fn_bb_u1(out, static_cast<std::uint8_t>(ch));
       }
     }
   }
@@ -331,38 +344,38 @@ auto make_zip(const std::vector<ZipSpec>& vec_entries)
   for (std::size_t st_i{0}; st_i < vec_entries.size(); ++st_i) {
     const ZipSpec& spec{vec_entries[st_i]};
     const bool b_use_deflate{spec.b_deflate && !vec_payloads[st_i].empty()};
-    out.u4(0x02014B50)
-        .u2(20)
-        .u2(20)
-        .u2(0)
-        .u2(b_use_deflate ? 8 : 0)
-        .u2(0)
-        .u2(0)
-        .u4(vec_crcs[st_i])
-        .u4(vec_sizes_comp[st_i])
-        .u4(static_cast<std::uint32_t>(spec.str_data.size()))
-        .u2(static_cast<std::uint16_t>(spec.str_name.size()))
-        .u2(0)
-        .u2(0)
-        .u2(0)
-        .u2(0)
-        .u4(0)
-        .u4(vec_offsets[st_i]);
+    fn_bb_u4(out, 0x02014B50);
+    fn_bb_u2(out, 20);
+    fn_bb_u2(out, 20);
+    fn_bb_u2(out, 0);
+    fn_bb_u2(out, b_use_deflate ? 8 : 0);
+    fn_bb_u2(out, 0);
+    fn_bb_u2(out, 0);
+    fn_bb_u4(out, vec_crcs[st_i]);
+    fn_bb_u4(out, vec_sizes_comp[st_i]);
+    fn_bb_u4(out, static_cast<std::uint32_t>(spec.str_data.size()));
+    fn_bb_u2(out, static_cast<std::uint16_t>(spec.str_name.size()));
+    fn_bb_u2(out, 0);
+    fn_bb_u2(out, 0);
+    fn_bb_u2(out, 0);
+    fn_bb_u2(out, 0);
+    fn_bb_u4(out, 0);
+    fn_bb_u4(out, vec_offsets[st_i]);
     for (const char ch : spec.str_name) {
-      out.u1(static_cast<std::uint8_t>(ch));
+      fn_bb_u1(out, static_cast<std::uint8_t>(ch));
     }
   }
   const std::uint32_t ku4_cd_size{static_cast<std::uint32_t>(out.vec.size()) -
                                   ku4_cd_start};
-  out.u4(0x06054B50)
-      .u2(0)
-      .u2(0)
-      .u2(static_cast<std::uint16_t>(vec_entries.size()))
-      .u2(static_cast<std::uint16_t>(vec_entries.size()))
-      .u4(ku4_cd_size)
-      .u4(ku4_cd_start)
-      .u2(0);
-  return out.take();
+  fn_bb_u4(out, 0x06054B50);
+  fn_bb_u2(out, 0);
+  fn_bb_u2(out, 0);
+  fn_bb_u2(out, static_cast<std::uint16_t>(vec_entries.size()));
+  fn_bb_u2(out, static_cast<std::uint16_t>(vec_entries.size()));
+  fn_bb_u4(out, ku4_cd_size);
+  fn_bb_u4(out, ku4_cd_start);
+  fn_bb_u2(out, 0);
+  return fn_bb_take(out);
 }
 
 struct XlsxSpec {
@@ -522,21 +535,22 @@ auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
       static_cast<std::uint32_t>(2 + kst_a)};
 
   ByteBuilder fat;
-  fat.u4(ku4Fat).u4(ku4End);
+  fn_bb_u4(fat, ku4Fat);
+  fn_bb_u4(fat, ku4End);
   for (std::size_t st_i{0}; st_i < kst_a; ++st_i) {
-    fat.u4(st_i + 1 < kst_a
-               ? ku4_a_start + static_cast<std::uint32_t>(st_i) + 1
-               : ku4End);
+    fn_bb_u4(fat, st_i + 1 < kst_a
+                  ? ku4_a_start + static_cast<std::uint32_t>(st_i) + 1
+                  : ku4End);
   }
   for (std::size_t st_i{0}; st_i < kst_b; ++st_i) {
-    fat.u4(st_i + 1 < kst_b
-               ? ku4_b_start + static_cast<std::uint32_t>(st_i) + 1
-               : ku4End);
+    fn_bb_u4(fat, st_i + 1 < kst_b
+                  ? ku4_b_start + static_cast<std::uint32_t>(st_i) + 1
+                  : ku4End);
   }
   while (fat.vec.size() < kStSector) {
-    fat.u4(ku4Free);
+    fn_bb_u4(fat, ku4Free);
   }
-  const std::vector<std::byte> vec_fat{fat.take()};
+  const std::vector<std::byte> vec_fat{fn_bb_take(fat)};
 
   auto fn_ascii16 = [](std::string_view str_in) {
     std::u16string str16_out;
@@ -556,21 +570,21 @@ auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
       dir.vec[kst_base + st_i] = sp_name[st_i];
     }
     ByteBuilder meta;
-    meta.u2(static_cast<std::uint16_t>(sp_name.size()))
-        .u1(u1_type)
-        .u1(1)
-        .u4(0xFFFFFFFF)
-        .u4(u4_right)
-        .u4(0xFFFFFFFF);
+    fn_bb_u2(meta, static_cast<std::uint16_t>(sp_name.size()));
+    fn_bb_u1(meta, u1_type);
+    fn_bb_u1(meta, 1);
+    fn_bb_u4(meta, 0xFFFFFFFF);
+    fn_bb_u4(meta, u4_right);
+    fn_bb_u4(meta, 0xFFFFFFFF);
     for (std::size_t st_i{0}; st_i < 4; ++st_i) {
-      meta.u4(0);
+      fn_bb_u4(meta, 0);
     }
     for (std::size_t st_i{0}; st_i < 5; ++st_i) {
-      meta.u4(0);
+      fn_bb_u4(meta, 0);
     }
-    meta.u4(u4_start)
-        .u4(static_cast<std::uint32_t>(u8_size))
-        .u4(static_cast<std::uint32_t>(u8_size >> 32));
+    fn_bb_u4(meta, u4_start);
+    fn_bb_u4(meta, static_cast<std::uint32_t>(u8_size));
+    fn_bb_u4(meta, static_cast<std::uint32_t>(u8_size >> 32));
     std::copy(meta.vec.begin(), meta.vec.end(),
               dir.vec.begin() + kst_base + 64);
   };
@@ -579,32 +593,38 @@ auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
   push_entry(fn_ascii16(str_name2), 2, 0xFFFFFFFF, ku4_b_start,
              sp_data2.size());
   while (dir.vec.size() < kStSector) {
-    dir.u4(0);
+    fn_bb_u4(dir, 0);
   }
-  const std::vector<std::byte> vec_dir{dir.take()};
+  const std::vector<std::byte> vec_dir{fn_bb_take(dir)};
 
   ByteBuilder head;
   const std::array<std::uint8_t, 8> karr_sig{0xD0, 0xCF, 0x11, 0xE0,
                                              0xA1, 0xB1, 0x1A, 0xE1};
   for (const std::uint8_t u1_b : karr_sig) {
-    head.u1(u1_b);
+    fn_bb_u1(head, u1_b);
   }
   head.vec.resize(28);
-  head.u1(0xFE).u1(0xFF);
-  head.u2(9).u2(6);
+  fn_bb_u1(head, 0xFE);
+  fn_bb_u1(head, 0xFF);
+  fn_bb_u2(head, 9);
+  fn_bb_u2(head, 6);
   head.vec.resize(44);
-  head.u4(1).u4(1);
+  fn_bb_u4(head, 1);
+  fn_bb_u4(head, 1);
   head.vec.resize(60);
-  head.u4(ku4End);
+  fn_bb_u4(head, ku4End);
   head.vec.resize(68);
-  head.u4(ku4End).u4(0);
+  fn_bb_u4(head, ku4End);
+  fn_bb_u4(head, 0);
   head.vec.resize(76);
-  head.u4(0);
+  fn_bb_u4(head, 0);
   head.vec.resize(512);
-  const std::vector<std::byte> vec_head{head.take()};
+  const std::vector<std::byte> vec_head{fn_bb_take(head)};
 
   ByteBuilder out;
-  out.raw(vec_head).raw(vec_fat).raw(vec_dir);
+  fn_bb_raw(out, vec_head);
+  fn_bb_raw(out, vec_fat);
+  fn_bb_raw(out, vec_dir);
   auto fn_pad = [&](std::span<const std::byte> sp_tail,
                     std::size_t st_len) {
     std::vector<std::byte> vec_sec{
@@ -612,7 +632,7 @@ auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
         sp_tail.begin() +
             static_cast<std::ptrdiff_t>(std::min(sp_tail.size(), st_len))};
     vec_sec.resize(st_len, std::byte{0});
-    out.raw(vec_sec);
+    fn_bb_raw(out, vec_sec);
   };
   for (std::size_t st_i{0}; st_i < kst_a; ++st_i) {
     fn_pad(sp_data1.subspan(st_i * kStSector), kStSector);
@@ -620,7 +640,7 @@ auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
   for (std::size_t st_i{0}; st_i < kst_b; ++st_i) {
     fn_pad(sp_data2.subspan(st_i * kStSector), kStSector);
   }
-  return out.take();
+  return fn_bb_take(out);
 }
 
 
@@ -842,27 +862,27 @@ auto corpus_xl_entry(const std::string& str_s, std::size_t st_runs)
   }
   const bool b_rich{st_runs > 0};
   ByteBuilder bb_entry;
-  bb_entry
-      .u2(static_cast<std::uint16_t>(str16_s.size()))
-      .u1(static_cast<std::uint8_t>(b_rich ? 0x08 : 0x00) |
-          static_cast<std::uint8_t>(b_latin1 ? 0x00 : 0x01));
+  fn_bb_u2(bb_entry, static_cast<std::uint16_t>(str16_s.size()));
+  fn_bb_u1(bb_entry, static_cast<std::uint8_t>(b_rich ? 0x08 : 0x00) |
+                         static_cast<std::uint8_t>(b_latin1 ? 0x00 : 0x01));
   if (b_rich) {
-    bb_entry.u2(static_cast<std::uint16_t>(st_runs));
+    fn_bb_u2(bb_entry, static_cast<std::uint16_t>(st_runs));
   }
   if (b_latin1) {
     for (const char16_t u2_ch : str16_s) {
-      bb_entry.u1(static_cast<std::uint8_t>(u2_ch));
+      fn_bb_u1(bb_entry, static_cast<std::uint8_t>(u2_ch));
     }
   } else {
-    bb_entry.utf16(str16_s);
+    fn_bb_utf16(bb_entry, str16_s);
   }
   if (b_rich) {
     const std::size_t kst_run_len{str16_s.size() / st_runs};
     for (std::size_t st_r{0}; st_r < st_runs; ++st_r) {
-      bb_entry.u2(static_cast<std::uint16_t>(st_r * kst_run_len)).u2(1);
+      fn_bb_u2(bb_entry, static_cast<std::uint16_t>(st_r * kst_run_len));
+      fn_bb_u2(bb_entry, 1);
     }
   }
-  return bb_entry.take();
+  return fn_bb_take(bb_entry);
 }
 
 auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
@@ -876,9 +896,8 @@ auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
   if (b_text_shape) {
     const std::vector<std::string> vec_sst{corpus_strings(params, b_rich)};
     ByteBuilder body;
-    body.u4(static_cast<std::uint32_t>(
-               params.st_rows * params.st_cols))
-        .u4(static_cast<std::uint32_t>(vec_sst.size()));
+    fn_bb_u4(body, static_cast<std::uint32_t>(params.st_rows * params.st_cols));
+    fn_bb_u4(body, static_cast<std::uint32_t>(vec_sst.size()));
     const std::size_t kst_first_cap{kStRecBodyMax - 8};
     for (std::size_t st_i{0}; st_i < vec_sst.size(); ++st_i) {
       const std::vector<std::byte> vec_entry{
@@ -887,14 +906,14 @@ auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
                                                      : kStRecBodyMax};
       if (body.vec.size() + vec_entry.size() > kst_cap) {
         vec_sst_recs.push_back(
-            rec(vec_sst_recs.empty() ? 0x00FC : 0x003C, body.take()));
+            rec(vec_sst_recs.empty() ? 0x00FC : 0x003C, fn_bb_take(body)));
         body = ByteBuilder{};
       }
-      body.raw(vec_entry);
+      fn_bb_raw(body, vec_entry);
     }
     if (!body.vec.empty()) {
       vec_sst_recs.push_back(
-          rec(vec_sst_recs.empty() ? 0x00FC : 0x003C, body.take()));
+          rec(vec_sst_recs.empty() ? 0x00FC : 0x003C, fn_bb_take(body)));
     }
   }
   std::size_t st_sst_bytes{0};
@@ -906,17 +925,17 @@ auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
   for (const CorpusCell& cell : corpus_cells(e_shape, params)) {
     ByteBuilder one;
     if (cell.b_text) {
-      one.u2(static_cast<std::uint16_t>(cell.u4_row))
-          .u2(static_cast<std::uint16_t>(cell.u4_col))
-          .u2(0)
-          .u4(static_cast<std::uint32_t>(cell.st_sst));
-      vec_cell_recs.push_back(rec(0x00FD, one.take()));
+      fn_bb_u2(one, static_cast<std::uint16_t>(cell.u4_row));
+      fn_bb_u2(one, static_cast<std::uint16_t>(cell.u4_col));
+      fn_bb_u2(one, 0);
+      fn_bb_u4(one, static_cast<std::uint32_t>(cell.st_sst));
+      vec_cell_recs.push_back(rec(0x00FD, fn_bb_take(one)));
     } else {
-      one.u2(static_cast<std::uint16_t>(cell.u4_row))
-          .u2(static_cast<std::uint16_t>(cell.u4_col))
-          .u2(0)
-          .f8(cell.fp8_value);
-      vec_cell_recs.push_back(rec(0x0203, one.take()));
+      fn_bb_u2(one, static_cast<std::uint16_t>(cell.u4_row));
+      fn_bb_u2(one, static_cast<std::uint16_t>(cell.u4_col));
+      fn_bb_u2(one, 0);
+      fn_bb_f8(one, cell.fp8_value);
+      vec_cell_recs.push_back(rec(0x0203, fn_bb_take(one)));
     }
   }
 

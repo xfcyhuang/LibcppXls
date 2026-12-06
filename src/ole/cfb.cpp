@@ -29,18 +29,19 @@ auto dir_entry(std::u16string_view str16_name, std::uint8_t u1_type,
                std::uint64_t u8_size) -> std::vector<std::byte> {
   OutBytes ent;
   for (const char16_t ch : str16_name) {
-    ent.u2(static_cast<std::uint16_t>(ch));
+    core::u2_put(ent, static_cast<std::uint16_t>(ch));
   }
-  ent.u2(0);
+  core::u2_put(ent, 0);
   ent.vec.resize(kst_dir_name_area);
-  ent.u2(static_cast<std::uint16_t>((str16_name.size() + 1) * 2))
-      .u1(u1_type)
-      .u1(1)
-      .u4(ku4Free)
-      .u4(ku4Free)
-      .u4(u4_child);
+  core::u2_put(ent, static_cast<std::uint16_t>((str16_name.size() + 1) * 2));
+  core::u1_put(ent, u1_type);
+  core::u1_put(ent, 1);
+  core::u4_put(ent, ku4Free);
+  core::u4_put(ent, ku4Free);
+  core::u4_put(ent, u4_child);
   ent.vec.resize(kst_dir_start_field);
-  ent.u4(u4_start).u8(u8_size);
+  core::u4_put(ent, u4_start);
+  core::u8_put(ent, u8_size);
   ent.vec.resize(kStDirEntry);
   return std::move(ent.vec);
 }
@@ -127,21 +128,22 @@ auto build_cfb(std::string_view str_stream_name,
   }
 
   OutBytes dir;
-  dir.bytes(dir_entry(u"Root Entry", 5, 1,
-                      b_mini ? ku4_store_start : ku4End,
-                      b_mini ? kst_store * kStSector : 0));
-  dir.bytes(dir_entry(str16_name, 2, ku4Free,
-                      b_mini ? 0U : ku4_store_start, kst_stream));
-  dir.pad_to(kst_dir * kStSector);
+  core::bytes_put(dir, dir_entry(u"Root Entry", 5, 1,
+                                 b_mini ? ku4_store_start : ku4End,
+                                 b_mini ? kst_store * kStSector : 0));
+  core::bytes_put(dir, dir_entry(str16_name, 2, ku4Free,
+                                 b_mini ? 0U : ku4_store_start, kst_stream));
+  core::pad_to(dir, kst_dir * kStSector);
 
   std::vector<std::byte> vec_minifat;
   if (kst_minifat > 0) {
     OutBytes mini;
     for (std::size_t st_i{0}; st_i < kst_mini; ++st_i) {
-      mini.u4(st_i + 1 < kst_mini ? static_cast<std::uint32_t>(st_i + 1)
-                                  : ku4End);
+      core::u4_put(mini, st_i + 1 < kst_mini
+                         ? static_cast<std::uint32_t>(st_i + 1)
+                         : ku4End);
     }
-    mini.pad_to(kst_minifat * kStSector);
+    core::pad_to(mini, kst_minifat * kStSector);
     vec_minifat = std::move(mini.vec);
   }
 
@@ -149,25 +151,32 @@ auto build_cfb(std::string_view str_stream_name,
   const std::array<std::uint8_t, 8> karr_sig{0xD0, 0xCF, 0x11, 0xE0,
                                              0xA1, 0xB1, 0x1A, 0xE1};
   for (const std::uint8_t u1_b : karr_sig) {
-    head.u1(u1_b);
+    core::u1_put(head, u1_b);
   }
   head.vec.resize(24);
-  head.u2(0x003E).u2(0x0003).u1(0xFE).u1(0xFF).u2(9).u2(6);
+  core::u2_put(head, 0x003E);
+  core::u2_put(head, 0x0003);
+  core::u1_put(head, 0xFE);
+  core::u1_put(head, 0xFF);
+  core::u2_put(head, 9);
+  core::u2_put(head, 6);
   head.vec.resize(44);
-  head.u4(static_cast<std::uint32_t>(kst_fat)).u4(ku4_dir_start);
-  head.u4(0).u4(4096);
-  head.u4(kst_minifat > 0 ? ku4_minifat_start : ku4End)
-      .u4(static_cast<std::uint32_t>(kst_minifat));
+  core::u4_put(head, static_cast<std::uint32_t>(kst_fat));
+  core::u4_put(head, ku4_dir_start);
+  core::u4_put(head, 0);
+  core::u4_put(head, 4096);
+  core::u4_put(head, kst_minifat > 0 ? ku4_minifat_start : ku4End);
+  core::u4_put(head, static_cast<std::uint32_t>(kst_minifat));
   head.vec.resize(68);
-  head.u4(kst_difat > 0 ? ku4_difat_start : ku4End);
-  head.u4(static_cast<std::uint32_t>(kst_difat));
+  core::u4_put(head, kst_difat > 0 ? ku4_difat_start : ku4End);
+  core::u4_put(head, static_cast<std::uint32_t>(kst_difat));
   const std::size_t kst_head_difat{std::min(kst_fat, kst_difat_in_header)};
   for (std::size_t st_i{0}; st_i < kst_difat_in_header; ++st_i) {
-    head.u4(st_i < kst_head_difat
-                ? ku4_fat_start + static_cast<std::uint32_t>(st_i)
-                : ku4Free);
+    core::u4_put(head, st_i < kst_head_difat
+                       ? ku4_fat_start + static_cast<std::uint32_t>(st_i)
+                       : ku4Free);
   }
-  head.pad_to(kStSector);
+  core::pad_to(head, kStSector);
 
   std::vector<std::byte> vec_difat;
   if (kst_difat > 0) {
@@ -178,38 +187,38 @@ auto build_cfb(std::string_view str_stream_name,
       const std::size_t kst_take{
           std::min(kst_fat - kst_first, kst_difat_per_sector)};
       for (std::size_t st_j{0}; st_j < kst_difat_per_sector; ++st_j) {
-        dif.u4(st_j < kst_take
-                   ? ku4_fat_start +
-                         static_cast<std::uint32_t>(kst_first + st_j)
-                   : ku4Free);
+        core::u4_put(dif, st_j < kst_take
+                            ? ku4_fat_start +
+                                     static_cast<std::uint32_t>(kst_first + st_j)
+                            : ku4Free);
       }
-      dif.u4(st_i + 1 < kst_difat
-                 ? ku4_difat_start + static_cast<std::uint32_t>(st_i + 1)
-                 : ku4End);
+      core::u4_put(dif, st_i + 1 < kst_difat
+                        ? ku4_difat_start + static_cast<std::uint32_t>(st_i + 1)
+                        : ku4End);
     }
     vec_difat = std::move(dif.vec);
   }
 
   OutBytes fat_bytes;
   for (const std::uint32_t u4_entry : vec_fat) {
-    fat_bytes.u4(u4_entry);
+    core::u4_put(fat_bytes, u4_entry);
   }
 
   const std::size_t kst_total{
       512 * (1 + kst_dir + kst_minifat + kst_store + kst_difat + kst_fat)};
   OutBytes out;
   out.vec.reserve(kst_total);
-  out.bytes(head.vec)
-      .bytes(dir.vec)
-      .bytes(vec_minifat);
+  core::bytes_put(out, head.vec);
+  core::bytes_put(out, dir.vec);
+  core::bytes_put(out, vec_minifat);
   const std::size_t kst_store_base{out.vec.size()};
-  out.bytes(vec_stream);
+  core::bytes_put(out, vec_stream);
   if (b_mini) {
-    out.pad_to(kst_store_base + kst_mini_bytes);
+    core::pad_to(out, kst_store_base + kst_mini_bytes);
   }
-  out.pad_to(kst_store_base + kst_store * kStSector);
-  out.bytes(vec_difat)
-      .bytes(fat_bytes.vec);
+  core::pad_to(out, kst_store_base + kst_store * kStSector);
+  core::bytes_put(out, vec_difat);
+  core::bytes_put(out, fat_bytes.vec);
   return std::move(out.vec);
 }
 

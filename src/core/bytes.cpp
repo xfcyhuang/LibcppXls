@@ -51,51 +51,46 @@ auto f8_at(std::span<const std::byte> sp, std::size_t st_off) -> double {
   return std::bit_cast<double>(u8_at(sp, st_off));
 }
 
-auto OutBytes::u1(std::uint8_t u1_v) -> OutBytes& {
-  vec.push_back(static_cast<std::byte>(u1_v));
-  return *this;
+auto u1_put(OutBytes& ob, std::uint8_t u1_v) -> void {
+  ob.vec.push_back(static_cast<std::byte>(u1_v));
 }
 
-auto OutBytes::u2(std::uint16_t u2_v) -> OutBytes& {
-  return bytes(fn_store_le(u2_v));
+auto u2_put(OutBytes& ob, std::uint16_t u2_v) -> void {
+  bytes_put(ob, fn_store_le(u2_v));
 }
 
-auto OutBytes::u4(std::uint32_t u4_v) -> OutBytes& {
-  return bytes(fn_store_le(u4_v));
+auto u4_put(OutBytes& ob, std::uint32_t u4_v) -> void {
+  bytes_put(ob, fn_store_le(u4_v));
 }
 
-auto OutBytes::u8(std::uint64_t u8_v) -> OutBytes& {
-  return bytes(fn_store_le(u8_v));
+auto u8_put(OutBytes& ob, std::uint64_t u8_v) -> void {
+  bytes_put(ob, fn_store_le(u8_v));
 }
 
-auto OutBytes::f8(double fp8_v) -> OutBytes& {
-  return u8(std::bit_cast<std::uint64_t>(fp8_v));
+auto f8_put(OutBytes& ob, double fp8_v) -> void {
+  u8_put(ob, std::bit_cast<std::uint64_t>(fp8_v));
 }
 
-auto OutBytes::raw(std::string_view str_v) -> OutBytes& {
+auto raw_put(OutBytes& ob, std::string_view str_v) -> void {
   for (const char ch : str_v) {
-    vec.push_back(static_cast<std::byte>(ch));
+    ob.vec.push_back(static_cast<std::byte>(ch));
   }
-  return *this;
 }
 
-auto OutBytes::u16s(std::u16string_view str16_v) -> OutBytes& {
+auto u16s_put(OutBytes& ob, std::u16string_view str16_v) -> void {
   for (const char16_t ch : str16_v) {
-    u2(static_cast<std::uint16_t>(ch));
+    u2_put(ob, static_cast<std::uint16_t>(ch));
   }
-  return *this;
 }
 
-auto OutBytes::bytes(std::span<const std::byte> sp) -> OutBytes& {
-  vec.insert(vec.end(), sp.begin(), sp.end());
-  return *this;
+auto bytes_put(OutBytes& ob, std::span<const std::byte> sp) -> void {
+  ob.vec.insert(ob.vec.end(), sp.begin(), sp.end());
 }
 
-auto OutBytes::pad_to(std::size_t st_len) -> OutBytes& {
-  while (vec.size() < st_len) {
-    vec.push_back(static_cast<std::byte>(0));
+auto pad_to(OutBytes& ob, std::size_t st_len) -> void {
+  while (ob.vec.size() < st_len) {
+    ob.vec.push_back(static_cast<std::byte>(0));
   }
-  return *this;
 }
 
 }

@@ -474,19 +474,19 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
                                fn_crc(item.str_data),
                                static_cast<std::uint32_t>(sp_payload.size()),
                                static_cast<std::uint32_t>(item.str_data.size())});
-    out.u4(0x04034B50)
-        .u2(20)
-        .u2(0)
-        .u2(vec_meta.back().u2_method)
-        .u2(kU2DosTime)
-        .u2(kU2DosDate)
-        .u4(vec_meta.back().u4_crc)
-        .u4(vec_meta.back().u4_comp)
-        .u4(vec_meta.back().u4_uncomp)
-        .u2(static_cast<std::uint16_t>(item.str_name.size()))
-        .u2(0);
-    out.raw(item.str_name);
-    out.bytes(sp_payload);
+    core::u4_put(out, 0x04034B50);
+    core::u2_put(out, 20);
+    core::u2_put(out, 0);
+    core::u2_put(out, vec_meta.back().u2_method);
+    core::u2_put(out, kU2DosTime);
+    core::u2_put(out, kU2DosDate);
+    core::u4_put(out, vec_meta.back().u4_crc);
+    core::u4_put(out, vec_meta.back().u4_comp);
+    core::u4_put(out, vec_meta.back().u4_uncomp);
+    core::u2_put(out, static_cast<std::uint16_t>(item.str_name.size()));
+    core::u2_put(out, 0);
+    core::raw_put(out, item.str_name);
+    core::bytes_put(out, sp_payload);
   }
   const std::size_t st_central_off{out.vec.size()};
   if (st_central_off > u8_field_max) {
@@ -495,37 +495,37 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
   for (std::size_t st_i{0}; st_i < vec_items.size(); ++st_i) {
     const ZipItem& item{vec_items[st_i]};
     const ZipMeta& meta{vec_meta[st_i]};
-    out.u4(0x02014B50)
-        .u2(20)
-        .u2(20)
-        .u2(0)
-        .u2(meta.u2_method)
-        .u2(kU2DosTime)
-        .u2(kU2DosDate)
-        .u4(meta.u4_crc)
-        .u4(meta.u4_comp)
-        .u4(meta.u4_uncomp)
-        .u2(static_cast<std::uint16_t>(item.str_name.size()))
-        .u2(0)
-        .u2(0)
-        .u2(0)
-        .u2(0)
-        .u4(0)
-        .u4(static_cast<std::uint32_t>(meta.st_off));
-    out.raw(item.str_name);
+    core::u4_put(out, 0x02014B50);
+    core::u2_put(out, 20);
+    core::u2_put(out, 20);
+    core::u2_put(out, 0);
+    core::u2_put(out, meta.u2_method);
+    core::u2_put(out, kU2DosTime);
+    core::u2_put(out, kU2DosDate);
+    core::u4_put(out, meta.u4_crc);
+    core::u4_put(out, meta.u4_comp);
+    core::u4_put(out, meta.u4_uncomp);
+    core::u2_put(out, static_cast<std::uint16_t>(item.str_name.size()));
+    core::u2_put(out, 0);
+    core::u2_put(out, 0);
+    core::u2_put(out, 0);
+    core::u2_put(out, 0);
+    core::u4_put(out, 0);
+    core::u4_put(out, static_cast<std::uint32_t>(meta.st_off));
+    core::raw_put(out, item.str_name);
   }
   const std::size_t st_central_size{out.vec.size() - st_central_off};
   if (st_central_size > u8_field_max) {
     return fn_zip_fail("zip directory too large");
   }
-  out.u4(0x06054B50)
-      .u2(0)
-      .u2(0)
-      .u2(static_cast<std::uint16_t>(vec_items.size()))
-      .u2(static_cast<std::uint16_t>(vec_items.size()))
-      .u4(static_cast<std::uint32_t>(st_central_size))
-      .u4(static_cast<std::uint32_t>(st_central_off))
-      .u2(0);
+  core::u4_put(out, 0x06054B50);
+  core::u2_put(out, 0);
+  core::u2_put(out, 0);
+  core::u2_put(out, static_cast<std::uint16_t>(vec_items.size()));
+  core::u2_put(out, static_cast<std::uint16_t>(vec_items.size()));
+  core::u4_put(out, static_cast<std::uint32_t>(st_central_size));
+  core::u4_put(out, static_cast<std::uint32_t>(st_central_off));
+  core::u2_put(out, 0);
   return std::move(out.vec);
 }
 

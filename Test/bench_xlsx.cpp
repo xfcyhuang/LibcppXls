@@ -60,25 +60,20 @@ struct CopyPool {
   std::vector<std::byte> vec_file;
   std::vector<std::vector<std::byte>> vec_copies;
   std::size_t st_next{0};
-
-  CopyPool(std::vector<std::byte> vec_in, std::size_t st_rounds)
-      : vec_file{std::move(vec_in)} {
-    refill(st_rounds);
-  }
-
-  auto refill(std::size_t st_rounds) -> void {
-    vec_copies.assign(st_rounds + 1, vec_file);
-    st_next = 0;
-  }
-
-  auto take() -> std::vector<std::byte> {
-    if (st_next >= vec_copies.size()) {
-      std::println("copy pool exhausted");
-      std::exit(1);
-    }
-    return std::move(vec_copies[st_next++]);
-  }
 };
+
+auto fn_pool_refill(CopyPool& pool, std::size_t st_rounds) -> void {
+  pool.vec_copies.assign(st_rounds + 1, pool.vec_file);
+  pool.st_next = 0;
+}
+
+[[nodiscard]] auto fn_pool_take(CopyPool& pool) -> std::vector<std::byte> {
+  if (pool.st_next >= pool.vec_copies.size()) {
+    std::println("copy pool exhausted");
+    std::exit(1);
+  }
+  return std::move(pool.vec_copies[pool.st_next++]);
+}
 
 struct XlsxTimes {
   double fp_ms_container{0};
@@ -126,11 +121,13 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
                        std::size_t st_rounds) -> XlsxTimes {
   XlsxTimes out;
   out.st_cells = corpus_cells(e_shape, params).size();
-  CopyPool pool{make_corpus_xlsx(e_shape, params), st_rounds};
+  CopyPool pool{};
+  pool.vec_file = make_corpus_xlsx(e_shape, params);
+  fn_pool_refill(pool, st_rounds);
   out.st_zip_bytes = pool.vec_file.size();
 
   out.fp_ms_container = best_of(st_rounds, [&](double* fp_sink) {
-    auto res_zf{cppxls::xlsx::zip_open_owned(pool.take())};
+    auto res_zf{cppxls::xlsx::zip_open_owned(fn_pool_take(pool))};
     if (!res_zf) {
       std::println("zip open failed: {}", res_zf.error().str_message);
       std::exit(1);
@@ -142,9 +139,9 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
-  pool.refill(st_rounds);
+  fn_pool_refill(pool, st_rounds);
   out.fp_ms_xml_pass = best_of(st_rounds, [&](double* fp_sink) {
-    auto res_zf{cppxls::xlsx::zip_open_owned(pool.take())};
+    auto res_zf{cppxls::xlsx::zip_open_owned(fn_pool_take(pool))};
     if (!res_zf) {
       std::exit(1);
     }
@@ -174,10 +171,10 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
-  pool.refill(st_rounds);
+  fn_pool_refill(pool, st_rounds);
   out.fp_ms_open = best_of(st_rounds, [&](double* fp_sink) {
     auto res_wb{cppxls::xlsx::open_xlsx_owned(
-        pool.take(), cppxls::core::OpenMode::eFull, {})};
+        fn_pool_take(pool), cppxls::core::OpenMode::eFull, {})};
     if (!res_wb) {
       std::println("open failed: {}", res_wb.error().str_message);
       std::exit(1);
@@ -217,9 +214,9 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
-  pool.refill(st_rounds);
+  fn_pool_refill(pool, st_rounds);
   out.fp_ms_seq_open = best_of(st_rounds, [&](double* fp_sink) {
-    auto res_seq{cppxls::xlsx::seq_open_owned(pool.take(), {})};
+    auto res_seq{cppxls::xlsx::seq_open_owned(fn_pool_take(pool), {})};
     if (!res_seq) {
       std::println("seq open failed: {}", res_seq.error().str_message);
       std::exit(1);
@@ -229,9 +226,9 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
-  pool.refill(st_rounds);
+  fn_pool_refill(pool, st_rounds);
   out.fp_ms_seq_pass = best_of(st_rounds, [&](double* fp_sink) {
-    auto res_seq{cppxls::xlsx::seq_open_owned(pool.take(), {})};
+    auto res_seq{cppxls::xlsx::seq_open_owned(fn_pool_take(pool), {})};
     if (!res_seq) {
       std::exit(1);
     }
@@ -297,11 +294,13 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
     std::println("corpus xls make failed: {}", res_file.error().str_message);
     std::exit(1);
   }
-  CopyPool pool{std::move(*res_file), st_rounds};
+  CopyPool pool{};
+  pool.vec_file = std::move(*res_file);
+  fn_pool_refill(pool, st_rounds);
   out.st_ole_bytes = pool.vec_file.size();
 
   out.fp_ms_container = best_of(st_rounds, [&](double* fp_sink) {
-    const auto res_ole{cppxls::ole::open_owned(pool.take())};
+    const auto res_ole{cppxls::ole::open_owned(fn_pool_take(pool))};
     if (!res_ole) {
       std::exit(1);
     }
@@ -314,9 +313,9 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
-  pool.refill(st_rounds);
+  fn_pool_refill(pool, st_rounds);
   out.fp_ms_scan_pass = best_of(st_rounds, [&](double* fp_sink) {
-    const auto res_ole{cppxls::ole::open_owned(pool.take())};
+    const auto res_ole{cppxls::ole::open_owned(fn_pool_take(pool))};
     if (!res_ole) {
       std::exit(1);
     }
@@ -330,10 +329,10 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
     }
   });
 
-  pool.refill(st_rounds);
+  fn_pool_refill(pool, st_rounds);
   const auto fn_open_tick = [&](cppxls::core::OpenMode e_mode,
                                 double* fp_sink) {
-    const auto res_wb{cppxls::xls::open_workbook_owned(pool.take(), e_mode)};
+    const auto res_wb{cppxls::xls::open_workbook_owned(fn_pool_take(pool), e_mode)};
     if (!res_wb) {
       std::println("xls open failed: {}", res_wb.error().str_message);
       std::exit(1);
@@ -346,7 +345,7 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
     fn_open_tick(cppxls::core::OpenMode::eFull, fp_sink);
   });
 
-  pool.refill(st_rounds);
+  fn_pool_refill(pool, st_rounds);
   out.fp_ms_open_fast = best_of(st_rounds, [&](double* fp_sink) {
     fn_open_tick(cppxls::core::OpenMode::eFastRead, fp_sink);
   });

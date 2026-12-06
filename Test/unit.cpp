@@ -17,6 +17,13 @@ using cppxls::test::bof_sheet;
 using cppxls::test::boundsheet;
 using cppxls::test::default_spec;
 using cppxls::test::eof_rec;
+using cppxls::test::fn_bb_f8;
+using cppxls::test::fn_bb_raw;
+using cppxls::test::fn_bb_take;
+using cppxls::test::fn_bb_u1;
+using cppxls::test::fn_bb_u2;
+using cppxls::test::fn_bb_u4;
+using cppxls::test::fn_bb_utf16;
 using cppxls::test::join;
 using cppxls::test::make_ole;
 using cppxls::test::rec;
@@ -93,8 +100,13 @@ auto sheet_cell(const cppxls::core::Worksheet& ws, std::uint32_t u4_row,
 }
 
 auto case_label_oob() -> int {
-  const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0204, ByteBuilder().u2(0).u2(0).u2(0).u2(0).take())}))};
+  ByteBuilder bb_label;
+  fn_bb_u2(bb_label, 0);
+  fn_bb_u2(bb_label, 0);
+  fn_bb_u2(bb_label, 0);
+  fn_bb_u2(bb_label, 0);
+  const std::vector<std::byte> vec_stream{
+      globals_then(join({bof_sheet(), rec(0x0204, fn_bb_take(bb_label))}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -116,14 +128,15 @@ auto case_label_oob() -> int {
 auto case_font_oob() -> int {
   ByteBuilder font;
   for (std::size_t st_i{0}; st_i < 7; ++st_i) {
-    font.u2(0);
+    fn_bb_u2(font, 0);
   }
-  font.u1(100).u1(1);
+  fn_bb_u1(font, 100);
+  fn_bb_u1(font, 1);
   for (std::size_t st_i{0}; st_i < 100; ++st_i) {
-    font.u1(0);
+    fn_bb_u1(font, 0);
   }
   const std::vector<std::byte> vec_stream{
-      join({bof_globals(), pad_rec(kStPad), rec(0x0231, font.take())})};
+      join({bof_globals(), pad_rec(kStPad), rec(0x0231, fn_bb_take(font))})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -139,12 +152,16 @@ auto case_font_oob() -> int {
 
 auto case_boundsheet_oob() -> int {
   ByteBuilder bs;
-  bs.u4(0).u1(0).u1(0).u1(100).u1(1);
+  fn_bb_u4(bs, 0);
+  fn_bb_u1(bs, 0);
+  fn_bb_u1(bs, 0);
+  fn_bb_u1(bs, 100);
+  fn_bb_u1(bs, 1);
   for (std::size_t st_i{0}; st_i < 100; ++st_i) {
-    bs.u1(0);
+    fn_bb_u1(bs, 0);
   }
   const std::vector<std::byte> vec_stream{
-      join({bof_globals(), pad_rec(kStPad), rec(0x0085, bs.take())})};
+      join({bof_globals(), pad_rec(kStPad), rec(0x0085, fn_bb_take(bs))})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -159,12 +176,14 @@ auto case_boundsheet_oob() -> int {
 
 auto case_format_oob() -> int {
   ByteBuilder fmt;
-  fmt.u2(0).u2(100).u1(1);
+  fn_bb_u2(fmt, 0);
+  fn_bb_u2(fmt, 100);
+  fn_bb_u1(fmt, 1);
   for (std::size_t st_i{0}; st_i < 100; ++st_i) {
-    fmt.u1(0);
+    fn_bb_u1(fmt, 0);
   }
   const std::vector<std::byte> vec_stream{
-      join({bof_globals(), pad_rec(kStPad), rec(0x041E, fmt.take())})};
+      join({bof_globals(), pad_rec(kStPad), rec(0x041E, fn_bb_take(fmt))})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -179,12 +198,18 @@ auto case_format_oob() -> int {
 
 auto case_sst_cont_flag() -> int {
   ByteBuilder sst;
-  sst.u4(1).u4(1).u2(8).u1(0).raw("ABCD");
+  fn_bb_u4(sst, 1);
+  fn_bb_u4(sst, 1);
+  fn_bb_u2(sst, 8);
+  fn_bb_u1(sst, 0);
+  fn_bb_raw(sst, "ABCD");
   ByteBuilder cont;
-  cont.u1(0x08).raw("EFGH");
+  fn_bb_u1(cont, 0x08);
+  fn_bb_raw(cont, "EFGH");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
-       rec(0x003C, cont.take()), eof_rec()})};
+      {bof_globals(), pad_rec(kStPad), boundsheet(4229),
+       rec(0x00FC, fn_bb_take(sst)), rec(0x003C, fn_bb_take(cont)),
+       eof_rec()})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -200,7 +225,11 @@ auto case_sst_cont_flag() -> int {
 
 auto case_dir_surrogate() -> int {
   cppxls::test::OleSpec spec{default_spec()};
-  spec.vec_extra_name = ByteBuilder().u2(0xD801).u2(0xDC02).u2(0).take();
+  ByteBuilder bb_name;
+  fn_bb_u2(bb_name, 0xD801);
+  fn_bb_u2(bb_name, 0xDC02);
+  fn_bb_u2(bb_name, 0);
+  spec.vec_extra_name = fn_bb_take(bb_name);
   const std::vector<std::byte> vec_ole{
       make_ole(bof_globals(), spec)};
   auto res{cppxls::ole::open_buffer(vec_ole)};
@@ -225,9 +254,15 @@ auto case_formula_nan() -> int {
   const double kFpNan{
       std::bit_cast<double>(std::uint64_t{0xFFFF8000DEADBEEFULL})};
   ByteBuilder formula;
-  formula.u2(0).u2(0).u2(0).f8(kFpNan).u2(0).u4(0).u2(0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_f8(formula, kFpNan);
+  fn_bb_u2(formula, 0);
+  fn_bb_u4(formula, 0);
+  fn_bb_u2(formula, 0);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0006, formula.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0006, fn_bb_take(formula)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -268,12 +303,19 @@ auto case_masked_error() -> int {
 
 auto case_dims_extent() -> int {
   ByteBuilder dims;
-  dims.u4(0).u4(5).u2(0).u2(3).u2(0);
+  fn_bb_u4(dims, 0);
+  fn_bb_u4(dims, 5);
+  fn_bb_u2(dims, 0);
+  fn_bb_u2(dims, 3);
+  fn_bb_u2(dims, 0);
   ByteBuilder number;
-  number.u2(0).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_f8(number, 1.5);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0200, dims.take()), rec(0x0203, number.take()),
-       eof_rec()}))};
+      {bof_sheet(), rec(0x0200, fn_bb_take(dims)),
+       rec(0x0203, fn_bb_take(number)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -293,13 +335,14 @@ auto case_dims_extent() -> int {
 
 auto case_grid_sparse() -> int {
   ByteBuilder mul;
-  mul.u2(99).u2(0);
+  fn_bb_u2(mul, 99);
+  fn_bb_u2(mul, 0);
   for (std::size_t st_i{0}; st_i < 256; ++st_i) {
-    mul.u2(0);
+    fn_bb_u2(mul, 0);
   }
-  mul.u2(255);
-  const std::vector<std::byte> vec_stream{
-      globals_then(join({bof_sheet(), rec(0x00BE, mul.take()), eof_rec()}))};
+  fn_bb_u2(mul, 255);
+  const std::vector<std::byte> vec_stream{globals_then(join(
+      {bof_sheet(), rec(0x00BE, fn_bb_take(mul)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -323,12 +366,19 @@ auto case_grid_sparse() -> int {
 
 auto case_merged_underflow() -> int {
   ByteBuilder anchor;
-  anchor.u2(2).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(anchor, 2);
+  fn_bb_u2(anchor, 0);
+  fn_bb_u2(anchor, 0);
+  fn_bb_f8(anchor, 1.5);
   ByteBuilder merged;
-  merged.u2(1).u2(2).u2(0).u2(0).u2(1);
+  fn_bb_u2(merged, 1);
+  fn_bb_u2(merged, 2);
+  fn_bb_u2(merged, 0);
+  fn_bb_u2(merged, 0);
+  fn_bb_u2(merged, 1);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0203, anchor.take()), rec(0x00E5, merged.take()),
-       eof_rec()}))};
+      {bof_sheet(), rec(0x0203, fn_bb_take(anchor)),
+       rec(0x00E5, fn_bb_take(merged)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -353,9 +403,12 @@ auto case_merged_underflow() -> int {
 
 auto case_bof_check() -> int {
   ByteBuilder number;
-  number.u2(0).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_f8(number, 1.5);
   const std::vector<std::byte> vec_stream{globals_then(
-      join({rec(0x0203, number.take()), eof_rec()}))};
+      join({rec(0x0203, fn_bb_take(number)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -371,14 +424,19 @@ auto case_bof_check() -> int {
 
 auto case_sst_continue_oob() -> int {
   ByteBuilder sst;
-  sst.u4(1).u4(1).u2(2).u1(0).raw("A");
+  fn_bb_u4(sst, 1);
+  fn_bb_u4(sst, 1);
+  fn_bb_u2(sst, 2);
+  fn_bb_u1(sst, 0);
+  fn_bb_raw(sst, "A");
   ByteBuilder c1;
-  c1.u1(0);
+  fn_bb_u1(c1, 0);
   ByteBuilder c2;
-  c2.u1(0).raw("B");
+  fn_bb_u1(c2, 0);
+  fn_bb_raw(c2, "B");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()),
-       rec(0x003C, c1.take()), rec(0x003C, c2.take()), eof_rec(),
+      {bof_globals(), boundsheet(0), rec(0x00FC, fn_bb_take(sst)),
+       rec(0x003C, fn_bb_take(c1)), rec(0x003C, fn_bb_take(c2)), eof_rec(),
        pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -395,12 +453,23 @@ auto case_sst_continue_oob() -> int {
 
 auto case_sst_richrun_continue() -> int {
   ByteBuilder sst;
-  sst.u4(2).u4(2).u2(3).u1(0x08).u2(2).raw("AAA").u2(0).u2(0);
+  fn_bb_u4(sst, 2);
+  fn_bb_u4(sst, 2);
+  fn_bb_u2(sst, 3);
+  fn_bb_u1(sst, 0x08);
+  fn_bb_u2(sst, 2);
+  fn_bb_raw(sst, "AAA");
+  fn_bb_u2(sst, 0);
+  fn_bb_u2(sst, 0);
   ByteBuilder cont;
-  cont.u2(1).u2(1).u2(2).u1(0).raw("BB");
+  fn_bb_u2(cont, 1);
+  fn_bb_u2(cont, 1);
+  fn_bb_u2(cont, 2);
+  fn_bb_u1(cont, 0);
+  fn_bb_raw(cont, "BB");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()),
-       rec(0x003C, cont.take()), eof_rec(), pad_rec(kStPad)})};
+      {bof_globals(), boundsheet(0), rec(0x00FC, fn_bb_take(sst)),
+       rec(0x003C, fn_bb_take(cont)), eof_rec(), pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -417,13 +486,27 @@ auto case_sst_richrun_continue() -> int {
 
 auto case_sst_phonetic_continue() -> int {
   ByteBuilder sst;
-  sst.u4(2).u4(2).u2(3).u1(0x04).u4(8).raw("AAA").u1(0x11).u1(0x22);
+  fn_bb_u4(sst, 2);
+  fn_bb_u4(sst, 2);
+  fn_bb_u2(sst, 3);
+  fn_bb_u1(sst, 0x04);
+  fn_bb_u4(sst, 8);
+  fn_bb_raw(sst, "AAA");
+  fn_bb_u1(sst, 0x11);
+  fn_bb_u1(sst, 0x22);
   ByteBuilder cont;
-  cont.u1(0x33).u1(0x44).u1(0x55).u1(0x66).u1(0x77).u1(0x88);
-  cont.u2(2).u1(0).raw("CC");
+  fn_bb_u1(cont, 0x33);
+  fn_bb_u1(cont, 0x44);
+  fn_bb_u1(cont, 0x55);
+  fn_bb_u1(cont, 0x66);
+  fn_bb_u1(cont, 0x77);
+  fn_bb_u1(cont, 0x88);
+  fn_bb_u2(cont, 2);
+  fn_bb_u1(cont, 0);
+  fn_bb_raw(cont, "CC");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()),
-       rec(0x003C, cont.take()), eof_rec(), pad_rec(kStPad)})};
+      {bof_globals(), boundsheet(0), rec(0x00FC, fn_bb_take(sst)),
+       rec(0x003C, fn_bb_take(cont)), eof_rec(), pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -440,11 +523,17 @@ auto case_sst_phonetic_continue() -> int {
 
 auto case_sst_astral() -> int {
   ByteBuilder sst;
-  sst.u4(2).u4(2);
-  sst.u2(2).u1(0x01).u2(0xD83D).u2(0xDE00);
-  sst.u2(2).u1(0).raw("BB");
+  fn_bb_u4(sst, 2);
+  fn_bb_u4(sst, 2);
+  fn_bb_u2(sst, 2);
+  fn_bb_u1(sst, 0x01);
+  fn_bb_u2(sst, 0xD83D);
+  fn_bb_u2(sst, 0xDE00);
+  fn_bb_u2(sst, 2);
+  fn_bb_u1(sst, 0);
+  fn_bb_raw(sst, "BB");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()), eof_rec(),
+      {bof_globals(), boundsheet(0), rec(0x00FC, fn_bb_take(sst)), eof_rec(),
        pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -463,20 +552,34 @@ auto case_sst_astral() -> int {
 
 auto case_biff5_formula_string() -> int {
   ByteBuilder bof5g;
-  bof5g.u2(0x0500).u2(0x0005);
+  fn_bb_u2(bof5g, 0x0500);
+  fn_bb_u2(bof5g, 0x0005);
   ByteBuilder bof5s;
-  bof5s.u2(0x0500).u2(0x0010);
+  fn_bb_u2(bof5s, 0x0500);
+  fn_bb_u2(bof5s, 0x0010);
   ByteBuilder formula;
-  formula.u2(0).u2(0).u2(0);
-  formula.u1(0).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0xFF).u1(0xFF);
-  formula.u2(0).u4(0).u2(0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u2(formula, 0);
+  fn_bb_u4(formula, 0);
+  fn_bb_u2(formula, 0);
   ByteBuilder str;
-  str.u2(2).raw("AB");
+  fn_bb_u2(str, 2);
+  fn_bb_raw(str, "AB");
   const std::uint32_t ku4_pos{25};
   const std::vector<std::byte> vec_stream{join(
-      {rec(0x0809, bof5g.take()), boundsheet(ku4_pos), eof_rec(),
-       rec(0x0809, bof5s.take()), rec(0x0006, formula.take()),
-       rec(0x0207, str.take()), eof_rec(), pad_rec(kStPad)})};
+      {rec(0x0809, fn_bb_take(bof5g)), boundsheet(ku4_pos), eof_rec(),
+       rec(0x0809, fn_bb_take(bof5s)), rec(0x0006, fn_bb_take(formula)),
+       rec(0x0207, fn_bb_take(str)), eof_rec(), pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -499,9 +602,9 @@ auto case_biff5_formula_string() -> int {
 
 auto case_datemode() -> int {
   ByteBuilder dm;
-  dm.u2(1);
+  fn_bb_u2(dm, 1);
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), rec(0x0022, dm.take()), boundsheet(0), eof_rec(),
+      {bof_globals(), rec(0x0022, fn_bb_take(dm)), boundsheet(0), eof_rec(),
        pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -517,12 +620,19 @@ auto case_datemode() -> int {
 
 auto case_merge_fullcol() -> int {
   ByteBuilder merged;
-  merged.u2(1).u2(0).u2(65535).u2(0).u2(0);
+  fn_bb_u2(merged, 1);
+  fn_bb_u2(merged, 0);
+  fn_bb_u2(merged, 65535);
+  fn_bb_u2(merged, 0);
+  fn_bb_u2(merged, 0);
   ByteBuilder number;
-  number.u2(0).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_f8(number, 1.5);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0203, number.take()), rec(0x00E5, merged.take()),
-       eof_rec()}))};
+      {bof_sheet(), rec(0x0203, fn_bb_take(number)),
+       rec(0x00E5, fn_bb_take(merged)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -546,12 +656,19 @@ auto case_merge_fullcol() -> int {
 
 auto case_merge_fullrow() -> int {
   ByteBuilder merged;
-  merged.u2(1).u2(0).u2(0).u2(0).u2(255);
+  fn_bb_u2(merged, 1);
+  fn_bb_u2(merged, 0);
+  fn_bb_u2(merged, 0);
+  fn_bb_u2(merged, 0);
+  fn_bb_u2(merged, 255);
   ByteBuilder number;
-  number.u2(0).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_f8(number, 1.5);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0203, number.take()), rec(0x00E5, merged.take()),
-       eof_rec()}))};
+      {bof_sheet(), rec(0x0203, fn_bb_take(number)),
+       rec(0x00E5, fn_bb_take(merged)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -575,9 +692,11 @@ auto case_merge_fullrow() -> int {
 
 auto case_blank_cell() -> int {
   ByteBuilder blank;
-  blank.u2(1).u2(2).u2(77);
+  fn_bb_u2(blank, 1);
+  fn_bb_u2(blank, 2);
+  fn_bb_u2(blank, 77);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0201, blank.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0201, fn_bb_take(blank)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -600,9 +719,12 @@ auto case_blank_cell() -> int {
 
 auto case_globals_nobof() -> int {
   ByteBuilder number;
-  number.u2(0).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_f8(number, 1.5);
   const std::vector<std::byte> vec_stream{join(
-      {rec(0x0203, number.take()), bof_globals(), eof_rec(),
+      {rec(0x0203, fn_bb_take(number)), bof_globals(), eof_rec(),
        pad_rec(kStPad)})};
   auto res{cppxls::xls::open_workbook_buffer(
       make_ole(vec_stream, default_spec()))};
@@ -615,9 +737,15 @@ auto case_globals_nobof() -> int {
 
 auto case_sheet_type_gate() -> int {
   ByteBuilder bs;
-  bs.u4(0).u1(0).u1(2).u1(1).u1(0).raw("C");
+  fn_bb_u4(bs, 0);
+  fn_bb_u1(bs, 0);
+  fn_bb_u1(bs, 2);
+  fn_bb_u1(bs, 1);
+  fn_bb_u1(bs, 0);
+  fn_bb_raw(bs, "C");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), rec(0x0085, bs.take()), eof_rec(), pad_rec(kStPad)})};
+      {bof_globals(), rec(0x0085, fn_bb_take(bs)), eof_rec(),
+       pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -659,14 +787,20 @@ auto case_hostile_fat() -> int {
 
 auto case_sst_flag_only_cont() -> int {
   ByteBuilder sst;
-  sst.u4(1).u4(1).u2(2).u1(0).raw("A");
+  fn_bb_u4(sst, 1);
+  fn_bb_u4(sst, 1);
+  fn_bb_u2(sst, 2);
+  fn_bb_u1(sst, 0);
+  fn_bb_raw(sst, "A");
   ByteBuilder c1;
-  c1.u1(0);
+  fn_bb_u1(c1, 0);
   ByteBuilder c2;
-  c2.u1(0).raw("B");
+  fn_bb_u1(c2, 0);
+  fn_bb_raw(c2, "B");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
-       rec(0x003C, c1.take()), rec(0x003C, c2.take()), eof_rec()})};
+      {bof_globals(), pad_rec(kStPad), boundsheet(4229),
+       rec(0x00FC, fn_bb_take(sst)), rec(0x003C, fn_bb_take(c1)),
+       rec(0x003C, fn_bb_take(c2)), eof_rec()})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -682,12 +816,17 @@ auto case_sst_flag_only_cont() -> int {
 
 auto case_sst_lone_hi_surrogate() -> int {
   ByteBuilder sst;
-  sst.u4(2).u4(2);
-  sst.u2(1).u1(0x01).u2(0xD83D);
-  sst.u2(2).u1(0).raw("XY");
+  fn_bb_u4(sst, 2);
+  fn_bb_u4(sst, 2);
+  fn_bb_u2(sst, 1);
+  fn_bb_u1(sst, 0x01);
+  fn_bb_u2(sst, 0xD83D);
+  fn_bb_u2(sst, 2);
+  fn_bb_u1(sst, 0);
+  fn_bb_raw(sst, "XY");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
-       eof_rec()})};
+      {bof_globals(), pad_rec(kStPad), boundsheet(4229),
+       rec(0x00FC, fn_bb_take(sst)), eof_rec()})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -705,14 +844,18 @@ auto case_sst_lone_hi_surrogate() -> int {
 
 auto case_truncated_record() -> int {
   ByteBuilder number;
-  number.u2(0).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_f8(number, 1.5);
   ByteBuilder trunc;
-  trunc.u2(0x0203).u2(100);
+  fn_bb_u2(trunc, 0x0203);
+  fn_bb_u2(trunc, 100);
   for (std::size_t st_i{0}; st_i < 10; ++st_i) {
-    trunc.u1(0);
+    fn_bb_u1(trunc, 0);
   }
   const std::vector<std::byte> vec_stream{globals_then(
-      join({bof_sheet(), rec(0x0203, number.take()), trunc.take()}))};
+      join({bof_sheet(), rec(0x0203, fn_bb_take(number)), fn_bb_take(trunc)}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -728,9 +871,10 @@ auto case_truncated_record() -> int {
 
 auto case_sheet_bof_dt() -> int {
   ByteBuilder wrong_bof;
-  wrong_bof.u2(0x0600).u2(0x0005);
+  fn_bb_u2(wrong_bof, 0x0600);
+  fn_bb_u2(wrong_bof, 0x0005);
   const std::vector<std::byte> vec_stream{
-      globals_then(join({rec(0x0809, wrong_bof.take()), eof_rec()}))};
+      globals_then(join({rec(0x0809, fn_bb_take(wrong_bof)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -746,10 +890,14 @@ auto case_sheet_bof_dt() -> int {
 
 auto case_sst_count_mismatch() -> int {
   ByteBuilder sst;
-  sst.u4(2).u4(2).u2(1).u1(0).raw("Q");
+  fn_bb_u4(sst, 2);
+  fn_bb_u4(sst, 2);
+  fn_bb_u2(sst, 1);
+  fn_bb_u1(sst, 0);
+  fn_bb_raw(sst, "Q");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
-       eof_rec()})};
+      {bof_globals(), pad_rec(kStPad), boundsheet(4229),
+       rec(0x00FC, fn_bb_take(sst)), eof_rec()})};
   auto res{cppxls::xls::open_workbook_buffer(
       make_ole(vec_stream, default_spec()))};
   if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
@@ -761,19 +909,32 @@ auto case_sst_count_mismatch() -> int {
 
 auto case_biff5_cp1252() -> int {
   ByteBuilder bof5g;
-  bof5g.u2(0x0500).u2(0x0005);
+  fn_bb_u2(bof5g, 0x0500);
+  fn_bb_u2(bof5g, 0x0005);
   ByteBuilder bof5s;
-  bof5s.u2(0x0500).u2(0x0010);
+  fn_bb_u2(bof5s, 0x0500);
+  fn_bb_u2(bof5s, 0x0010);
   ByteBuilder cp;
-  cp.u2(1252);
+  fn_bb_u2(cp, 1252);
   ByteBuilder label;
-  label.u2(0).u2(0).u2(0).u2(3).u1(0x93).raw("A").u1(0x80);
+  fn_bb_u2(label, 0);
+  fn_bb_u2(label, 0);
+  fn_bb_u2(label, 0);
+  fn_bb_u2(label, 3);
+  fn_bb_u1(label, 0x93);
+  fn_bb_raw(label, "A");
+  fn_bb_u1(label, 0x80);
   ByteBuilder sheet5;
-  sheet5.u4(30).u1(0).u1(0).u1(1).raw("S");
+  fn_bb_u4(sheet5, 30);
+  fn_bb_u1(sheet5, 0);
+  fn_bb_u1(sheet5, 0);
+  fn_bb_u1(sheet5, 1);
+  fn_bb_raw(sheet5, "S");
   const std::vector<std::byte> vec_stream{
-      join({rec(0x0809, bof5g.take()), rec(0x0085, sheet5.take()),
-            rec(0x0042, cp.take()), eof_rec(),
-            rec(0x0809, bof5s.take()), rec(0x0204, label.take()), eof_rec()})};
+      join({rec(0x0809, fn_bb_take(bof5g)), rec(0x0085, fn_bb_take(sheet5)),
+            rec(0x0042, fn_bb_take(cp)), eof_rec(),
+            rec(0x0809, fn_bb_take(bof5s)), rec(0x0204, fn_bb_take(label)),
+            eof_rec()})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -801,11 +962,14 @@ auto case_biff5_cp1252() -> int {
 
 auto case_small_stream() -> int {
   ByteBuilder number;
-  number.u2(0).u2(0).u2(0).f8(42.5);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_f8(number, 42.5);
   const std::uint32_t ku4_pos{25};
   const std::vector<std::byte> vec_stream{
       join({bof_globals(), boundsheet(ku4_pos), eof_rec(), bof_sheet(),
-            rec(0x0203, number.take()), eof_rec()})};
+            rec(0x0203, fn_bb_take(number)), eof_rec()})};
   const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
   auto res_wb{open_wb(vec_ole)};
   if (!res_wb) {
@@ -827,14 +991,27 @@ auto case_small_stream() -> int {
 
 auto case_bool_err_cell() -> int {
   ByteBuilder b_true;
-  b_true.u2(0).u2(0).u2(0).u1(1).u1(0);
+  fn_bb_u2(b_true, 0);
+  fn_bb_u2(b_true, 0);
+  fn_bb_u2(b_true, 0);
+  fn_bb_u1(b_true, 1);
+  fn_bb_u1(b_true, 0);
   ByteBuilder b_false;
-  b_false.u2(0).u2(1).u2(0).u1(0).u1(0);
+  fn_bb_u2(b_false, 0);
+  fn_bb_u2(b_false, 1);
+  fn_bb_u2(b_false, 0);
+  fn_bb_u1(b_false, 0);
+  fn_bb_u1(b_false, 0);
   ByteBuilder b_err;
-  b_err.u2(0).u2(2).u2(0).u1(0x07).u1(1);
+  fn_bb_u2(b_err, 0);
+  fn_bb_u2(b_err, 2);
+  fn_bb_u2(b_err, 0);
+  fn_bb_u1(b_err, 0x07);
+  fn_bb_u1(b_err, 1);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0205, b_true.take()), rec(0x0205, b_false.take()),
-       rec(0x0205, b_err.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0205, fn_bb_take(b_true)),
+       rec(0x0205, fn_bb_take(b_false)), rec(0x0205, fn_bb_take(b_err)),
+       eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -864,9 +1041,15 @@ auto case_bool_err_cell() -> int {
 
 auto case_rstring_cell() -> int {
   ByteBuilder rstring;
-  rstring.u2(0).u2(0).u2(0).u2(2).u1(0).raw("QQ").u2(0);
+  fn_bb_u2(rstring, 0);
+  fn_bb_u2(rstring, 0);
+  fn_bb_u2(rstring, 0);
+  fn_bb_u2(rstring, 2);
+  fn_bb_u1(rstring, 0);
+  fn_bb_raw(rstring, "QQ");
+  fn_bb_u2(rstring, 0);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x00D6, rstring.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x00D6, fn_bb_take(rstring)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -892,15 +1075,28 @@ auto case_rstring_cell() -> int {
 
 auto case_biff8_formula_string() -> int {
   ByteBuilder formula;
-  formula.u2(0).u2(0).u2(0);
-  formula.u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
-  formula.u1(0xFF).u1(0xFF);
-  formula.u2(0).u4(0).u2(0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u2(formula, 0);
+  fn_bb_u4(formula, 0);
+  fn_bb_u2(formula, 0);
   ByteBuilder str;
-  str.u2(2).u1(1).u2(0x41).u2(0x42);
+  fn_bb_u2(str, 2);
+  fn_bb_u1(str, 1);
+  fn_bb_u2(str, 0x41);
+  fn_bb_u2(str, 0x42);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0006, formula.take()), rec(0x0207, str.take()),
-       eof_rec()}))};
+      {bof_sheet(), rec(0x0006, fn_bb_take(formula)),
+       rec(0x0207, fn_bb_take(str)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -923,20 +1119,28 @@ auto case_biff8_formula_string() -> int {
 auto case_meta_fields() -> int {
   ByteBuilder window1;
   for (std::size_t st_i{0}; st_i < 5; ++st_i) {
-    window1.u2(0);
+    fn_bb_u2(window1, 0);
   }
-  window1.u2(3).u2(0).u2(0).u2(0);
-  const std::vector<std::byte> vec_window1{rec(0x003D, window1.take())};
+  fn_bb_u2(window1, 3);
+  fn_bb_u2(window1, 0);
+  fn_bb_u2(window1, 0);
+  fn_bb_u2(window1, 0);
+  const std::vector<std::byte> vec_window1{rec(0x003D, fn_bb_take(window1))};
   ByteBuilder defcol;
-  defcol.u2(9);
+  fn_bb_u2(defcol, 9);
   ByteBuilder colinfo;
-  colinfo.u2(1).u2(3).u2(2000).u2(5).u2(1).u2(0);
+  fn_bb_u2(colinfo, 1);
+  fn_bb_u2(colinfo, 3);
+  fn_bb_u2(colinfo, 2000);
+  fn_bb_u2(colinfo, 5);
+  fn_bb_u2(colinfo, 1);
+  fn_bb_u2(colinfo, 0);
   const std::uint32_t ku4_pos{static_cast<std::uint32_t>(
       bof_globals().size() + 13 + vec_window1.size() + 4 + (kStPad + 4))};
   const std::vector<std::byte> vec_stream{
       join({bof_globals(), boundsheet(ku4_pos), vec_window1, eof_rec(),
-            pad_rec(kStPad), bof_sheet(), rec(0x0055, defcol.take()),
-            rec(0x007D, colinfo.take()), eof_rec()})};
+            pad_rec(kStPad), bof_sheet(), rec(0x0055, fn_bb_take(defcol)),
+            rec(0x007D, fn_bb_take(colinfo)), eof_rec()})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -963,21 +1167,45 @@ auto case_meta_fields() -> int {
 
 auto case_cell_overwrite() -> int {
   ByteBuilder label1;
-  label1.u2(0).u2(0).u2(0).u2(2).u1(0).raw("AB");
+  fn_bb_u2(label1, 0);
+  fn_bb_u2(label1, 0);
+  fn_bb_u2(label1, 0);
+  fn_bb_u2(label1, 2);
+  fn_bb_u1(label1, 0);
+  fn_bb_raw(label1, "AB");
   ByteBuilder num1;
-  num1.u2(0).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(num1, 0);
+  fn_bb_u2(num1, 0);
+  fn_bb_u2(num1, 0);
+  fn_bb_f8(num1, 1.5);
   ByteBuilder label2;
-  label2.u2(0).u2(1).u2(0).u2(2).u1(0).raw("XY");
+  fn_bb_u2(label2, 0);
+  fn_bb_u2(label2, 1);
+  fn_bb_u2(label2, 0);
+  fn_bb_u2(label2, 2);
+  fn_bb_u1(label2, 0);
+  fn_bb_raw(label2, "XY");
   ByteBuilder blank2;
-  blank2.u2(0).u2(1).u2(9);
+  fn_bb_u2(blank2, 0);
+  fn_bb_u2(blank2, 1);
+  fn_bb_u2(blank2, 9);
   ByteBuilder num3;
-  num3.u2(0).u2(2).u2(0).f8(9.5);
+  fn_bb_u2(num3, 0);
+  fn_bb_u2(num3, 2);
+  fn_bb_u2(num3, 0);
+  fn_bb_f8(num3, 9.5);
   ByteBuilder label3;
-  label3.u2(0).u2(2).u2(0).u2(2).u1(0).raw("PQ");
+  fn_bb_u2(label3, 0);
+  fn_bb_u2(label3, 2);
+  fn_bb_u2(label3, 0);
+  fn_bb_u2(label3, 2);
+  fn_bb_u1(label3, 0);
+  fn_bb_raw(label3, "PQ");
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0204, label1.take()), rec(0x0203, num1.take()),
-       rec(0x0204, label2.take()), rec(0x0201, blank2.take()),
-       rec(0x0203, num3.take()), rec(0x0204, label3.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0204, fn_bb_take(label1)),
+       rec(0x0203, fn_bb_take(num1)), rec(0x0204, fn_bb_take(label2)),
+       rec(0x0201, fn_bb_take(blank2)), rec(0x0203, fn_bb_take(num3)),
+       rec(0x0204, fn_bb_take(label3)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -1023,17 +1251,25 @@ auto case_cell_overwrite() -> int {
 
 auto case_boundsheet5_empty_name() -> int {
   ByteBuilder bof5g;
-  bof5g.u2(0x0500).u2(0x0005);
+  fn_bb_u2(bof5g, 0x0500);
+  fn_bb_u2(bof5g, 0x0005);
   ByteBuilder bof5s;
-  bof5s.u2(0x0500).u2(0x0010);
+  fn_bb_u2(bof5s, 0x0500);
+  fn_bb_u2(bof5s, 0x0010);
   ByteBuilder bs;
-  bs.u4(23).u1(0).u1(0).u1(0);
+  fn_bb_u4(bs, 23);
+  fn_bb_u1(bs, 0);
+  fn_bb_u1(bs, 0);
+  fn_bb_u1(bs, 0);
   ByteBuilder number;
-  number.u2(0).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_f8(number, 1.5);
   const std::vector<std::byte> vec_stream{join(
-      {rec(0x0809, bof5g.take()), rec(0x0085, bs.take()), eof_rec(),
-       rec(0x0809, bof5s.take()), rec(0x0203, number.take()), eof_rec(),
-       pad_rec(kStPad)})};
+      {rec(0x0809, fn_bb_take(bof5g)), rec(0x0085, fn_bb_take(bs)), eof_rec(),
+       rec(0x0809, fn_bb_take(bof5s)), rec(0x0203, fn_bb_take(number)),
+       eof_rec(), pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -1059,14 +1295,15 @@ auto case_boundsheet5_empty_name() -> int {
 
 auto case_font5_empty_name() -> int {
   ByteBuilder bof5g;
-  bof5g.u2(0x0500).u2(0x0005);
+  fn_bb_u2(bof5g, 0x0500);
+  fn_bb_u2(bof5g, 0x0005);
   ByteBuilder font;
   for (std::size_t st_i{0}; st_i < 7; ++st_i) {
-    font.u2(0);
+    fn_bb_u2(font, 0);
   }
-  font.u1(0);
+  fn_bb_u1(font, 0);
   const std::vector<std::byte> vec_stream{join(
-      {rec(0x0809, bof5g.take()), rec(0x0031, font.take()), eof_rec(),
+      {rec(0x0809, fn_bb_take(bof5g)), rec(0x0031, fn_bb_take(font)), eof_rec(),
        pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -1083,11 +1320,13 @@ auto case_font5_empty_name() -> int {
 
 auto case_format5_empty_name() -> int {
   ByteBuilder bof5g;
-  bof5g.u2(0x0500).u2(0x0005);
+  fn_bb_u2(bof5g, 0x0500);
+  fn_bb_u2(bof5g, 0x0005);
   ByteBuilder fmt;
-  fmt.u2(0).u1(0);
+  fn_bb_u2(fmt, 0);
+  fn_bb_u1(fmt, 0);
   const std::vector<std::byte> vec_stream{join(
-      {rec(0x0809, bof5g.take()), rec(0x041E, fmt.take()), eof_rec(),
+      {rec(0x0809, fn_bb_take(bof5g)), rec(0x041E, fn_bb_take(fmt)), eof_rec(),
        pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -1170,42 +1409,73 @@ auto worksheets_equal(const cppxls::core::Worksheet& ws_a,
 auto case_fast_open_parity() -> int {
   ByteBuilder font;
   for (std::size_t st_i{0}; st_i < 7; ++st_i) {
-    font.u2(0);
+    fn_bb_u2(font, 0);
   }
-  font.u1(5).u1(0).raw("Arial");
+  fn_bb_u1(font, 5);
+  fn_bb_u1(font, 0);
+  fn_bb_raw(font, "Arial");
   ByteBuilder format;
-  format.u2(0).u2(4).u1(0).raw("0.00");
+  fn_bb_u2(format, 0);
+  fn_bb_u2(format, 4);
+  fn_bb_u1(format, 0);
+  fn_bb_raw(format, "0.00");
   ByteBuilder xf;
-  xf.u2(0).u2(1);
+  fn_bb_u2(xf, 0);
+  fn_bb_u2(xf, 1);
   ByteBuilder sst;
-  sst.u4(2).u4(2);
-  sst.u2(3).u1(0).raw("AAA");
-  sst.u2(2).u1(0).raw("BB");
+  fn_bb_u4(sst, 2);
+  fn_bb_u4(sst, 2);
+  fn_bb_u2(sst, 3);
+  fn_bb_u1(sst, 0);
+  fn_bb_raw(sst, "AAA");
+  fn_bb_u2(sst, 2);
+  fn_bb_u1(sst, 0);
+  fn_bb_raw(sst, "BB");
   ByteBuilder number;
-  number.u2(0).u2(0).u2(0).f8(1.5);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_u2(number, 0);
+  fn_bb_f8(number, 1.5);
   ByteBuilder labelsst;
-  labelsst.u2(0).u2(1).u2(0).u4(0);
+  fn_bb_u2(labelsst, 0);
+  fn_bb_u2(labelsst, 1);
+  fn_bb_u2(labelsst, 0);
+  fn_bb_u4(labelsst, 0);
   ByteBuilder label;
-  label.u2(1).u2(0).u2(0).u2(2).u1(0).raw("PQ");
+  fn_bb_u2(label, 1);
+  fn_bb_u2(label, 0);
+  fn_bb_u2(label, 0);
+  fn_bb_u2(label, 2);
+  fn_bb_u1(label, 0);
+  fn_bb_raw(label, "PQ");
   ByteBuilder boolerr;
-  boolerr.u2(3).u2(0).u2(0).u1(1).u1(0);
+  fn_bb_u2(boolerr, 3);
+  fn_bb_u2(boolerr, 0);
+  fn_bb_u2(boolerr, 0);
+  fn_bb_u1(boolerr, 1);
+  fn_bb_u1(boolerr, 0);
   ByteBuilder rowrec;
-  rowrec.u2(5);
+  fn_bb_u2(rowrec, 5);
   ByteBuilder merged;
-  merged.u2(1).u2(0).u2(1).u2(0).u2(0);
-  const std::vector<std::byte> vec_font{rec(0x0231, font.take())};
-  const std::vector<std::byte> vec_format{rec(0x041E, format.take())};
-  const std::vector<std::byte> vec_xf{rec(0x00E0, xf.take())};
-  const std::vector<std::byte> vec_sst{rec(0x00FC, sst.take())};
+  fn_bb_u2(merged, 1);
+  fn_bb_u2(merged, 0);
+  fn_bb_u2(merged, 1);
+  fn_bb_u2(merged, 0);
+  fn_bb_u2(merged, 0);
+  const std::vector<std::byte> vec_font{rec(0x0231, fn_bb_take(font))};
+  const std::vector<std::byte> vec_format{rec(0x041E, fn_bb_take(format))};
+  const std::vector<std::byte> vec_xf{rec(0x00E0, fn_bb_take(xf))};
+  const std::vector<std::byte> vec_sst{rec(0x00FC, fn_bb_take(sst))};
   const std::uint32_t ku4_pos{static_cast<std::uint32_t>(
       bof_globals().size() + 13 + vec_font.size() + vec_format.size()
       + vec_xf.size() + vec_sst.size() + 4 + (kStPad + 4))};
   const std::vector<std::byte> vec_stream{
       join({bof_globals(), boundsheet(ku4_pos), vec_font, vec_format, vec_xf,
-            vec_sst, eof_rec(), pad_rec(kStPad), bof_sheet(), rec(0x0203, number.take()),
-            rec(0x00FD, labelsst.take()), rec(0x0204, label.take()),
-            rec(0x0205, boolerr.take()), rec(0x0208, rowrec.take()),
-            rec(0x00E5, merged.take()), eof_rec()})};
+            vec_sst, eof_rec(), pad_rec(kStPad), bof_sheet(),
+            rec(0x0203, fn_bb_take(number)), rec(0x00FD, fn_bb_take(labelsst)),
+            rec(0x0204, fn_bb_take(label)), rec(0x0205, fn_bb_take(boolerr)),
+            rec(0x0208, fn_bb_take(rowrec)), rec(0x00E5, fn_bb_take(merged)),
+            eof_rec()})};
   const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
   auto res_wb_full{open_wb_mode(vec_ole, cppxls::core::OpenMode::eFull)};
   if (!res_wb_full) {
@@ -1274,14 +1544,20 @@ auto case_fast_open_parity() -> int {
 
 auto case_fast_sst_intact() -> int {
   ByteBuilder sst;
-  sst.u4(1).u4(1).u2(2).u1(0).raw("A");
+  fn_bb_u4(sst, 1);
+  fn_bb_u4(sst, 1);
+  fn_bb_u2(sst, 2);
+  fn_bb_u1(sst, 0);
+  fn_bb_raw(sst, "A");
   ByteBuilder c1;
-  c1.u1(0);
+  fn_bb_u1(c1, 0);
   ByteBuilder c2;
-  c2.u1(0).raw("B");
+  fn_bb_u1(c2, 0);
+  fn_bb_raw(c2, "B");
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), pad_rec(kStPad), boundsheet(4229), rec(0x00FC, sst.take()),
-       rec(0x003C, c1.take()), rec(0x003C, c2.take()), eof_rec()})};
+      {bof_globals(), pad_rec(kStPad), boundsheet(4229),
+       rec(0x00FC, fn_bb_take(sst)), rec(0x003C, fn_bb_take(c1)),
+       rec(0x003C, fn_bb_take(c2)), eof_rec()})};
   const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
   auto res_wb_full{open_wb_mode(vec_ole, cppxls::core::OpenMode::eFull)};
   if (!res_wb_full) {
@@ -1307,12 +1583,13 @@ auto case_fast_sst_intact() -> int {
 
 auto case_fast_truncated() -> int {
   ByteBuilder trunc;
-  trunc.u2(0x0203).u2(100);
+  fn_bb_u2(trunc, 0x0203);
+  fn_bb_u2(trunc, 100);
   for (std::size_t st_i{0}; st_i < 10; ++st_i) {
-    trunc.u1(0);
+    fn_bb_u1(trunc, 0);
   }
   const std::vector<std::byte> vec_stream{
-      join({bof_globals(), boundsheet(0), trunc.take()})};
+      join({bof_globals(), boundsheet(0), fn_bb_take(trunc)})};
   auto res{cppxls::xls::open_workbook_buffer(
       make_ole(vec_stream, default_spec()),
       cppxls::core::OpenMode::eFastRead)};
@@ -1325,11 +1602,22 @@ auto case_fast_truncated() -> int {
 
 auto case_biff8_latin1_compressed() -> int {
   ByteBuilder bs;
-  bs.u4(0).u1(0).u1(0).u1(1).u1(0).u1(0x80);
+  fn_bb_u4(bs, 0);
+  fn_bb_u1(bs, 0);
+  fn_bb_u1(bs, 0);
+  fn_bb_u1(bs, 1);
+  fn_bb_u1(bs, 0);
+  fn_bb_u1(bs, 0x80);
   ByteBuilder sst;
-  sst.u4(1).u4(1).u2(3).u1(0).u1(0x27).u1(0x92).u1(0x27);
+  fn_bb_u4(sst, 1);
+  fn_bb_u4(sst, 1);
+  fn_bb_u2(sst, 3);
+  fn_bb_u1(sst, 0);
+  fn_bb_u1(sst, 0x27);
+  fn_bb_u1(sst, 0x92);
+  fn_bb_u1(sst, 0x27);
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), rec(0x0085, bs.take()), rec(0x00FC, sst.take()),
+      {bof_globals(), rec(0x0085, fn_bb_take(bs)), rec(0x00FC, fn_bb_take(sst)),
        eof_rec(), pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -1353,12 +1641,18 @@ auto case_biff8_latin1_compressed() -> int {
 
 auto case_biff5_nocodepage_latin1() -> int {
   ByteBuilder bof5g;
-  bof5g.u2(0x0500).u2(0x0005);
+  fn_bb_u2(bof5g, 0x0500);
+  fn_bb_u2(bof5g, 0x0005);
   ByteBuilder sheet5;
-  sheet5.u4(30).u1(0).u1(0).u1(2).u1(0x27).u1(0x92);
+  fn_bb_u4(sheet5, 30);
+  fn_bb_u1(sheet5, 0);
+  fn_bb_u1(sheet5, 0);
+  fn_bb_u1(sheet5, 2);
+  fn_bb_u1(sheet5, 0x27);
+  fn_bb_u1(sheet5, 0x92);
   const std::vector<std::byte> vec_stream{
-      join({rec(0x0809, bof5g.take()), rec(0x0085, sheet5.take()),
-            eof_rec(), rec(0x0809, bof5g.take()), eof_rec()})};
+      join({rec(0x0809, fn_bb_take(bof5g)), rec(0x0085, fn_bb_take(sheet5)),
+            eof_rec(), rec(0x0809, fn_bb_take(bof5g)), eof_rec()})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -1376,12 +1670,22 @@ auto case_biff5_nocodepage_latin1() -> int {
 
 auto case_formula_string_missing() -> int {
   ByteBuilder formula;
-  formula.u2(0).u2(0).u2(0);
-  formula.u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
-  formula.u1(0xFF).u1(0xFF);
-  formula.u2(0).u4(0).u2(0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u2(formula, 0);
+  fn_bb_u4(formula, 0);
+  fn_bb_u2(formula, 0);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0006, formula.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0006, fn_bb_take(formula)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -1431,17 +1735,32 @@ auto case_empty_sheet() -> int {
 
 auto case_formula_string_interleave() -> int {
   ByteBuilder formula;
-  formula.u2(0).u2(0).u2(0);
-  formula.u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
-  formula.u1(0xFF).u1(0xFF);
-  formula.u2(0).u4(0).u2(0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u2(formula, 0);
+  fn_bb_u4(formula, 0);
+  fn_bb_u2(formula, 0);
   ByteBuilder blank;
-  blank.u2(0).u2(0).u2(9);
+  fn_bb_u2(blank, 0);
+  fn_bb_u2(blank, 0);
+  fn_bb_u2(blank, 9);
   ByteBuilder str;
-  str.u2(1).u1(0).raw("X");
+  fn_bb_u2(str, 1);
+  fn_bb_u1(str, 0);
+  fn_bb_raw(str, "X");
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0006, formula.take()), rec(0x0201, blank.take()),
-       rec(0x0207, str.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0006, fn_bb_take(formula)),
+       rec(0x0201, fn_bb_take(blank)), rec(0x0207, fn_bb_take(str)),
+       eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -1995,7 +2314,9 @@ auto case_write_utf16_content() -> int {
 }
 
 auto case_cfb_name_validation() -> int {
-  const std::vector<std::byte> vec_data{ByteBuilder().raw("data").take()};
+  ByteBuilder bb_data;
+  fn_bb_raw(bb_data, "data");
+  const std::vector<std::byte> vec_data{fn_bb_take(bb_data)};
   auto res_long{cppxls::ole::build_cfb(std::string(32, 'X'), vec_data)};
   if (res_long) {
     std::println("32-unit stream name accepted");
@@ -2019,11 +2340,11 @@ auto case_cell_descending_row() -> int {
   std::vector<std::byte> vec_sheet{bof_sheet()};
   for (int int4_col{5}; int4_col >= 0; --int4_col) {
     ByteBuilder num;
-    num.u2(0)
-        .u2(static_cast<std::uint16_t>(int4_col))
-        .u2(0)
-        .f8(100.0 + int4_col);
-    const std::vector<std::byte> vec_rec{rec(0x0203, num.take())};
+    fn_bb_u2(num, 0);
+    fn_bb_u2(num, static_cast<std::uint16_t>(int4_col));
+    fn_bb_u2(num, 0);
+    fn_bb_f8(num, 100.0 + int4_col);
+    const std::vector<std::byte> vec_rec{rec(0x0203, fn_bb_take(num))};
     vec_sheet.insert(vec_sheet.end(), vec_rec.begin(), vec_rec.end());
   }
   const std::vector<std::byte> vec_eof{eof_rec()};
@@ -2064,32 +2385,68 @@ auto case_cell_descending_row() -> int {
 
 auto case_cell_deferred_semantics() -> int {
   ByteBuilder num0;
-  num0.u2(0).u2(0).u2(0).f8(1.0);
+  fn_bb_u2(num0, 0);
+  fn_bb_u2(num0, 0);
+  fn_bb_u2(num0, 0);
+  fn_bb_f8(num0, 1.0);
   ByteBuilder num2;
-  num2.u2(0).u2(2).u2(0).f8(2.0);
+  fn_bb_u2(num2, 0);
+  fn_bb_u2(num2, 2);
+  fn_bb_u2(num2, 0);
+  fn_bb_f8(num2, 2.0);
   ByteBuilder merge0;
-  merge0.u2(1).u2(0).u2(0).u2(0).u2(3);
+  fn_bb_u2(merge0, 1);
+  fn_bb_u2(merge0, 0);
+  fn_bb_u2(merge0, 0);
+  fn_bb_u2(merge0, 0);
+  fn_bb_u2(merge0, 3);
   ByteBuilder num1a;
-  num1a.u2(0).u2(1).u2(0).f8(3.0);
+  fn_bb_u2(num1a, 0);
+  fn_bb_u2(num1a, 1);
+  fn_bb_u2(num1a, 0);
+  fn_bb_f8(num1a, 3.0);
   ByteBuilder merge1;
-  merge1.u2(1).u2(0).u2(0).u2(1).u2(2);
+  fn_bb_u2(merge1, 1);
+  fn_bb_u2(merge1, 0);
+  fn_bb_u2(merge1, 0);
+  fn_bb_u2(merge1, 1);
+  fn_bb_u2(merge1, 2);
   ByteBuilder num1b;
-  num1b.u2(0).u2(1).u2(0).f8(4.0);
+  fn_bb_u2(num1b, 0);
+  fn_bb_u2(num1b, 1);
+  fn_bb_u2(num1b, 0);
+  fn_bb_f8(num1b, 4.0);
   ByteBuilder num5;
-  num5.u2(0).u2(5).u2(0).f8(5.0);
+  fn_bb_u2(num5, 0);
+  fn_bb_u2(num5, 5);
+  fn_bb_u2(num5, 0);
+  fn_bb_f8(num5, 5.0);
   ByteBuilder formula;
-  formula.u2(0).u2(4).u2(0);
-  formula.u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
-  formula.u1(0xFF).u1(0xFF);
-  formula.u2(0).u4(0).u2(0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 4);
+  fn_bb_u2(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u2(formula, 0);
+  fn_bb_u4(formula, 0);
+  fn_bb_u2(formula, 0);
   ByteBuilder str;
-  str.u2(1).u1(1).u2(0x44);
+  fn_bb_u2(str, 1);
+  fn_bb_u1(str, 1);
+  fn_bb_u2(str, 0x44);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0203, num0.take()), rec(0x0203, num2.take()),
-       rec(0x00E5, merge0.take()), rec(0x0203, num1a.take()),
-       rec(0x00E5, merge1.take()), rec(0x0203, num1b.take()),
-       rec(0x0203, num5.take()), rec(0x0006, formula.take()),
-       rec(0x0207, str.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0203, fn_bb_take(num0)),
+       rec(0x0203, fn_bb_take(num2)), rec(0x00E5, fn_bb_take(merge0)),
+       rec(0x0203, fn_bb_take(num1a)), rec(0x00E5, fn_bb_take(merge1)),
+       rec(0x0203, fn_bb_take(num1b)), rec(0x0203, fn_bb_take(num5)),
+       rec(0x0006, fn_bb_take(formula)), rec(0x0207, fn_bb_take(str)),
+       eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -2141,22 +2498,46 @@ auto case_cell_deferred_semantics() -> int {
 
 auto case_deferred_string_wins() -> int {
   ByteBuilder label;
-  label.u2(0).u2(0).u2(0x000F).u2(3).u1(0x01).utf16(u"AAA");
+  fn_bb_u2(label, 0);
+  fn_bb_u2(label, 0);
+  fn_bb_u2(label, 0x000F);
+  fn_bb_u2(label, 3);
+  fn_bb_u1(label, 0x01);
+  fn_bb_utf16(label, u"AAA");
   ByteBuilder num5;
-  num5.u2(0).u2(5).u2(0).f8(200.0);
+  fn_bb_u2(num5, 0);
+  fn_bb_u2(num5, 5);
+  fn_bb_u2(num5, 0);
+  fn_bb_f8(num5, 200.0);
   ByteBuilder num2;
-  num2.u2(0).u2(2).u2(0).f8(100.0);
+  fn_bb_u2(num2, 0);
+  fn_bb_u2(num2, 2);
+  fn_bb_u2(num2, 0);
+  fn_bb_f8(num2, 100.0);
   ByteBuilder formula;
-  formula.u2(0).u2(0).u2(0);
-  formula.u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
-  formula.u1(0xFF).u1(0xFF);
-  formula.u2(0).u4(0).u2(0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u2(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u1(formula, 0xFF);
+  fn_bb_u2(formula, 0);
+  fn_bb_u4(formula, 0);
+  fn_bb_u2(formula, 0);
   ByteBuilder str;
-  str.u2(1).u1(1).u2(0x58);
+  fn_bb_u2(str, 1);
+  fn_bb_u1(str, 1);
+  fn_bb_u2(str, 0x58);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0204, label.take()), rec(0x0203, num5.take()),
-       rec(0x0203, num2.take()), rec(0x0006, formula.take()),
-       rec(0x0207, str.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0204, fn_bb_take(label)),
+       rec(0x0203, fn_bb_take(num5)), rec(0x0203, fn_bb_take(num2)),
+       rec(0x0006, fn_bb_take(formula)), rec(0x0207, fn_bb_take(str)),
+       eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -2288,20 +2669,20 @@ auto case_write_fast_unsorted() -> int {
 
 auto case_font_attrs() -> int {
   ByteBuilder font;
-  font.u2(240)
-      .u2(0x003A)
-      .u2(10)
-      .u2(0x02BC)
-      .u2(1)
-      .u1(2)
-      .u1(3)
-      .u1(134)
-      .u1(0)
-      .u1(5)
-      .u1(0x01)
-      .utf16(u"FontX");
+  fn_bb_u2(font, 240);
+  fn_bb_u2(font, 0x003A);
+  fn_bb_u2(font, 10);
+  fn_bb_u2(font, 0x02BC);
+  fn_bb_u2(font, 1);
+  fn_bb_u1(font, 2);
+  fn_bb_u1(font, 3);
+  fn_bb_u1(font, 134);
+  fn_bb_u1(font, 0);
+  fn_bb_u1(font, 5);
+  fn_bb_u1(font, 0x01);
+  fn_bb_utf16(font, u"FontX");
   const std::vector<std::byte> vec_stream{
-      join({bof_globals(), pad_rec(kStPad), rec(0x0031, font.take())})};
+      join({bof_globals(), pad_rec(kStPad), rec(0x0031, fn_bb_take(font))})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -2672,9 +3053,14 @@ auto case_write_fast_no_validate() -> int {
 auto formula_rec(std::uint32_t u4_row, std::uint32_t u4_col, double fp8_cached,
                  std::vector<std::byte> vec_rgce) -> std::vector<std::byte> {
   ByteBuilder body;
-  body.u2(u4_row).u2(u4_col).u2(0).f8(fp8_cached).u2(0x0003).u4(0).u2(
-      static_cast<std::uint16_t>(vec_rgce.size()));
-  std::vector<std::byte> vec_body{body.take()};
+  fn_bb_u2(body, u4_row);
+  fn_bb_u2(body, u4_col);
+  fn_bb_u2(body, 0);
+  fn_bb_f8(body, fp8_cached);
+  fn_bb_u2(body, 0x0003);
+  fn_bb_u4(body, 0);
+  fn_bb_u2(body, static_cast<std::uint16_t>(vec_rgce.size()));
+  std::vector<std::byte> vec_body{fn_bb_take(body)};
   vec_body.insert(vec_body.end(), vec_rgce.begin(), vec_rgce.end());
   return rec(0x0006, std::move(vec_body));
 }
@@ -2797,15 +3183,34 @@ auto case_formula_mem_token() -> int {
 
 auto case_formula_read_basic() -> int {
   ByteBuilder rgce0;
-  rgce0.u1(0x1E).u2(1).u1(0x1E).u2(2).u1(0x1E).u2(3).u1(0x05).u1(0x03);
+  fn_bb_u1(rgce0, 0x1E);
+  fn_bb_u2(rgce0, 1);
+  fn_bb_u1(rgce0, 0x1E);
+  fn_bb_u2(rgce0, 2);
+  fn_bb_u1(rgce0, 0x1E);
+  fn_bb_u2(rgce0, 3);
+  fn_bb_u1(rgce0, 0x05);
+  fn_bb_u1(rgce0, 0x03);
   ByteBuilder rgce2;
-  rgce2.u1(0x17).u1(1).u1(0x01).u2('a').u1(0x17).u1(1).u1(0x01).u2('b')
-      .u1(0x08);
+  fn_bb_u1(rgce2, 0x17);
+  fn_bb_u1(rgce2, 1);
+  fn_bb_u1(rgce2, 0x01);
+  fn_bb_u2(rgce2, 'a');
+  fn_bb_u1(rgce2, 0x17);
+  fn_bb_u1(rgce2, 1);
+  fn_bb_u1(rgce2, 0x01);
+  fn_bb_u2(rgce2, 'b');
+  fn_bb_u1(rgce2, 0x08);
   ByteBuilder bare;
-  bare.u2(1).u2(0).u2(0).f8(0.0).u2(0).u4(0);
+  fn_bb_u2(bare, 1);
+  fn_bb_u2(bare, 0);
+  fn_bb_u2(bare, 0);
+  fn_bb_f8(bare, 0.0);
+  fn_bb_u2(bare, 0);
+  fn_bb_u4(bare, 0);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), formula_rec(0, 0, 7.0, rgce0.take()),
-       rec(0x0006, bare.take()), formula_rec(2, 0, 0.0, rgce2.take()),
+      {bof_sheet(), formula_rec(0, 0, 7.0, fn_bb_take(rgce0)),
+       rec(0x0006, fn_bb_take(bare)), formula_rec(2, 0, 0.0, fn_bb_take(rgce2)),
        eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -2842,21 +3247,33 @@ auto case_formula_read_basic() -> int {
 
 auto case_formula_read_shared() -> int {
   ByteBuilder rgce_master;
-  rgce_master.u1(0x24).u2(0).u2(0xC000).u1(0x1E).u2(1).u1(0x03);
-  const std::vector<std::byte> vec_rgce_master{rgce_master.take()};
+  fn_bb_u1(rgce_master, 0x24);
+  fn_bb_u2(rgce_master, 0);
+  fn_bb_u2(rgce_master, 0xC000);
+  fn_bb_u1(rgce_master, 0x1E);
+  fn_bb_u2(rgce_master, 1);
+  fn_bb_u1(rgce_master, 0x03);
+  const std::vector<std::byte> vec_rgce_master{fn_bb_take(rgce_master)};
   ByteBuilder shf;
-  shf.u2(0).u2(1).u1(0).u1(0).u1(0).u1(2).u2(
-      static_cast<std::uint16_t>(vec_rgce_master.size()));
-  std::vector<std::byte> vec_shf_body{shf.take()};
+  fn_bb_u2(shf, 0);
+  fn_bb_u2(shf, 1);
+  fn_bb_u1(shf, 0);
+  fn_bb_u1(shf, 0);
+  fn_bb_u1(shf, 0);
+  fn_bb_u1(shf, 2);
+  fn_bb_u2(shf, static_cast<std::uint16_t>(vec_rgce_master.size()));
+  std::vector<std::byte> vec_shf_body{fn_bb_take(shf)};
   vec_shf_body.insert(vec_shf_body.end(), vec_rgce_master.begin(),
                       vec_rgce_master.end());
   ByteBuilder rgce_follower;
-  rgce_follower.u1(0x01).u2(0).u2(0);
+  fn_bb_u1(rgce_follower, 0x01);
+  fn_bb_u2(rgce_follower, 0);
+  fn_bb_u2(rgce_follower, 0);
   const std::vector<std::byte> vec_stream{
       globals_then(join({bof_sheet(),
                          formula_rec(0, 0, 2.0, vec_rgce_master),
                          rec(0x04BC, std::move(vec_shf_body)),
-                         formula_rec(1, 0, 3.0, rgce_follower.take()),
+                         formula_rec(1, 0, 3.0, fn_bb_take(rgce_follower)),
                          eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -2889,16 +3306,28 @@ auto case_formula_read_shared() -> int {
 
 auto case_shrfmla_member_shift() -> int {
   ByteBuilder rgce_tmpl;
-  rgce_tmpl.u1(0x24).u2(0).u2(0xC001).u1(0x1E).u2(2).u1(0x05);
-  const std::vector<std::byte> vec_rgce{rgce_tmpl.take()};
+  fn_bb_u1(rgce_tmpl, 0x24);
+  fn_bb_u2(rgce_tmpl, 0);
+  fn_bb_u2(rgce_tmpl, 0xC001);
+  fn_bb_u1(rgce_tmpl, 0x1E);
+  fn_bb_u2(rgce_tmpl, 2);
+  fn_bb_u1(rgce_tmpl, 0x05);
+  const std::vector<std::byte> vec_rgce{fn_bb_take(rgce_tmpl)};
   ByteBuilder shf;
-  shf.u2(0).u2(4).u1(0).u1(0).u1(0).u1(5).u2(
-      static_cast<std::uint16_t>(vec_rgce.size()));
-  std::vector<std::byte> vec_shf_body{shf.take()};
+  fn_bb_u2(shf, 0);
+  fn_bb_u2(shf, 4);
+  fn_bb_u1(shf, 0);
+  fn_bb_u1(shf, 0);
+  fn_bb_u1(shf, 0);
+  fn_bb_u1(shf, 5);
+  fn_bb_u2(shf, static_cast<std::uint16_t>(vec_rgce.size()));
+  std::vector<std::byte> vec_shf_body{fn_bb_take(shf)};
   vec_shf_body.insert(vec_shf_body.end(), vec_rgce.begin(), vec_rgce.end());
   ByteBuilder rgce_exp;
-  rgce_exp.u1(0x01).u2(0).u2(0);
-  const std::vector<std::byte> vec_exp{rgce_exp.take()};
+  fn_bb_u1(rgce_exp, 0x01);
+  fn_bb_u2(rgce_exp, 0);
+  fn_bb_u2(rgce_exp, 0);
+  const std::vector<std::byte> vec_exp{fn_bb_take(rgce_exp)};
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), formula_rec(0, 0, 2.0, vec_exp),
        rec(0x04BC, std::move(vec_shf_body)),
@@ -2933,26 +3362,45 @@ auto case_shrfmla_member_shift() -> int {
 
 auto case_biff5_ref_tokens() -> int {
   ByteBuilder bof5g;
-  bof5g.u2(0x0500).u2(0x0005);
+  fn_bb_u2(bof5g, 0x0500);
+  fn_bb_u2(bof5g, 0x0005);
   ByteBuilder bof5s;
-  bof5s.u2(0x0500).u2(0x0010);
+  fn_bb_u2(bof5s, 0x0500);
+  fn_bb_u2(bof5s, 0x0010);
   ByteBuilder rgce_abs;
-  rgce_abs.u1(0x24).u2(0).u1(3).u1(0x1E).u2(1).u1(0x03);
+  fn_bb_u1(rgce_abs, 0x24);
+  fn_bb_u2(rgce_abs, 0);
+  fn_bb_u1(rgce_abs, 3);
+  fn_bb_u1(rgce_abs, 0x1E);
+  fn_bb_u2(rgce_abs, 1);
+  fn_bb_u1(rgce_abs, 0x03);
   ByteBuilder rgce_rel;
-  rgce_rel.u1(0x24).u2(0xC001).u1(2);
+  fn_bb_u1(rgce_rel, 0x24);
+  fn_bb_u2(rgce_rel, 0xC001);
+  fn_bb_u1(rgce_rel, 2);
   ByteBuilder rgce_refn;
-  rgce_refn.u1(0x2C).u2(0xC001).u1(1);
+  fn_bb_u1(rgce_refn, 0x2C);
+  fn_bb_u2(rgce_refn, 0xC001);
+  fn_bb_u1(rgce_refn, 1);
   ByteBuilder rgce_area;
-  rgce_area.u1(0x25).u2(1).u2(2).u1(1).u1(2);
+  fn_bb_u1(rgce_area, 0x25);
+  fn_bb_u2(rgce_area, 1);
+  fn_bb_u2(rgce_area, 2);
+  fn_bb_u1(rgce_area, 1);
+  fn_bb_u1(rgce_area, 2);
   ByteBuilder sheet5;
-  sheet5.u4(24).u1(0).u1(0).u1(1).raw("S");
+  fn_bb_u4(sheet5, 24);
+  fn_bb_u1(sheet5, 0);
+  fn_bb_u1(sheet5, 0);
+  fn_bb_u1(sheet5, 1);
+  fn_bb_raw(sheet5, "S");
   const std::vector<std::byte> vec_stream{
-      join({rec(0x0809, bof5g.take()), rec(0x0085, sheet5.take()), eof_rec(),
-            rec(0x0809, bof5s.take()),
-            formula_rec(0, 0, 4.0, rgce_abs.take()),
-            formula_rec(1, 0, 3.0, rgce_rel.take()),
-            formula_rec(2, 0, 4.0, rgce_refn.take()),
-            formula_rec(3, 0, 2.0, rgce_area.take()), eof_rec()})};
+      join({rec(0x0809, fn_bb_take(bof5g)), rec(0x0085, fn_bb_take(sheet5)),
+            eof_rec(), rec(0x0809, fn_bb_take(bof5s)),
+            formula_rec(0, 0, 4.0, fn_bb_take(rgce_abs)),
+            formula_rec(1, 0, 3.0, fn_bb_take(rgce_rel)),
+            formula_rec(2, 0, 4.0, fn_bb_take(rgce_refn)),
+            formula_rec(3, 0, 2.0, fn_bb_take(rgce_area)), eof_rec()})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -2980,20 +3428,28 @@ auto case_biff5_ref_tokens() -> int {
 
 auto case_biff5_ptgstr_codepage() -> int {
   ByteBuilder bof5g;
-  bof5g.u2(0x0500).u2(0x0005);
+  fn_bb_u2(bof5g, 0x0500);
+  fn_bb_u2(bof5g, 0x0005);
   ByteBuilder bof5s;
-  bof5s.u2(0x0500).u2(0x0010);
+  fn_bb_u2(bof5s, 0x0500);
+  fn_bb_u2(bof5s, 0x0010);
   ByteBuilder cp;
-  cp.u2(1252);
+  fn_bb_u2(cp, 1252);
   ByteBuilder rgce_str;
-  rgce_str.u1(0x17).u1(1).u1(0x80);
+  fn_bb_u1(rgce_str, 0x17);
+  fn_bb_u1(rgce_str, 1);
+  fn_bb_u1(rgce_str, 0x80);
   ByteBuilder sheet5;
-  sheet5.u4(30).u1(0).u1(0).u1(1).raw("S");
+  fn_bb_u4(sheet5, 30);
+  fn_bb_u1(sheet5, 0);
+  fn_bb_u1(sheet5, 0);
+  fn_bb_u1(sheet5, 1);
+  fn_bb_raw(sheet5, "S");
   const std::vector<std::byte> vec_stream{
-      join({rec(0x0809, bof5g.take()), rec(0x0085, sheet5.take()),
-            rec(0x0042, cp.take()), eof_rec(),
-            rec(0x0809, bof5s.take()),
-            formula_rec(0, 0, 1.0, rgce_str.take()), eof_rec()})};
+      join({rec(0x0809, fn_bb_take(bof5g)), rec(0x0085, fn_bb_take(sheet5)),
+            rec(0x0042, fn_bb_take(cp)), eof_rec(),
+            rec(0x0809, fn_bb_take(bof5s)),
+            formula_rec(0, 0, 1.0, fn_bb_take(rgce_str)), eof_rec()})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -3019,19 +3475,23 @@ auto fn_biff5_book(std::uint16_t u2_codepage, std::string_view str_sheet,
                    std::vector<std::byte> vec_sheet) -> std::vector<std::byte> {
   const auto fn_bof5{[](std::uint16_t u2_dt) -> std::vector<std::byte> {
     ByteBuilder bb;
-    bb.u2(0x0500).u2(u2_dt);
-    return rec(0x0809, bb.take());
+    fn_bb_u2(bb, 0x0500);
+    fn_bb_u2(bb, u2_dt);
+    return rec(0x0809, fn_bb_take(bb));
   }};
   const auto fn_boundsheet{[str_sheet](std::uint32_t u4_pos)
                                -> std::vector<std::byte> {
     ByteBuilder bs;
-    bs.u4(u4_pos).u1(0).u1(0).u1(static_cast<std::uint8_t>(str_sheet.size()));
-    bs.raw(str_sheet);
-    return rec(0x0085, bs.take());
+    fn_bb_u4(bs, u4_pos);
+    fn_bb_u1(bs, 0);
+    fn_bb_u1(bs, 0);
+    fn_bb_u1(bs, static_cast<std::uint8_t>(str_sheet.size()));
+    fn_bb_raw(bs, str_sheet);
+    return rec(0x0085, fn_bb_take(bs));
   }};
   ByteBuilder cp;
-  cp.u2(u2_codepage);
-  const std::vector<std::byte> vec_cp{rec(0x0042, cp.take())};
+  fn_bb_u2(cp, u2_codepage);
+  const std::vector<std::byte> vec_cp{rec(0x0042, fn_bb_take(cp))};
   const std::size_t kst_sheet_pos{
       fn_bof5(0x0005).size() + fn_boundsheet(0).size() + vec_cp.size()
       + vec_globals_extra.size() + eof_rec().size()};
@@ -3047,25 +3507,33 @@ auto case_biff5_codepage() -> int {
   const auto fn_label5{[](std::uint16_t u2_row,
                           std::string_view str_raw) -> std::vector<std::byte> {
     ByteBuilder bb;
-    bb.u2(u2_row).u2(0).u2(0).u2(static_cast<std::uint16_t>(str_raw.size()));
-    bb.raw(str_raw);
-    return rec(0x0204, bb.take());
+    fn_bb_u2(bb, u2_row);
+    fn_bb_u2(bb, 0);
+    fn_bb_u2(bb, 0);
+    fn_bb_u2(bb, static_cast<std::uint16_t>(str_raw.size()));
+    fn_bb_raw(bb, str_raw);
+    return rec(0x0204, fn_bb_take(bb));
   }};
   const auto fn_formula5{[](std::uint16_t u2_row, std::string_view str_rgce,
                             bool b_string) -> std::vector<std::byte> {
     ByteBuilder bb;
-    bb.u2(u2_row).u2(1).u2(0);
+    fn_bb_u2(bb, u2_row);
+    fn_bb_u2(bb, 1);
+    fn_bb_u2(bb, 0);
     if (b_string) {
       for (std::size_t st_i{0}; st_i < 6; ++st_i) {
-        bb.u1(0);
+        fn_bb_u1(bb, 0);
       }
-      bb.u1(0xFF).u1(0xFF);
+      fn_bb_u1(bb, 0xFF);
+      fn_bb_u1(bb, 0xFF);
     } else {
-      bb.f8(1.0);
+      fn_bb_f8(bb, 1.0);
     }
-    bb.u2(0x0003).u4(0).u2(static_cast<std::uint16_t>(str_rgce.size()));
-    bb.raw(str_rgce);
-    return rec(0x0006, bb.take());
+    fn_bb_u2(bb, 0x0003);
+    fn_bb_u4(bb, 0);
+    fn_bb_u2(bb, static_cast<std::uint16_t>(str_rgce.size()));
+    fn_bb_raw(bb, str_rgce);
+    return rec(0x0006, fn_bb_take(bb));
   }};
   const auto fn_cell{[](const cppxls::core::Worksheet& ws, std::uint32_t u4_row,
                         std::uint32_t u4_col) -> std::string {
@@ -3123,32 +3591,52 @@ auto case_biff5_codepage() -> int {
         false));
   }
   ByteBuilder label_cut;
-  label_cut.u2(30).u2(0).u2(0).u2(3).raw("\xD6");
+  fn_bb_u2(label_cut, 30);
+  fn_bb_u2(label_cut, 0);
+  fn_bb_u2(label_cut, 0);
+  fn_bb_u2(label_cut, 3);
+  fn_bb_raw(label_cut, "\xD6");
   ByteBuilder cont_text;
-  cont_text.raw("\xD0" "A");
+  fn_bb_raw(cont_text, "\xD0" "A");
   ByteBuilder label_cut_bad;
-  label_cut_bad.u2(31).u2(0).u2(0).u2(2).raw("\xD6");
+  fn_bb_u2(label_cut_bad, 31);
+  fn_bb_u2(label_cut_bad, 0);
+  fn_bb_u2(label_cut_bad, 0);
+  fn_bb_u2(label_cut_bad, 2);
+  fn_bb_raw(label_cut_bad, "\xD6");
   ByteBuilder cont_space;
-  cont_space.raw("\x20");
+  fn_bb_raw(cont_space, "\x20");
   ByteBuilder str_cut;
-  str_cut.u2(3).raw("\xCE");
+  fn_bb_u2(str_cut, 3);
+  fn_bb_raw(str_cut, "\xCE");
   ByteBuilder cont_text2;
-  cont_text2.raw("\xC4" "B");
-  vec_records.push_back(rec(0x0204, label_cut.take()));
-  vec_records.push_back(rec(0x003C, cont_text.take()));
-  vec_records.push_back(rec(0x0204, label_cut_bad.take()));
-  vec_records.push_back(rec(0x003C, cont_space.take()));
+  fn_bb_raw(cont_text2, "\xC4" "B");
+  vec_records.push_back(rec(0x0204, fn_bb_take(label_cut)));
+  vec_records.push_back(rec(0x003C, fn_bb_take(cont_text)));
+  vec_records.push_back(rec(0x0204, fn_bb_take(label_cut_bad)));
+  vec_records.push_back(rec(0x003C, fn_bb_take(cont_space)));
   vec_records.push_back(fn_formula5(32, "\x17\x02" "AB", true));
-  vec_records.push_back(rec(0x0207, str_cut.take()));
-  vec_records.push_back(rec(0x003C, cont_text2.take()));
+  vec_records.push_back(rec(0x0207, fn_bb_take(str_cut)));
+  vec_records.push_back(rec(0x003C, fn_bb_take(cont_text2)));
   ByteBuilder font5;
-  font5.u2(200).u2(0).u2(0x7FFF).u2(400).u2(0).u1(0).u1(0).u1(0).u1(0).u1(4)
-      .raw("\xCB\xCE\xCC\xE5");
+  fn_bb_u2(font5, 200);
+  fn_bb_u2(font5, 0);
+  fn_bb_u2(font5, 0x7FFF);
+  fn_bb_u2(font5, 400);
+  fn_bb_u2(font5, 0);
+  fn_bb_u1(font5, 0);
+  fn_bb_u1(font5, 0);
+  fn_bb_u1(font5, 0);
+  fn_bb_u1(font5, 0);
+  fn_bb_u1(font5, 4);
+  fn_bb_raw(font5, "\xCB\xCE\xCC\xE5");
   ByteBuilder format5;
-  format5.u2(164).u1(4).raw("\xB8\xF1\xCA\xBD");
+  fn_bb_u2(format5, 164);
+  fn_bb_u1(format5, 4);
+  fn_bb_raw(format5, "\xB8\xF1\xCA\xBD");
   const std::vector<std::byte> vec_ole936{fn_biff5_book(
       936, "\xD6\xD0\xCE\xC4\xB1\xED",
-      join({rec(0x0031, font5.take()), rec(0x041E, format5.take())}),
+      join({rec(0x0031, fn_bb_take(font5)), rec(0x041E, fn_bb_take(format5))}),
       join(std::move(vec_records)))};
   auto res_wb936{open_wb_mode(vec_ole936, cppxls::core::OpenMode::eFull)};
   if (!res_wb936) {
@@ -3302,12 +3790,21 @@ auto case_biff5_codepage() -> int {
 
 auto case_formula_continue_rgce() -> int {
   ByteBuilder rgce_full;
-  rgce_full.u1(0x1E).u2(1).u1(0x1E).u2(2).u1(0x03);
-  const std::vector<std::byte> vec_rgce{rgce_full.take()};
+  fn_bb_u1(rgce_full, 0x1E);
+  fn_bb_u2(rgce_full, 1);
+  fn_bb_u1(rgce_full, 0x1E);
+  fn_bb_u2(rgce_full, 2);
+  fn_bb_u1(rgce_full, 0x03);
+  const std::vector<std::byte> vec_rgce{fn_bb_take(rgce_full)};
   ByteBuilder head;
-  head.u2(0).u2(0).u2(0).f8(3.0).u2(0x0003).u4(0).u2(
-      static_cast<std::uint16_t>(vec_rgce.size()));
-  std::vector<std::byte> vec_head{head.take()};
+  fn_bb_u2(head, 0);
+  fn_bb_u2(head, 0);
+  fn_bb_u2(head, 0);
+  fn_bb_f8(head, 3.0);
+  fn_bb_u2(head, 0x0003);
+  fn_bb_u4(head, 0);
+  fn_bb_u2(head, static_cast<std::uint16_t>(vec_rgce.size()));
+  std::vector<std::byte> vec_head{fn_bb_take(head)};
   vec_head.insert(vec_head.end(), vec_rgce.begin(), vec_rgce.begin() + 3);
   std::vector<std::byte> vec_rest{vec_rgce.begin() + 3, vec_rgce.end()};
   const std::vector<std::byte> vec_stream{globals_then(join(
@@ -3396,24 +3893,37 @@ auto case_row_reserved3_flag() -> int {
 
 auto case_formula_shared_overwrite() -> int {
   ByteBuilder rgce_master;
-  rgce_master.u1(0x24).u2(0).u2(0xC000).u1(0x1E).u2(1).u1(0x03);
-  const std::vector<std::byte> vec_rgce_master{rgce_master.take()};
+  fn_bb_u1(rgce_master, 0x24);
+  fn_bb_u2(rgce_master, 0);
+  fn_bb_u2(rgce_master, 0xC000);
+  fn_bb_u1(rgce_master, 0x1E);
+  fn_bb_u2(rgce_master, 1);
+  fn_bb_u1(rgce_master, 0x03);
+  const std::vector<std::byte> vec_rgce_master{fn_bb_take(rgce_master)};
   ByteBuilder shf;
-  shf.u2(0).u2(1).u1(0).u1(0).u1(0).u1(2).u2(
-      static_cast<std::uint16_t>(vec_rgce_master.size()));
-  std::vector<std::byte> vec_shf_body{shf.take()};
+  fn_bb_u2(shf, 0);
+  fn_bb_u2(shf, 1);
+  fn_bb_u1(shf, 0);
+  fn_bb_u1(shf, 0);
+  fn_bb_u1(shf, 0);
+  fn_bb_u1(shf, 2);
+  fn_bb_u2(shf, static_cast<std::uint16_t>(vec_rgce_master.size()));
+  std::vector<std::byte> vec_shf_body{fn_bb_take(shf)};
   vec_shf_body.insert(vec_shf_body.end(), vec_rgce_master.begin(),
                       vec_rgce_master.end());
   ByteBuilder rgce_follower;
-  rgce_follower.u1(0x01).u2(0).u2(0);
+  fn_bb_u1(rgce_follower, 0x01);
+  fn_bb_u2(rgce_follower, 0);
+  fn_bb_u2(rgce_follower, 0);
   ByteBuilder rgce_real;
-  rgce_real.u1(0x1E).u2(7);
+  fn_bb_u1(rgce_real, 0x1E);
+  fn_bb_u2(rgce_real, 7);
   const std::vector<std::byte> vec_stream{
       globals_then(join({bof_sheet(),
                          formula_rec(0, 0, 2.0, vec_rgce_master),
                          rec(0x04BC, std::move(vec_shf_body)),
-                         formula_rec(1, 0, 3.0, rgce_follower.take()),
-                         formula_rec(1, 0, 7.0, rgce_real.take()),
+                         formula_rec(1, 0, 3.0, fn_bb_take(rgce_follower)),
+                         formula_rec(1, 0, 7.0, fn_bb_take(rgce_real)),
                          eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -3436,28 +3946,37 @@ auto case_formula_shared_overwrite() -> int {
 }
 
 auto case_formula_read_array() -> int {  ByteBuilder rgce_arr;
-  rgce_arr.u1(0x25)
-      .u2(0)
-      .u2(0)
-      .u2(0xC000)
-      .u2(0xC000 | 1)
-      .u1(0x42)
-      .u1(1)
-      .u2(4);
+  fn_bb_u1(rgce_arr, 0x25);
+  fn_bb_u2(rgce_arr, 0);
+  fn_bb_u2(rgce_arr, 0);
+  fn_bb_u2(rgce_arr, 0xC000);
+  fn_bb_u2(rgce_arr, 0xC000 | 1);
+  fn_bb_u1(rgce_arr, 0x42);
+  fn_bb_u1(rgce_arr, 1);
+  fn_bb_u2(rgce_arr, 4);
   ByteBuilder arr;
-  arr.u2(0).u2(0).u1(0).u1(1).u2(0).u4(0).u2(
-      static_cast<std::uint16_t>(rgce_arr.vec.size()));
-  std::vector<std::byte> vec_arr_body{arr.take()};
-  const std::vector<std::byte> vec_rgce{rgce_arr.take()};
+  fn_bb_u2(arr, 0);
+  fn_bb_u2(arr, 0);
+  fn_bb_u1(arr, 0);
+  fn_bb_u1(arr, 1);
+  fn_bb_u2(arr, 0);
+  fn_bb_u4(arr, 0);
+  fn_bb_u2(arr, static_cast<std::uint16_t>(rgce_arr.vec.size()));
+  std::vector<std::byte> vec_arr_body{fn_bb_take(arr)};
+  const std::vector<std::byte> vec_rgce{fn_bb_take(rgce_arr)};
   vec_arr_body.insert(vec_arr_body.end(), vec_rgce.begin(), vec_rgce.end());
   ByteBuilder rgce_m1;
-  rgce_m1.u1(0x02).u2(0).u2(0);
+  fn_bb_u1(rgce_m1, 0x02);
+  fn_bb_u2(rgce_m1, 0);
+  fn_bb_u2(rgce_m1, 0);
   ByteBuilder rgce_m2;
-  rgce_m2.u1(0x02).u2(0).u2(0);
+  fn_bb_u1(rgce_m2, 0x02);
+  fn_bb_u2(rgce_m2, 0);
+  fn_bb_u2(rgce_m2, 0);
   const std::vector<std::byte> vec_stream{globals_then(join(
       {bof_sheet(), rec(0x0221, std::move(vec_arr_body)),
-       formula_rec(0, 0, 9.0, rgce_m1.take()),
-       formula_rec(0, 1, 9.0, rgce_m2.take()), eof_rec()}))};
+       formula_rec(0, 0, 9.0, fn_bb_take(rgce_m1)),
+       formula_rec(0, 1, 9.0, fn_bb_take(rgce_m2)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -3936,10 +4455,23 @@ auto case_crypt_errors() -> int {
     return 1;
   }
   ByteBuilder xor_stream;
-  xor_stream.u2(0x0809).u2(4).u2(0x0600).u2(0x0005);
-  xor_stream.u2(0x002F).u2(6).u2(0x0000).u2(0x0000).u2(0xCE4B);
-  xor_stream.u2(0x0203).u2(14).u2(0).u2(0).u2(0).f8(1.0);
-  xor_stream.u2(0x000A).u2(0);
+  fn_bb_u2(xor_stream, 0x0809);
+  fn_bb_u2(xor_stream, 4);
+  fn_bb_u2(xor_stream, 0x0600);
+  fn_bb_u2(xor_stream, 0x0005);
+  fn_bb_u2(xor_stream, 0x002F);
+  fn_bb_u2(xor_stream, 6);
+  fn_bb_u2(xor_stream, 0x0000);
+  fn_bb_u2(xor_stream, 0x0000);
+  fn_bb_u2(xor_stream, 0xCE4B);
+  fn_bb_u2(xor_stream, 0x0203);
+  fn_bb_u2(xor_stream, 14);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_f8(xor_stream, 1.0);
+  fn_bb_u2(xor_stream, 0x000A);
+  fn_bb_u2(xor_stream, 0);
   std::vector<std::byte> vec_xor{xor_stream.vec};
   const auto res_xor_empty{cppxls::core::decrypt_workbook_stream(
       vec_xor, std::optional<std::u16string_view>{std::u16string_view{}})};
@@ -3963,12 +4495,25 @@ auto case_crypt_errors() -> int {
 auto case_xor_even_password() -> int {
   const std::u16string str16_pw{u"pw"};
   ByteBuilder xor_stream;
-  xor_stream.u2(0x0809).u2(4).u2(0x0600).u2(0x0005);
+  fn_bb_u2(xor_stream, 0x0809);
+  fn_bb_u2(xor_stream, 4);
+  fn_bb_u2(xor_stream, 0x0600);
+  fn_bb_u2(xor_stream, 0x0005);
   const std::uint16_t ku2_verify{static_cast<std::uint16_t>(
       cppxls::core::xor_verify_word(str16_pw) ^ 0xCE4B)};
-  xor_stream.u2(0x002F).u2(6).u2(0x0000).u2(0x0000).u2(ku2_verify);
-  xor_stream.u2(0x0203).u2(14).u2(0).u2(0).u2(0).f8(1.0);
-  xor_stream.u2(0x000A).u2(0);
+  fn_bb_u2(xor_stream, 0x002F);
+  fn_bb_u2(xor_stream, 6);
+  fn_bb_u2(xor_stream, 0x0000);
+  fn_bb_u2(xor_stream, 0x0000);
+  fn_bb_u2(xor_stream, ku2_verify);
+  fn_bb_u2(xor_stream, 0x0203);
+  fn_bb_u2(xor_stream, 14);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_f8(xor_stream, 1.0);
+  fn_bb_u2(xor_stream, 0x000A);
+  fn_bb_u2(xor_stream, 0);
   std::vector<std::byte> vec_xor{xor_stream.vec};
   const auto res_dec{cppxls::core::decrypt_workbook_stream(
       vec_xor, std::optional<std::u16string_view>{std::u16string_view{str16_pw}})};
@@ -4372,42 +4917,57 @@ auto case_formula_deep_syntax_error() -> int {
 
 auto case_formula_rel_flags() -> int {
   ByteBuilder ref_mixed;
-  ref_mixed.u1(0x2C).u2(3).u2(0x8002);
+  fn_bb_u1(ref_mixed, 0x2C);
+  fn_bb_u2(ref_mixed, 3);
+  fn_bb_u2(ref_mixed, 0x8002);
   const auto o_mixed{
-      cppxls::formula::decode_rpn(ref_mixed.take(), 10, 10, false)};
+      cppxls::formula::decode_rpn(fn_bb_take(ref_mixed), 10, 10, false)};
   if (!o_mixed || o_mixed->str_formula != "$C14") {
     std::println("ref mixed [{}]",
                  o_mixed ? o_mixed->str_formula : std::string{"failed"});
     return 1;
   }
   ByteBuilder ref_abs;
-  ref_abs.u1(0x2C).u2(3).u2(0x0002);
-  const auto o_abs{cppxls::formula::decode_rpn(ref_abs.take(), 10, 10, false)};
+  fn_bb_u1(ref_abs, 0x2C);
+  fn_bb_u2(ref_abs, 3);
+  fn_bb_u2(ref_abs, 0x0002);
+  const auto o_abs{
+      cppxls::formula::decode_rpn(fn_bb_take(ref_abs), 10, 10, false)};
   if (!o_abs || o_abs->str_formula != "$C$4") {
     std::println("ref abs [{}]",
                  o_abs ? o_abs->str_formula : std::string{"failed"});
     return 1;
   }
   ByteBuilder ref_rel;
-  ref_rel.u1(0x2C).u2(3).u2(0xC002);
-  const auto o_rel{cppxls::formula::decode_rpn(ref_rel.take(), 10, 10, false)};
+  fn_bb_u1(ref_rel, 0x2C);
+  fn_bb_u2(ref_rel, 3);
+  fn_bb_u2(ref_rel, 0xC002);
+  const auto o_rel{
+      cppxls::formula::decode_rpn(fn_bb_take(ref_rel), 10, 10, false)};
   if (!o_rel || o_rel->str_formula != "M14") {
     std::println("ref rel [{}]",
                  o_rel ? o_rel->str_formula : std::string{"failed"});
     return 1;
   }
   ByteBuilder ref_wrap;
-  ref_wrap.u1(0x2C).u2(0xFFFF).u2(0xC000);
-  const auto o_wrap{cppxls::formula::decode_rpn(ref_wrap.take(), 0, 0, false)};
+  fn_bb_u1(ref_wrap, 0x2C);
+  fn_bb_u2(ref_wrap, 0xFFFF);
+  fn_bb_u2(ref_wrap, 0xC000);
+  const auto o_wrap{
+      cppxls::formula::decode_rpn(fn_bb_take(ref_wrap), 0, 0, false)};
   if (!o_wrap || o_wrap->str_formula != "A65536") {
     std::println("ref wrap [{}]",
                  o_wrap ? o_wrap->str_formula : std::string{"failed"});
     return 1;
   }
   ByteBuilder area_mixed;
-  area_mixed.u1(0x2D).u2(0).u2(2).u2(0x8002).u2(0xC004);
+  fn_bb_u1(area_mixed, 0x2D);
+  fn_bb_u2(area_mixed, 0);
+  fn_bb_u2(area_mixed, 2);
+  fn_bb_u2(area_mixed, 0x8002);
+  fn_bb_u2(area_mixed, 0xC004);
   const auto o_area{
-      cppxls::formula::decode_rpn(area_mixed.take(), 10, 10, false)};
+      cppxls::formula::decode_rpn(fn_bb_take(area_mixed), 10, 10, false)};
   if (!o_area || o_area->str_formula != "$C11:O13") {
     std::println("area mixed [{}]",
                  o_area ? o_area->str_formula : std::string{"failed"});
@@ -4429,12 +4989,19 @@ auto case_formula_rel_flags() -> int {
 
 auto case_merge_span_coords() -> int {
   ByteBuilder num5;
-  num5.u2(0).u2(5).u2(0).f8(5.0);
+  fn_bb_u2(num5, 0);
+  fn_bb_u2(num5, 5);
+  fn_bb_u2(num5, 0);
+  fn_bb_f8(num5, 5.0);
   ByteBuilder merge;
-  merge.u2(1).u2(0).u2(0).u2(1).u2(2);
+  fn_bb_u2(merge, 1);
+  fn_bb_u2(merge, 0);
+  fn_bb_u2(merge, 0);
+  fn_bb_u2(merge, 1);
+  fn_bb_u2(merge, 2);
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0203, num5.take()), rec(0x00E5, merge.take()),
-       eof_rec()}))};
+      {bof_sheet(), rec(0x0203, fn_bb_take(num5)),
+       rec(0x00E5, fn_bb_take(merge)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -4497,12 +5064,18 @@ auto case_write_formula_nan() -> int {
 
 auto case_label_continue() -> int {
   ByteBuilder label;
-  label.u2(0).u2(0).u2(0x000F).u2(6).u1(0x01).utf16(u"ABC");
+  fn_bb_u2(label, 0);
+  fn_bb_u2(label, 0);
+  fn_bb_u2(label, 0x000F);
+  fn_bb_u2(label, 6);
+  fn_bb_u1(label, 0x01);
+  fn_bb_utf16(label, u"ABC");
   ByteBuilder cont;
-  cont.u1(0x01).utf16(u"DEF");
+  fn_bb_u1(cont, 0x01);
+  fn_bb_utf16(cont, u"DEF");
   const std::vector<std::byte> vec_stream{globals_then(join(
-      {bof_sheet(), rec(0x0204, label.take()), rec(0x003C, cont.take()),
-       eof_rec()}))};
+      {bof_sheet(), rec(0x0204, fn_bb_take(label)),
+       rec(0x003C, fn_bb_take(cont)), eof_rec()}))};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
     return 1;
@@ -4523,20 +5096,34 @@ auto case_label_continue() -> int {
 }
 
 auto case_string_continue() -> int {
-  const auto fn_formula{[]() -> ByteBuilder {
+  const auto fn_formula{[]() -> std::vector<std::byte> {
     ByteBuilder f;
-    f.u2(0).u2(0).u2(0);
-    f.u1(0).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0xFF).u1(0xFF);
-    f.u2(0).u4(0).u2(0);
-    return f;
+    fn_bb_u2(f, 0);
+    fn_bb_u2(f, 0);
+    fn_bb_u2(f, 0);
+    fn_bb_u1(f, 0);
+    fn_bb_u1(f, 0);
+    fn_bb_u1(f, 0);
+    fn_bb_u1(f, 0);
+    fn_bb_u1(f, 0);
+    fn_bb_u1(f, 0);
+    fn_bb_u1(f, 0xFF);
+    fn_bb_u1(f, 0xFF);
+    fn_bb_u2(f, 0);
+    fn_bb_u4(f, 0);
+    fn_bb_u2(f, 0);
+    return fn_bb_take(f);
   }};
   ByteBuilder str8;
-  str8.u2(6).u1(0x01).utf16(u"ABC");
+  fn_bb_u2(str8, 6);
+  fn_bb_u1(str8, 0x01);
+  fn_bb_utf16(str8, u"ABC");
   ByteBuilder cont8;
-  cont8.u1(0x01).utf16(u"DEF");
+  fn_bb_u1(cont8, 0x01);
+  fn_bb_utf16(cont8, u"DEF");
   const std::vector<std::byte> vec_stream8{globals_then(join(
-      {bof_sheet(), rec(0x0006, fn_formula().take()),
-       rec(0x0207, str8.take()), rec(0x003C, cont8.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0006, fn_formula()), rec(0x0207, fn_bb_take(str8)),
+       rec(0x003C, fn_bb_take(cont8)), eof_rec()}))};
   auto res_wb8{open_wb(make_ole(vec_stream8, default_spec()))};
   if (!res_wb8) {
     return 1;
@@ -4554,10 +5141,12 @@ auto case_string_continue() -> int {
     return 1;
   }
   ByteBuilder str_cut;
-  str_cut.u2(6).u1(0x01).utf16(u"ABC");
+  fn_bb_u2(str_cut, 6);
+  fn_bb_u1(str_cut, 0x01);
+  fn_bb_utf16(str_cut, u"ABC");
   const std::vector<std::byte> vec_stream_cut{globals_then(join(
-      {bof_sheet(), rec(0x0006, fn_formula().take()),
-       rec(0x0207, str_cut.take()), eof_rec()}))};
+      {bof_sheet(), rec(0x0006, fn_formula()),
+       rec(0x0207, fn_bb_take(str_cut)), eof_rec()}))};
   auto res_wb_cut{open_wb(make_ole(vec_stream_cut, default_spec()))};
   if (!res_wb_cut) {
     return 1;
@@ -4576,18 +5165,21 @@ auto case_string_continue() -> int {
     return 1;
   }
   ByteBuilder bof5g;
-  bof5g.u2(0x0500).u2(0x0005);
+  fn_bb_u2(bof5g, 0x0500);
+  fn_bb_u2(bof5g, 0x0005);
   ByteBuilder bof5s;
-  bof5s.u2(0x0500).u2(0x0010);
+  fn_bb_u2(bof5s, 0x0500);
+  fn_bb_u2(bof5s, 0x0010);
   ByteBuilder str5;
-  str5.u2(4).raw("AB");
+  fn_bb_u2(str5, 4);
+  fn_bb_raw(str5, "AB");
   ByteBuilder cont5;
-  cont5.raw("CD");
+  fn_bb_raw(cont5, "CD");
   const std::uint32_t ku4_pos{25};
   const std::vector<std::byte> vec_stream5{join(
-      {rec(0x0809, bof5g.take()), boundsheet(ku4_pos), eof_rec(),
-       rec(0x0809, bof5s.take()), rec(0x0006, fn_formula().take()),
-       rec(0x0207, str5.take()), rec(0x003C, cont5.take()), eof_rec(),
+      {rec(0x0809, fn_bb_take(bof5g)), boundsheet(ku4_pos), eof_rec(),
+       rec(0x0809, fn_bb_take(bof5s)), rec(0x0006, fn_formula()),
+       rec(0x0207, fn_bb_take(str5)), rec(0x003C, fn_bb_take(cont5)), eof_rec(),
        pad_rec(kStPad)})};
   auto res_wb5{open_wb(make_ole(vec_stream5, default_spec()))};
   if (!res_wb5) {
@@ -4643,13 +5235,25 @@ auto case_fs_atomic_write() -> int {
 
 auto case_formula_attr_choose() -> int {
   ByteBuilder rgce;
-  rgce.u1(0x1E).u2(1);
-  rgce.u1(0x19).u1(0x04).u2(2).u2(13).u2(23).u2(33);
-  rgce.u1(0x44).u2(0).u2(0xC000);
-  rgce.u1(0x44).u2(1).u2(0xC001);
-  rgce.u1(0x42).u1(3).u2(100);
+  fn_bb_u1(rgce, 0x1E);
+  fn_bb_u2(rgce, 1);
+  fn_bb_u1(rgce, 0x19);
+  fn_bb_u1(rgce, 0x04);
+  fn_bb_u2(rgce, 2);
+  fn_bb_u2(rgce, 13);
+  fn_bb_u2(rgce, 23);
+  fn_bb_u2(rgce, 33);
+  fn_bb_u1(rgce, 0x44);
+  fn_bb_u2(rgce, 0);
+  fn_bb_u2(rgce, 0xC000);
+  fn_bb_u1(rgce, 0x44);
+  fn_bb_u2(rgce, 1);
+  fn_bb_u2(rgce, 0xC001);
+  fn_bb_u1(rgce, 0x42);
+  fn_bb_u1(rgce, 3);
+  fn_bb_u2(rgce, 100);
   const std::vector<std::byte> vec_full{rgce.vec};
-  const auto o_dec{cppxls::formula::decode_rpn(rgce.take(), 4, 4, false)};
+  const auto o_dec{cppxls::formula::decode_rpn(fn_bb_take(rgce), 4, 4, false)};
   if (!o_dec || o_dec->str_formula != "CHOOSE(1,A1,B2)") {
     std::println("choose decode [{}]",
                  o_dec ? o_dec->str_formula : std::string{"failed"});
@@ -4666,16 +5270,32 @@ auto case_formula_attr_choose() -> int {
 
 auto case_formula_ptg_space() -> int {
   ByteBuilder rgce_sum;
-  rgce_sum.u1(0x18).u1(0x28).u1(1).u1(0x1E).u2(1).u1(0x42).u1(1).u2(4);
-  const auto o_sum{cppxls::formula::decode_rpn(rgce_sum.take(), 0, 0, false)};
+  fn_bb_u1(rgce_sum, 0x18);
+  fn_bb_u1(rgce_sum, 0x28);
+  fn_bb_u1(rgce_sum, 1);
+  fn_bb_u1(rgce_sum, 0x1E);
+  fn_bb_u2(rgce_sum, 1);
+  fn_bb_u1(rgce_sum, 0x42);
+  fn_bb_u1(rgce_sum, 1);
+  fn_bb_u2(rgce_sum, 4);
+  const auto o_sum{
+      cppxls::formula::decode_rpn(fn_bb_take(rgce_sum), 0, 0, false)};
   if (!o_sum || o_sum->str_formula != "SUM(1)") {
     std::println("space sum [{}]",
                  o_sum ? o_sum->str_formula : std::string{"failed"});
     return 1;
   }
   ByteBuilder rgce_add;
-  rgce_add.u1(0x1E).u2(1).u1(0x18).u1(0x21).u1(1).u1(0x1E).u2(2).u1(0x03);
-  const auto o_add{cppxls::formula::decode_rpn(rgce_add.take(), 0, 0, false)};
+  fn_bb_u1(rgce_add, 0x1E);
+  fn_bb_u2(rgce_add, 1);
+  fn_bb_u1(rgce_add, 0x18);
+  fn_bb_u1(rgce_add, 0x21);
+  fn_bb_u1(rgce_add, 1);
+  fn_bb_u1(rgce_add, 0x1E);
+  fn_bb_u2(rgce_add, 2);
+  fn_bb_u1(rgce_add, 0x03);
+  const auto o_add{
+      cppxls::formula::decode_rpn(fn_bb_take(rgce_add), 0, 0, false)};
   if (!o_add || o_add->str_formula != "1+2") {
     std::println("space add [{}]",
                  o_add ? o_add->str_formula : std::string{"failed"});
@@ -4686,45 +5306,75 @@ auto case_formula_ptg_space() -> int {
 
 auto case_formula_array_const() -> int {
   ByteBuilder rgce;
-  rgce.u1(0x40);
+  fn_bb_u1(rgce, 0x40);
   for (int i{0}; i < 7; ++i) {
-    rgce.u1(0);
+    fn_bb_u1(rgce, 0);
   }
   ByteBuilder extra;
-  extra.u1(1).u2(1);
-  extra.u1(0x01).f8(1.0);
-  extra.u1(0x01).f8(2.5);
-  extra.u1(0x04).u1(1).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
-  extra.u1(0x10).u2(7).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
-  const auto o_arr{cppxls::formula::decode_rpn(rgce.take(), 0, 0, false,
-                                               extra.take())};
+  fn_bb_u1(extra, 1);
+  fn_bb_u2(extra, 1);
+  fn_bb_u1(extra, 0x01);
+  fn_bb_f8(extra, 1.0);
+  fn_bb_u1(extra, 0x01);
+  fn_bb_f8(extra, 2.5);
+  fn_bb_u1(extra, 0x04);
+  fn_bb_u1(extra, 1);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0x10);
+  fn_bb_u2(extra, 7);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  fn_bb_u1(extra, 0);
+  const auto o_arr{cppxls::formula::decode_rpn(fn_bb_take(rgce), 0, 0, false,
+                                               fn_bb_take(extra))};
   if (!o_arr || o_arr->str_formula != "{1,2.5;TRUE,#DIV/0!}") {
     std::println("array decode [{}]",
                  o_arr ? o_arr->str_formula : std::string{"failed"});
     return 1;
   }
   ByteBuilder rgce2;
-  rgce2.u1(0x40);
+  fn_bb_u1(rgce2, 0x40);
   for (int i{0}; i < 7; ++i) {
-    rgce2.u1(0);
+    fn_bb_u1(rgce2, 0);
   }
   ByteBuilder extra2;
-  extra2.u1(1).u2(0);
-  extra2.u1(0x00).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0).u1(0);
-  extra2.u1(0x02).u2(1).u1(0x00).u1('a');
-  const auto o_arr2{cppxls::formula::decode_rpn(rgce2.take(), 0, 0, false,
-                                                extra2.take())};
+  fn_bb_u1(extra2, 1);
+  fn_bb_u2(extra2, 0);
+  fn_bb_u1(extra2, 0x00);
+  fn_bb_u1(extra2, 0);
+  fn_bb_u1(extra2, 0);
+  fn_bb_u1(extra2, 0);
+  fn_bb_u1(extra2, 0);
+  fn_bb_u1(extra2, 0);
+  fn_bb_u1(extra2, 0);
+  fn_bb_u1(extra2, 0);
+  fn_bb_u1(extra2, 0);
+  fn_bb_u1(extra2, 0x02);
+  fn_bb_u2(extra2, 1);
+  fn_bb_u1(extra2, 0x00);
+  fn_bb_u1(extra2, 'a');
+  const auto o_arr2{cppxls::formula::decode_rpn(fn_bb_take(rgce2), 0, 0, false,
+                                                fn_bb_take(extra2))};
   if (!o_arr2 || o_arr2->str_formula != "{,\"a\"}") {
     std::println("array decode 2 [{}]",
                  o_arr2 ? o_arr2->str_formula : std::string{"failed"});
     return 1;
   }
   ByteBuilder rgce3;
-  rgce3.u1(0x40);
+  fn_bb_u1(rgce3, 0x40);
   for (int i{0}; i < 7; ++i) {
-    rgce3.u1(0);
+    fn_bb_u1(rgce3, 0);
   }
-  if (cppxls::formula::decode_rpn(rgce3.take(), 0, 0, false)) {
+  if (cppxls::formula::decode_rpn(fn_bb_take(rgce3), 0, 0, false)) {
     std::println("array without extra accepted");
     return 1;
   }
@@ -4758,20 +5408,24 @@ auto case_formula_roundtrip_gaps() -> int {
 
 auto case_formula_nonfinite() -> int {
   ByteBuilder rgce_nan;
-  rgce_nan.u1(0x1F).f8(std::numeric_limits<double>::quiet_NaN());
-  if (cppxls::formula::decode_rpn(rgce_nan.take(), 0, 0, false)) {
+  fn_bb_u1(rgce_nan, 0x1F);
+  fn_bb_f8(rgce_nan, std::numeric_limits<double>::quiet_NaN());
+  if (cppxls::formula::decode_rpn(fn_bb_take(rgce_nan), 0, 0, false)) {
     std::println("nan ptgNum accepted");
     return 1;
   }
   ByteBuilder rgce_inf;
-  rgce_inf.u1(0x1F).f8(std::numeric_limits<double>::infinity());
-  if (cppxls::formula::decode_rpn(rgce_inf.take(), 0, 0, false)) {
+  fn_bb_u1(rgce_inf, 0x1F);
+  fn_bb_f8(rgce_inf, std::numeric_limits<double>::infinity());
+  if (cppxls::formula::decode_rpn(fn_bb_take(rgce_inf), 0, 0, false)) {
     std::println("inf ptgNum accepted");
     return 1;
   }
   ByteBuilder rgce_ok;
-  rgce_ok.u1(0x1F).f8(1.5);
-  const auto o_ok{cppxls::formula::decode_rpn(rgce_ok.take(), 0, 0, false)};
+  fn_bb_u1(rgce_ok, 0x1F);
+  fn_bb_f8(rgce_ok, 1.5);
+  const auto o_ok{
+      cppxls::formula::decode_rpn(fn_bb_take(rgce_ok), 0, 0, false)};
   if (!o_ok || o_ok->str_formula != "1.5") {
     std::println("finite ptgNum [{}]",
                  o_ok ? o_ok->str_formula : std::string{"failed"});
@@ -4783,12 +5437,25 @@ auto case_formula_nonfinite() -> int {
 auto case_crypt_idempotent() -> int {
   const std::u16string str16_pw{u"pw"};
   ByteBuilder xor_stream;
-  xor_stream.u2(0x0809).u2(4).u2(0x0600).u2(0x0005);
+  fn_bb_u2(xor_stream, 0x0809);
+  fn_bb_u2(xor_stream, 4);
+  fn_bb_u2(xor_stream, 0x0600);
+  fn_bb_u2(xor_stream, 0x0005);
   const std::uint16_t ku2_verify{static_cast<std::uint16_t>(
       cppxls::core::xor_verify_word(str16_pw) ^ 0xCE4B)};
-  xor_stream.u2(0x002F).u2(6).u2(0x0000).u2(0x0000).u2(ku2_verify);
-  xor_stream.u2(0x0203).u2(14).u2(0).u2(0).u2(0).f8(1.0);
-  xor_stream.u2(0x000A).u2(0);
+  fn_bb_u2(xor_stream, 0x002F);
+  fn_bb_u2(xor_stream, 6);
+  fn_bb_u2(xor_stream, 0x0000);
+  fn_bb_u2(xor_stream, 0x0000);
+  fn_bb_u2(xor_stream, ku2_verify);
+  fn_bb_u2(xor_stream, 0x0203);
+  fn_bb_u2(xor_stream, 14);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_f8(xor_stream, 1.0);
+  fn_bb_u2(xor_stream, 0x000A);
+  fn_bb_u2(xor_stream, 0);
   std::vector<std::byte> vec_xor{xor_stream.vec};
   const auto res_dec{cppxls::core::decrypt_workbook_stream(
       vec_xor, std::optional<std::u16string_view>{
@@ -5178,9 +5845,9 @@ auto fn_xl_put_chars(ByteBuilder& bb_out, std::span<const std::byte> sp_raw,
                      bool b_wide) -> void {
   for (const std::byte byte_ch : sp_raw) {
     if (b_wide) {
-      bb_out.u2(static_cast<std::uint16_t>(byte_ch));
+      fn_bb_u2(bb_out, static_cast<std::uint16_t>(byte_ch));
     } else {
-      bb_out.u1(static_cast<std::uint8_t>(byte_ch));
+      fn_bb_u1(bb_out, static_cast<std::uint8_t>(byte_ch));
     }
   }
 }
@@ -5189,8 +5856,8 @@ auto fn_xl_sst_chain(const std::vector<XlEntry>& vec_entries)
     -> std::vector<std::vector<std::byte>> {
   std::vector<std::vector<std::byte>> vec_bodies;
   ByteBuilder bb_cur;
-  bb_cur.u4(static_cast<std::uint32_t>(vec_entries.size()))
-      .u4(static_cast<std::uint32_t>(vec_entries.size()));
+  fn_bb_u4(bb_cur, static_cast<std::uint32_t>(vec_entries.size()));
+  fn_bb_u4(bb_cur, static_cast<std::uint32_t>(vec_entries.size()));
   for (const XlEntry& entry_in : vec_entries) {
     std::size_t st_rest{0};
     for (const XlSeg& seg_in : entry_in.vec_segs) {
@@ -5200,28 +5867,29 @@ auto fn_xl_sst_chain(const std::vector<XlEntry>& vec_entries)
     const std::size_t kst_head_bytes{
         kst_head * (entry_in.b_wide_head ? 2 : 1) + 9};
     if (bb_cur.vec.size() + kst_head_bytes > kStSstRecMax) {
-      vec_bodies.push_back(bb_cur.take());
+      vec_bodies.push_back(fn_bb_take(bb_cur));
       bb_cur = ByteBuilder{};
     }
-    bb_cur.u2(static_cast<std::uint16_t>(entry_in.vec_raw.size()))
-        .u1(static_cast<std::uint8_t>(entry_in.b_wide_head ? 0x01 : 0x00) |
-            static_cast<std::uint8_t>(entry_in.st_runs > 0 ? 0x08 : 0x00) |
-            static_cast<std::uint8_t>(entry_in.st_ext > 0 ? 0x04 : 0x00));
+    fn_bb_u2(bb_cur, static_cast<std::uint16_t>(entry_in.vec_raw.size()));
+    fn_bb_u1(bb_cur,
+             static_cast<std::uint8_t>(entry_in.b_wide_head ? 0x01 : 0x00) |
+                 static_cast<std::uint8_t>(entry_in.st_runs > 0 ? 0x08 : 0x00) |
+                 static_cast<std::uint8_t>(entry_in.st_ext > 0 ? 0x04 : 0x00));
     if (entry_in.st_runs > 0) {
-      bb_cur.u2(static_cast<std::uint16_t>(entry_in.st_runs));
+      fn_bb_u2(bb_cur, static_cast<std::uint16_t>(entry_in.st_runs));
     }
     if (entry_in.st_ext > 0) {
-      bb_cur.u4(static_cast<std::uint32_t>(entry_in.st_ext));
+      fn_bb_u4(bb_cur, static_cast<std::uint32_t>(entry_in.st_ext));
     }
     fn_xl_put_chars(bb_cur, std::span{entry_in.vec_raw}.first(kst_head),
                     entry_in.b_wide_head);
     std::size_t st_off{kst_head};
     for (const XlSeg& seg_in : entry_in.vec_segs) {
       if (!bb_cur.vec.empty()) {
-        vec_bodies.push_back(bb_cur.take());
+        vec_bodies.push_back(fn_bb_take(bb_cur));
         bb_cur = ByteBuilder{};
       }
-      bb_cur.u1(seg_in.b_wide ? 0x01 : 0x00);
+      fn_bb_u1(bb_cur, seg_in.b_wide ? 0x01 : 0x00);
       if (!seg_in.b_flag_only) {
         fn_xl_put_chars(
             bb_cur, std::span{entry_in.vec_raw}.subspan(st_off, seg_in.st_chars),
@@ -5233,11 +5901,12 @@ auto fn_xl_sst_chain(const std::vector<XlEntry>& vec_entries)
     if (entry_in.st_runs > 0) {
       const std::size_t kst_run_len{entry_in.vec_raw.size() / entry_in.st_runs};
       for (std::size_t st_r{0}; st_r < entry_in.st_runs; ++st_r) {
-        bb_tail.u2(static_cast<std::uint16_t>(st_r * kst_run_len)).u2(1);
+        fn_bb_u2(bb_tail, static_cast<std::uint16_t>(st_r * kst_run_len));
+        fn_bb_u2(bb_tail, 1);
       }
     }
     for (std::size_t st_i{0}; st_i < entry_in.st_ext; ++st_i) {
-      bb_tail.u1(static_cast<std::uint8_t>(0x5A + st_i));
+      fn_bb_u1(bb_tail, static_cast<std::uint8_t>(0x5A + st_i));
     }
     const std::size_t kst_keep{
         entry_in.st_tail_cut == kStNoCut
@@ -5246,12 +5915,12 @@ auto fn_xl_sst_chain(const std::vector<XlEntry>& vec_entries)
     bb_cur.vec.insert(bb_cur.vec.end(), bb_tail.vec.begin(),
                       bb_tail.vec.begin() + kst_keep);
     if (kst_keep < bb_tail.vec.size()) {
-      vec_bodies.push_back(bb_cur.take());
+      vec_bodies.push_back(fn_bb_take(bb_cur));
       bb_cur = ByteBuilder{};
       bb_cur.vec.assign(bb_tail.vec.begin() + kst_keep, bb_tail.vec.end());
     }
   }
-  vec_bodies.push_back(bb_cur.take());
+  vec_bodies.push_back(fn_bb_take(bb_cur));
   std::vector<std::vector<std::byte>> vec_recs;
   vec_recs.push_back(rec(0x00FC, std::move(vec_bodies.front())));
   for (std::size_t st_i{1}; st_i < vec_bodies.size(); ++st_i) {
@@ -5632,32 +6301,58 @@ auto case_xls_sst_compressed_batch() -> int {
       return *p->opt_str;
     };
     ByteBuilder bb_label;
-    bb_label.u2(0).u2(0).u2(0).u2(9).u1(0x00).raw("AB\xE9" "CD");
+    fn_bb_u2(bb_label, 0);
+    fn_bb_u2(bb_label, 0);
+    fn_bb_u2(bb_label, 0);
+    fn_bb_u2(bb_label, 9);
+    fn_bb_u1(bb_label, 0x00);
+    fn_bb_raw(bb_label, "AB\xE9" "CD");
     ByteBuilder bb_cont;
-    bb_cont.u1(0x00).raw("\x80" "EF\xFF");
+    fn_bb_u1(bb_cont, 0x00);
+    fn_bb_raw(bb_cont, "\x80" "EF\xFF");
     ByteBuilder bb_label_wide;
-    bb_label_wide.u2(0).u2(0).u2(0).u2(8).u1(0x00).raw("\xE9" "AB");
+    fn_bb_u2(bb_label_wide, 0);
+    fn_bb_u2(bb_label_wide, 0);
+    fn_bb_u2(bb_label_wide, 0);
+    fn_bb_u2(bb_label_wide, 8);
+    fn_bb_u1(bb_label_wide, 0x00);
+    fn_bb_raw(bb_label_wide, "\xE9" "AB");
     ByteBuilder bb_cont_wide;
-    bb_cont_wide.u1(0x01).u2('C').u2(0x00E9).u2('D').u2(0x00FF).u2('E');
+    fn_bb_u1(bb_cont_wide, 0x01);
+    fn_bb_u2(bb_cont_wide, 'C');
+    fn_bb_u2(bb_cont_wide, 0x00E9);
+    fn_bb_u2(bb_cont_wide, 'D');
+    fn_bb_u2(bb_cont_wide, 0x00FF);
+    fn_bb_u2(bb_cont_wide, 'E');
     ByteBuilder bb_formula;
-    bb_formula.u2(0).u2(0).u2(0);
+    fn_bb_u2(bb_formula, 0);
+    fn_bb_u2(bb_formula, 0);
+    fn_bb_u2(bb_formula, 0);
     for (std::size_t st_i{0}; st_i < 6; ++st_i) {
-      bb_formula.u1(0);
+      fn_bb_u1(bb_formula, 0);
     }
-    bb_formula.u1(0xFF).u1(0xFF).u2(0).u4(0).u2(0);
+    fn_bb_u1(bb_formula, 0xFF);
+    fn_bb_u1(bb_formula, 0xFF);
+    fn_bb_u2(bb_formula, 0);
+    fn_bb_u4(bb_formula, 0);
+    fn_bb_u2(bb_formula, 0);
     ByteBuilder bb_str8;
-    bb_str8.u2(8).u1(0x00).raw("\x7F" "ab\x80");
+    fn_bb_u2(bb_str8, 8);
+    fn_bb_u1(bb_str8, 0x00);
+    fn_bb_raw(bb_str8, "\x7F" "ab\x80");
     ByteBuilder bb_cont8;
-    bb_cont8.u1(0x00).raw("\xFF" "cd\xA5");
+    fn_bb_u1(bb_cont8, 0x00);
+    fn_bb_raw(bb_cont8, "\xFF" "cd\xA5");
     const std::optional<std::string> opt_label{fn_cell_text(join(
-        {bof_sheet(), rec(0x0204, bb_label.take()), rec(0x003C, bb_cont.take()),
-         eof_rec()}))};
+        {bof_sheet(), rec(0x0204, fn_bb_take(bb_label)),
+         rec(0x003C, fn_bb_take(bb_cont)), eof_rec()}))};
     const std::optional<std::string> opt_label_wide{fn_cell_text(join(
-        {bof_sheet(), rec(0x0204, bb_label_wide.take()),
-         rec(0x003C, bb_cont_wide.take()), eof_rec()}))};
+        {bof_sheet(), rec(0x0204, fn_bb_take(bb_label_wide)),
+         rec(0x003C, fn_bb_take(bb_cont_wide)), eof_rec()}))};
     const std::optional<std::string> opt_str{fn_cell_text(join(
-        {bof_sheet(), rec(0x0006, bb_formula.take()), rec(0x0207, bb_str8.take()),
-         rec(0x003C, bb_cont8.take()), eof_rec()}))};
+        {bof_sheet(), rec(0x0006, fn_bb_take(bb_formula)),
+         rec(0x0207, fn_bb_take(bb_str8)), rec(0x003C, fn_bb_take(bb_cont8)),
+         eof_rec()}))};
     const std::string str_want{cppxls::core::decode_latin1_span(
         fn_str_bytes("AB\xE9" "CD\x80" "EF\xFF"))};
     const std::string str_want_wide{cppxls::core::decode_latin1_span(
@@ -5679,14 +6374,37 @@ auto case_xls_sst_compressed_batch() -> int {
 }
 auto case_xls_sst_mixed_ascii() -> int {
   ByteBuilder sst;
-  sst.u4(4).u4(4);
-  sst.u2(5).u1(0x01).u2('A').u2('B').u2(0x4E2D).u2(0x6587).u2('Z');
-  sst.u2(3).u1(0x01).u2(0xD83D).u2(0xDE00).u2('x');
-  sst.u2(7).u1(0x01).u2(0xE9).u2('a').u2('b').u2(0x80).u2(0xFF).u2('c')
-      .u2(0x4E2D);
-  sst.u2(4).u1(0x01).u2('x').u2('y').u2(0xD83D).u2(0xDE00);
+  fn_bb_u4(sst, 4);
+  fn_bb_u4(sst, 4);
+  fn_bb_u2(sst, 5);
+  fn_bb_u1(sst, 0x01);
+  fn_bb_u2(sst, 'A');
+  fn_bb_u2(sst, 'B');
+  fn_bb_u2(sst, 0x4E2D);
+  fn_bb_u2(sst, 0x6587);
+  fn_bb_u2(sst, 'Z');
+  fn_bb_u2(sst, 3);
+  fn_bb_u1(sst, 0x01);
+  fn_bb_u2(sst, 0xD83D);
+  fn_bb_u2(sst, 0xDE00);
+  fn_bb_u2(sst, 'x');
+  fn_bb_u2(sst, 7);
+  fn_bb_u1(sst, 0x01);
+  fn_bb_u2(sst, 0xE9);
+  fn_bb_u2(sst, 'a');
+  fn_bb_u2(sst, 'b');
+  fn_bb_u2(sst, 0x80);
+  fn_bb_u2(sst, 0xFF);
+  fn_bb_u2(sst, 'c');
+  fn_bb_u2(sst, 0x4E2D);
+  fn_bb_u2(sst, 4);
+  fn_bb_u1(sst, 0x01);
+  fn_bb_u2(sst, 'x');
+  fn_bb_u2(sst, 'y');
+  fn_bb_u2(sst, 0xD83D);
+  fn_bb_u2(sst, 0xDE00);
   const std::vector<std::byte> vec_stream{join(
-      {bof_globals(), boundsheet(0), rec(0x00FC, sst.take()), eof_rec(),
+      {bof_globals(), boundsheet(0), rec(0x00FC, fn_bb_take(sst)), eof_rec(),
        pad_rec(kStPad)})};
   auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
   if (!res_wb) {
@@ -6631,13 +7349,14 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
 
   ByteBuilder pkg;
   for (std::size_t st_i{0}; st_i < 8; ++st_i) {
-    pkg.u1(static_cast<std::uint8_t>(
-        (static_cast<std::uint64_t>(sp_zip.size()) >> (8 * st_i)) & 0xFF));
+    fn_bb_u1(pkg, static_cast<std::uint8_t>(
+                      (static_cast<std::uint64_t>(sp_zip.size()) >>
+                       (8 * st_i)) & 0xFF));
   }
   for (std::size_t st_off{0}; st_off < sp_zip.size(); st_off += 4096) {
     const std::vector<std::byte> vec_iv{t_sha(
         512, vec_key_salt, t_u32b(static_cast<std::uint32_t>(st_off / 4096)))};
-    pkg.raw(t_cbc_enc(
+    fn_bb_raw(pkg, t_cbc_enc(
         std::span<const std::byte>{vec_secret}.first(
             std::min<std::size_t>(vec_secret.size(), 32)),
         std::span<const std::byte>{vec_iv}.first(16),
@@ -6645,7 +7364,7 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
             st_off, std::min<std::size_t>(4096, sp_zip.size() - st_off))));
   }
   while (pkg.vec.size() < 4200) {
-    pkg.u1(0);
+    fn_bb_u1(pkg, 0);
   }
 
   const std::string str_xml{
@@ -6675,7 +7394,7 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
     vec_info.push_back(std::byte{' '});
   }
   return cppxls::test::make_ole2(
-      "EncryptionInfo", vec_info, "EncryptedPackage", pkg.take());
+      "EncryptionInfo", vec_info, "EncryptedPackage", fn_bb_take(pkg));
 }
 
 auto t_std_ole(std::span<const std::byte> sp_zip, std::string_view str_pw)
@@ -6696,25 +7415,40 @@ auto t_std_ole(std::span<const std::byte> sp_zip, std::string_view str_pw)
   const std::vector<std::byte> vec_enc_hash{t_ecb(true, vec_key, vec_hash)};
 
   ByteBuilder pkg;
-  pkg.u4(static_cast<std::uint32_t>(sp_zip.size())).u4(0);
+  fn_bb_u4(pkg, static_cast<std::uint32_t>(sp_zip.size()));
+  fn_bb_u4(pkg, 0);
   std::vector<std::byte> vec_pad_zip{sp_zip.begin(), sp_zip.end()};
   while (vec_pad_zip.size() % 16 != 0) {
     vec_pad_zip.push_back(std::byte{0});
   }
-  pkg.raw(t_ecb(true, vec_key, vec_pad_zip));
+  fn_bb_raw(pkg, t_ecb(true, vec_key, vec_pad_zip));
   while (pkg.vec.size() < 4200) {
-    pkg.u1(0);
+    fn_bb_u1(pkg, 0);
   }
 
   ByteBuilder info;
-  info.u2(3).u2(2).u4(0x24).u4(0).u4(0x660E).u4(0x8004).u4(128).u4(0x18).u4(0).u4(0);
-  info.u2('A').u2(0);
-  info.u4(16).raw(vec_salt).raw(vec_enc_ver).u4(20).raw(vec_enc_hash);
+  fn_bb_u2(info, 3);
+  fn_bb_u2(info, 2);
+  fn_bb_u4(info, 0x24);
+  fn_bb_u4(info, 0);
+  fn_bb_u4(info, 0x660E);
+  fn_bb_u4(info, 0x8004);
+  fn_bb_u4(info, 128);
+  fn_bb_u4(info, 0x18);
+  fn_bb_u4(info, 0);
+  fn_bb_u4(info, 0);
+  fn_bb_u2(info, 'A');
+  fn_bb_u2(info, 0);
+  fn_bb_u4(info, 16);
+  fn_bb_raw(info, vec_salt);
+  fn_bb_raw(info, vec_enc_ver);
+  fn_bb_u4(info, 20);
+  fn_bb_raw(info, vec_enc_hash);
   while (info.vec.size() < 4200) {
-    info.u1(0);
+    fn_bb_u1(info, 0);
   }
   return cppxls::test::make_ole2(
-      "EncryptionInfo", info.take(), "EncryptedPackage", pkg.take());
+      "EncryptionInfo", fn_bb_take(info), "EncryptedPackage", fn_bb_take(pkg));
 }
 
 auto case_xlsx_agile_kat() -> int {
@@ -6822,8 +7556,10 @@ auto case_xlsx_std_roundtrip() -> int {
 
 auto case_xlsx_enc_bad_version() -> int {
   ByteBuilder info;
-  info.u2(4).u2(3).u4(0);
-  std::vector<std::byte> vec_info{info.take()};
+  fn_bb_u2(info, 4);
+  fn_bb_u2(info, 3);
+  fn_bb_u4(info, 0);
+  std::vector<std::byte> vec_info{fn_bb_take(info)};
   vec_info.resize(4200, std::byte{0});
   const std::vector<std::byte> vec_pkg(4200, std::byte{0});
   const std::vector<std::byte> vec_ole{cppxls::test::make_ole2(
@@ -8878,10 +9614,23 @@ auto case_crypt_pw_length_codes() -> int {
     }
   }
   ByteBuilder xor_stream{};
-  xor_stream.u2(0x0809).u2(4).u2(0x0600).u2(0x0005);
-  xor_stream.u2(0x002F).u2(6).u2(0x0000).u2(0x0000).u2(0xCE4B);
-  xor_stream.u2(0x0203).u2(14).u2(0).u2(0).u2(0).f8(1.0);
-  xor_stream.u2(0x000A).u2(0);
+  fn_bb_u2(xor_stream, 0x0809);
+  fn_bb_u2(xor_stream, 4);
+  fn_bb_u2(xor_stream, 0x0600);
+  fn_bb_u2(xor_stream, 0x0005);
+  fn_bb_u2(xor_stream, 0x002F);
+  fn_bb_u2(xor_stream, 6);
+  fn_bb_u2(xor_stream, 0x0000);
+  fn_bb_u2(xor_stream, 0x0000);
+  fn_bb_u2(xor_stream, 0xCE4B);
+  fn_bb_u2(xor_stream, 0x0203);
+  fn_bb_u2(xor_stream, 14);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_u2(xor_stream, 0);
+  fn_bb_f8(xor_stream, 1.0);
+  fn_bb_u2(xor_stream, 0x000A);
+  fn_bb_u2(xor_stream, 0);
   constexpr std::array<std::pair<std::size_t, cppxls::core::ErrorCode>, 6>
       karr_xor{{{0, cppxls::core::ErrorCode::kInvalid},
                 {1, cppxls::core::ErrorCode::kWrongPassword},
@@ -10696,63 +11445,114 @@ auto case_xls_dims_mismatch() -> int {
   const auto fn_dims{[](std::uint16_t u2_rw_mac, std::uint16_t u2_col_mac,
                          std::size_t st_body) -> std::vector<std::byte> {
     ByteBuilder bb;
-    bb.u4(0).u4(u2_rw_mac).u2(0).u2(u2_col_mac).u2(0);
-    std::vector<std::byte> vec_body{bb.take()};
+    fn_bb_u4(bb, 0);
+    fn_bb_u4(bb, u2_rw_mac);
+    fn_bb_u2(bb, 0);
+    fn_bb_u2(bb, u2_col_mac);
+    fn_bb_u2(bb, 0);
+    std::vector<std::byte> vec_body{fn_bb_take(bb)};
     vec_body.resize(st_body);
     return rec(0x0200, std::move(vec_body));
   }};
   const auto fn_book{[](const std::vector<std::byte>& vec_dims,
                          bool b_dims_first) -> std::vector<std::byte> {
     ByteBuilder bb_sst;
-    bb_sst.u4(2).u4(2);
-    bb_sst.u2(5).u1(0).raw("alpha");
-    bb_sst.u2(2).u1(1).u2(0x4E2D).u2(0x6587);
-    const std::vector<std::byte> vec_sst{rec(0x00FC, bb_sst.take())};
+    fn_bb_u4(bb_sst, 2);
+    fn_bb_u4(bb_sst, 2);
+    fn_bb_u2(bb_sst, 5);
+    fn_bb_u1(bb_sst, 0);
+    fn_bb_raw(bb_sst, "alpha");
+    fn_bb_u2(bb_sst, 2);
+    fn_bb_u1(bb_sst, 1);
+    fn_bb_u2(bb_sst, 0x4E2D);
+    fn_bb_u2(bb_sst, 0x6587);
+    const std::vector<std::byte> vec_sst{rec(0x00FC, fn_bb_take(bb_sst))};
     const std::uint32_t ku4_pos{static_cast<std::uint32_t>(
         bof_globals().size() + 13 + vec_sst.size() + 4 + (kStPad + 4))};
     ByteBuilder bb_number;
-    bb_number.u2(0).u2(1).u2(0).f8(1.5);
+    fn_bb_u2(bb_number, 0);
+    fn_bb_u2(bb_number, 1);
+    fn_bb_u2(bb_number, 0);
+    fn_bb_f8(bb_number, 1.5);
     ByteBuilder bb_labelsst_a;
-    bb_labelsst_a.u2(2).u2(0).u2(0).u4(0);
+    fn_bb_u2(bb_labelsst_a, 2);
+    fn_bb_u2(bb_labelsst_a, 0);
+    fn_bb_u2(bb_labelsst_a, 0);
+    fn_bb_u4(bb_labelsst_a, 0);
     ByteBuilder bb_label;
-    bb_label.u2(2).u2(3).u2(0).u2(4).u1(0).raw("beta");
+    fn_bb_u2(bb_label, 2);
+    fn_bb_u2(bb_label, 3);
+    fn_bb_u2(bb_label, 0);
+    fn_bb_u2(bb_label, 4);
+    fn_bb_u1(bb_label, 0);
+    fn_bb_raw(bb_label, "beta");
     ByteBuilder bb_labelsst_b;
-    bb_labelsst_b.u2(2).u2(4).u2(0).u4(1);
+    fn_bb_u2(bb_labelsst_b, 2);
+    fn_bb_u2(bb_labelsst_b, 4);
+    fn_bb_u2(bb_labelsst_b, 0);
+    fn_bb_u4(bb_labelsst_b, 1);
     ByteBuilder bb_rk;
-    bb_rk.u2(3).u2(1).u2(0).u4(0x1E);
+    fn_bb_u2(bb_rk, 3);
+    fn_bb_u2(bb_rk, 1);
+    fn_bb_u2(bb_rk, 0);
+    fn_bb_u4(bb_rk, 0x1E);
     ByteBuilder bb_mulrk;
-    bb_mulrk.u2(4).u2(0);
+    fn_bb_u2(bb_mulrk, 4);
+    fn_bb_u2(bb_mulrk, 0);
     for (const std::uint32_t ku4_rk :
          std::array<std::uint32_t, 3>{0x06, 0x3FF40000, 0x0E}) {
-      bb_mulrk.u2(0).u4(ku4_rk);
+      fn_bb_u2(bb_mulrk, 0);
+      fn_bb_u4(bb_mulrk, ku4_rk);
     }
-    bb_mulrk.u2(2);
+    fn_bb_u2(bb_mulrk, 2);
     ByteBuilder bb_bool_true;
-    bb_bool_true.u2(5).u2(5).u2(0).u1(1).u1(0);
+    fn_bb_u2(bb_bool_true, 5);
+    fn_bb_u2(bb_bool_true, 5);
+    fn_bb_u2(bb_bool_true, 0);
+    fn_bb_u1(bb_bool_true, 1);
+    fn_bb_u1(bb_bool_true, 0);
     ByteBuilder bb_bool_err;
-    bb_bool_err.u2(6).u2(0).u2(0).u1(0x7F).u1(1);
+    fn_bb_u2(bb_bool_err, 6);
+    fn_bb_u2(bb_bool_err, 0);
+    fn_bb_u2(bb_bool_err, 0);
+    fn_bb_u1(bb_bool_err, 0x7F);
+    fn_bb_u1(bb_bool_err, 1);
     ByteBuilder bb_formula;
-    bb_formula.u2(7).u2(4).u2(0).f8(5.0).u2(0).u4(0).u2(3).u1(0x1E).u2(5);
+    fn_bb_u2(bb_formula, 7);
+    fn_bb_u2(bb_formula, 4);
+    fn_bb_u2(bb_formula, 0);
+    fn_bb_f8(bb_formula, 5.0);
+    fn_bb_u2(bb_formula, 0);
+    fn_bb_u4(bb_formula, 0);
+    fn_bb_u2(bb_formula, 3);
+    fn_bb_u1(bb_formula, 0x1E);
+    fn_bb_u2(bb_formula, 5);
     ByteBuilder bb_blank;
-    bb_blank.u2(9).u2(6).u2(0);
+    fn_bb_u2(bb_blank, 9);
+    fn_bb_u2(bb_blank, 6);
+    fn_bb_u2(bb_blank, 0);
     ByteBuilder bb_merged;
-    bb_merged.u2(1).u2(11).u2(12).u2(1).u2(2);
+    fn_bb_u2(bb_merged, 1);
+    fn_bb_u2(bb_merged, 11);
+    fn_bb_u2(bb_merged, 12);
+    fn_bb_u2(bb_merged, 1);
+    fn_bb_u2(bb_merged, 2);
     std::vector<std::vector<std::byte>> vec_sheet;
     vec_sheet.push_back(bof_sheet());
     if (b_dims_first) {
       vec_sheet.push_back(vec_dims);
     }
-    vec_sheet.push_back(rec(0x0203, bb_number.take()));
-    vec_sheet.push_back(rec(0x00FD, bb_labelsst_a.take()));
-    vec_sheet.push_back(rec(0x0204, bb_label.take()));
-    vec_sheet.push_back(rec(0x00FD, bb_labelsst_b.take()));
-    vec_sheet.push_back(rec(0x027E, bb_rk.take()));
-    vec_sheet.push_back(rec(0x00BD, bb_mulrk.take()));
-    vec_sheet.push_back(rec(0x0205, bb_bool_true.take()));
-    vec_sheet.push_back(rec(0x0205, bb_bool_err.take()));
-    vec_sheet.push_back(rec(0x0006, bb_formula.take()));
-    vec_sheet.push_back(rec(0x0201, bb_blank.take()));
-    vec_sheet.push_back(rec(0x00E5, bb_merged.take()));
+    vec_sheet.push_back(rec(0x0203, fn_bb_take(bb_number)));
+    vec_sheet.push_back(rec(0x00FD, fn_bb_take(bb_labelsst_a)));
+    vec_sheet.push_back(rec(0x0204, fn_bb_take(bb_label)));
+    vec_sheet.push_back(rec(0x00FD, fn_bb_take(bb_labelsst_b)));
+    vec_sheet.push_back(rec(0x027E, fn_bb_take(bb_rk)));
+    vec_sheet.push_back(rec(0x00BD, fn_bb_take(bb_mulrk)));
+    vec_sheet.push_back(rec(0x0205, fn_bb_take(bb_bool_true)));
+    vec_sheet.push_back(rec(0x0205, fn_bb_take(bb_bool_err)));
+    vec_sheet.push_back(rec(0x0006, fn_bb_take(bb_formula)));
+    vec_sheet.push_back(rec(0x0201, fn_bb_take(bb_blank)));
+    vec_sheet.push_back(rec(0x00E5, fn_bb_take(bb_merged)));
     if (!b_dims_first) {
       vec_sheet.push_back(vec_dims);
     }

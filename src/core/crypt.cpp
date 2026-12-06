@@ -41,89 +41,101 @@ constexpr std::array<std::uint16_t, 105> karr_xor_matrix{
     0x1DAD, 0x3331, 0x6662, 0xCCC4, 0x89A9, 0x0373, 0x06E6, 0x0DCC, 0x1021,
     0x2042, 0x4084, 0x8108, 0x1231, 0x2462, 0x48C4};
 
-struct HashCtx {
-  void* p_ctx{nullptr};
+struct HashCtxFree {
   bool b_md5{true};
 
-  HashCtx(bool b_is_md5, std::span<const std::byte> sp_a,
-          std::span<const std::byte> sp_b, std::span<const std::byte> sp_c) {
-    b_md5 = b_is_md5;
-    p_ctx = b_md5 ? botanc::md5_new() : botanc::sha1_new();
-    for (const std::span<const std::byte> sp_part : {sp_a, sp_b, sp_c}) {
-      if (!sp_part.empty()) {
-        update(sp_part);
-      }
-    }
-  }
-
-  HashCtx(const HashCtx&) = delete;
-  auto operator=(const HashCtx&) -> HashCtx& = delete;
-
-  ~HashCtx() {
+  auto operator()(void* p_ctx) const noexcept -> void {
     if (b_md5) {
       botanc::md5_free(p_ctx);
     } else {
       botanc::sha1_free(p_ctx);
     }
   }
+};
 
-  auto update(std::span<const std::byte> sp_data) -> void {
-    if (b_md5) {
-      botanc::md5_update(
-          p_ctx, reinterpret_cast<const std::uint8_t*>(sp_data.data()),
-          sp_data.size());
-    } else {
-      botanc::sha1_update(
-          p_ctx, reinterpret_cast<const std::uint8_t*>(sp_data.data()),
-          sp_data.size());
+struct HashCtx {
+  std::unique_ptr<void, HashCtxFree> up{};
+};
+
+auto fn_hash_update(HashCtx& ctx, std::span<const std::byte> sp_data)
+    -> void {
+  if (ctx.up.get_deleter().b_md5) {
+    botanc::md5_update(
+        ctx.up.get(), reinterpret_cast<const std::uint8_t*>(sp_data.data()),
+        sp_data.size());
+  } else {
+    botanc::sha1_update(
+        ctx.up.get(), reinterpret_cast<const std::uint8_t*>(sp_data.data()),
+        sp_data.size());
+  }
+}
+
+[[nodiscard]] auto fn_hash_final16(HashCtx& ctx)
+    -> std::array<std::byte, 16> {
+  std::array<std::byte, 16> arr_out{};
+  botanc::md5_final(ctx.up.get(),
+                    reinterpret_cast<std::uint8_t*>(arr_out.data()));
+  return arr_out;
+}
+
+[[nodiscard]] auto fn_hash_final20(HashCtx& ctx)
+    -> std::array<std::byte, 20> {
+  std::array<std::byte, 20> arr_out{};
+  botanc::sha1_final(ctx.up.get(),
+                     reinterpret_cast<std::uint8_t*>(arr_out.data()));
+  return arr_out;
+}
+
+[[nodiscard]] auto fn_hash_new(bool b_is_md5, std::span<const std::byte> sp_a,
+                               std::span<const std::byte> sp_b,
+                               std::span<const std::byte> sp_c) -> HashCtx {
+  HashCtx ctx;
+  ctx.up = {b_is_md5 ? botanc::md5_new() : botanc::sha1_new(),
+            HashCtxFree{b_is_md5}};
+  for (const std::span<const std::byte> sp_part : {sp_a, sp_b, sp_c}) {
+    if (!sp_part.empty()) {
+      fn_hash_update(ctx, sp_part);
     }
   }
-
-  auto final16() -> std::array<std::byte, 16> {
-    std::array<std::byte, 16> arr_out{};
-    botanc::md5_final(p_ctx, reinterpret_cast<std::uint8_t*>(arr_out.data()));
-    return arr_out;
-  }
-
-  auto final20() -> std::array<std::byte, 20> {
-    std::array<std::byte, 20> arr_out{};
-    botanc::sha1_final(p_ctx, reinterpret_cast<std::uint8_t*>(arr_out.data()));
-    return arr_out;
-  }
-};
+  return ctx;
+}
 
 auto md5_span(std::span<const std::byte> sp_a, std::span<const std::byte> sp_b,
               std::span<const std::byte> sp_c = {})
     -> std::array<std::byte, 16> {
-  HashCtx ctx{true, sp_a, sp_b, sp_c};
-  return ctx.final16();
+  HashCtx ctx{fn_hash_new(true, sp_a, sp_b, sp_c)};
+  return fn_hash_final16(ctx);
 }
 
 auto sha1_span(std::span<const std::byte> sp_a, std::span<const std::byte> sp_b)
     -> std::array<std::byte, 20> {
-  HashCtx ctx{false, sp_a, sp_b, {}};
-  return ctx.final20();
+  HashCtx ctx{fn_hash_new(false, sp_a, sp_b, {})};
+  return fn_hash_final20(ctx);
 }
 
-struct Rc4Ctx {
-  void* p_ctx{nullptr};
-
-  explicit Rc4Ctx(std::span<const std::byte> sp_key) {
-    p_ctx = botanc::rc4_new(
-        reinterpret_cast<const std::uint8_t*>(sp_key.data()), sp_key.size());
-  }
-
-  Rc4Ctx(const Rc4Ctx&) = delete;
-  auto operator=(const Rc4Ctx&) -> Rc4Ctx& = delete;
-
-  ~Rc4Ctx() { botanc::rc4_free(p_ctx); }
-
-  auto next() -> std::uint8_t { return botanc::rc4_next(p_ctx); }
-
-  auto keystream(std::span<std::uint8_t> sp_out) -> void {
-    botanc::rc4_keystream(p_ctx, sp_out);
+struct Rc4CtxFree {
+  auto operator()(void* p_ctx) const noexcept -> void {
+    botanc::rc4_free(p_ctx);
   }
 };
+
+struct Rc4Ctx {
+  std::unique_ptr<void, Rc4CtxFree> up{};
+};
+
+[[nodiscard]] auto fn_rc4_new(std::span<const std::byte> sp_key) -> Rc4Ctx {
+  return Rc4Ctx{std::unique_ptr<void, Rc4CtxFree>{
+      botanc::rc4_new(reinterpret_cast<const std::uint8_t*>(sp_key.data()),
+                      sp_key.size())}};
+}
+
+[[nodiscard]] auto fn_rc4_next(Rc4Ctx& rc4) -> std::uint8_t {
+  return botanc::rc4_next(rc4.up.get());
+}
+
+auto fn_rc4_keystream(Rc4Ctx& rc4, std::span<std::uint8_t> sp_out) -> void {
+  botanc::rc4_keystream(rc4.up.get(), sp_out);
+}
 
 auto pw16_bytes(std::u16string_view str16_pw) -> std::vector<std::byte> {
   std::vector<std::byte> vec_out;
@@ -230,8 +242,9 @@ auto apply_rc4(std::vector<std::byte>& vec_stream, const CryptInfo& info,
         std::min((st_block + 1) * kst_block, kst_size)};
     const std::size_t kst_take{kst_end - st_block * kst_block};
     std::array<std::uint8_t, kst_block> arr_ks{};
-    Rc4Ctx rc4{std::span<const std::byte>{arr_key}.first(st_key_len)};
-    rc4.keystream(std::span<std::uint8_t>{arr_ks}.first(kst_take));
+    Rc4Ctx rc4{fn_rc4_new(
+        std::span<const std::byte>{arr_key}.first(st_key_len))};
+    fn_rc4_keystream(rc4, std::span<std::uint8_t>{arr_ks}.first(kst_take));
     for (std::size_t st_o{st_block * kst_block}; st_o < kst_end; ++st_o) {
       if (vec_mask[st_o] != 0) {
         vec_stream[st_o] =
@@ -504,16 +517,18 @@ auto verify_password(const CryptInfo& info, std::u16string_view str16_pw)
                             std::byte{0});
         }
       }
-      Rc4Ctx rc4{std::span<const std::byte>{arr_key}.first(st_key_len)};
+      Rc4Ctx rc4{fn_rc4_new(
+          std::span<const std::byte>{arr_key}.first(st_key_len))};
       std::array<std::byte, 16> arr_verifier{};
       std::array<std::byte, 20> arr_hash{};
       for (std::size_t st_i{0}; st_i < 16; ++st_i) {
         arr_verifier[st_i] =
-            info.arr_enc_verifier[st_i] ^ static_cast<std::byte>(rc4.next());
+            info.arr_enc_verifier[st_i] ^
+            static_cast<std::byte>(fn_rc4_next(rc4));
       }
       for (std::size_t st_i{0}; st_i < 20; ++st_i) {
         arr_hash[st_i] = info.arr_enc_verifier_hash[st_i] ^
-                         static_cast<std::byte>(rc4.next());
+                         static_cast<std::byte>(fn_rc4_next(rc4));
       }
       if (info.e_kind == CryptKind::eRc4) {
         const std::array<std::byte, 16> karr_md5{md5_span(
@@ -617,24 +632,28 @@ auto make_file_pass_record(std::u16string_view str16_pw)
   std::copy(vec_salt.begin(), vec_salt.end(), info.arr_salt.begin());
   const std::vector<std::byte> vec_pw{pw16_bytes(str16_pw)};
   const std::array<std::byte, 16> karr_key{rc4_block_key(vec_pw, vec_salt, 0)};
-  Rc4Ctx rc4{std::span<const std::byte>{karr_key.data(), karr_key.size()}};
+  Rc4Ctx rc4{fn_rc4_new(
+      std::span<const std::byte>{karr_key.data(), karr_key.size()})};
   for (std::size_t st_i{0}; st_i < 16; ++st_i) {
     info.arr_enc_verifier[st_i] =
-        vec_verifier[st_i] ^ static_cast<std::byte>(rc4.next());
+        vec_verifier[st_i] ^ static_cast<std::byte>(fn_rc4_next(rc4));
   }
   for (std::size_t st_i{0}; st_i < 16; ++st_i) {
     info.arr_enc_verifier_hash[st_i] =
-        karr_hash[st_i] ^ static_cast<std::byte>(rc4.next());
+        karr_hash[st_i] ^ static_cast<std::byte>(fn_rc4_next(rc4));
   }
   OutBytes body;
-  body.u2(0x0001).u2(0x0001).u2(0x0001);
-  body.bytes(info.arr_salt);
-  body.bytes(info.arr_enc_verifier);
-  body.bytes(
-      std::span<const std::byte>{info.arr_enc_verifier_hash}.first(16));
+  u2_put(body, 0x0001);
+  u2_put(body, 0x0001);
+  u2_put(body, 0x0001);
+  bytes_put(body, info.arr_salt);
+  bytes_put(body, info.arr_enc_verifier);
+  bytes_put(
+      body, std::span<const std::byte>{info.arr_enc_verifier_hash}.first(16));
   OutBytes out;
-  out.u2(ku2_rec_file_pass).u2(54);
-  out.bytes(std::span<const std::byte>{body.vec});
+  u2_put(out, ku2_rec_file_pass);
+  u2_put(out, 54);
+  bytes_put(out, std::span<const std::byte>{body.vec});
   return std::move(out.vec);
 }
 
