@@ -3167,7 +3167,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 181> karr_cases{
+constexpr std::array<std::string_view, 182> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -3283,7 +3283,7 @@ constexpr std::array<std::string_view, 181> karr_cases{
     "xls_sst_compressed_batch",
     "xls_dims_mismatch", "formula_percent_depth", "xlsx_write_zip_overflow",
     "xlsx_write_eol_roundtrip", "xlsx_seq_part_missing",
-    "formula_deep_syntax_error"
+    "formula_deep_syntax_error", "xlsx_write_xml_char"
 };
 
 auto case_crypt_vectors() -> int {
@@ -7554,6 +7554,97 @@ auto case_xlsx_seq_part_missing() -> int {
   return b_ok ? 0 : 1;
 }
 
+auto case_xlsx_write_xml_char() -> int {
+  constexpr std::array<std::string_view, 8> karr_reject{
+      "\xEF\xBF\xBE", "\xEF\xBF\xBF", "a\xEF\xBF\xBE" "b", "a\xEF\xBF\xBF",
+      "\xEF\xBF\xBE" "\xEF\xBF\xBF" "c", "\x01", "\x1F", "a\xC2\x80" "b\x01"};
+  constexpr std::array<std::string_view, 14> karr_accept{
+      " ", "~", "\x7F", "\xC2\x80", "\xC2\x9F", "\xC3\xBF",
+      "\xED\x9F\xBF", "\xEE\x80\x80", "\xEF\xB7\x90", "\xEF\xB7\xAF",
+      "\xEF\xBF\xBD", "\xF0\x90\x80\x80", "\xF4\x8F\xBF\xBF",
+      "\xE4\xB8\xAD" "\xEF\xBF\xBD" "z"};
+  const auto fn_wb{[](std::string str_name, std::string str_text) {
+    cppxls::xlsx::WriteWorkbook wb_bad{};
+    cppxls::xlsx::WriteSheet sheet_bad{};
+    sheet_bad.str_name = std::move(str_name);
+    sheet_bad.vec_cells = {cppxls::xlsx::WriteCell{
+        .u4_row = 0, .u4_col = 0, .e_kind = cppxls::xlsx::WriteKind::eText,
+        .str_text = std::move(str_text)}};
+    wb_bad.vec_sheets = {std::move(sheet_bad)};
+    return wb_bad;
+  }};
+  bool b_ok{true};
+  for (const std::string_view kstr_bad : karr_reject) {
+    if (!write_rejects(fn_wb("S", std::string{kstr_bad}))) {
+      std::print("text accepted by xml char gate:");
+      for (const char ch : kstr_bad) {
+        std::print(" {:02X}", static_cast<unsigned char>(ch));
+      }
+      std::println("");
+      b_ok = false;
+    }
+  }
+  for (const std::string_view kstr_bad :
+       std::array<std::string_view, 2>{"\xEF\xBF\xBE", "s\xEF\xBF\xBF"}) {
+    if (!write_rejects(fn_wb(std::string{kstr_bad}, "x"))) {
+      std::println("sheet name accepted by xml char gate");
+      b_ok = false;
+    }
+  }
+  cppxls::xlsx::WriteWorkbook wb_ok{};
+  cppxls::xlsx::WriteSheet sheet_ok{};
+  sheet_ok.str_name = "C\xEF\xBF\xBD";
+  for (std::size_t st_i{0}; st_i < karr_accept.size(); ++st_i) {
+    sheet_ok.vec_cells.push_back(cppxls::xlsx::WriteCell{
+        .u4_row = 0,
+        .u4_col = static_cast<std::uint32_t>(st_i),
+        .e_kind = cppxls::xlsx::WriteKind::eText,
+        .str_text = std::string{karr_accept[st_i]}});
+  }
+  wb_ok.vec_sheets = {std::move(sheet_ok)};
+  const auto res{cppxls::xlsx::write_workbook_bytes(wb_ok)};
+  if (!res) {
+    std::println("valid char samples rejected: {}", res.error().str_message);
+    return 1;
+  }
+  const cppxls::xls::Workbook wb_back{open_xlsx_wb(*res)};
+  auto res_ws{cppxls::xls::parse_worksheet(wb_back, 0)};
+  if (wb_back.vec_sheets.size() != 1 ||
+      wb_back.vec_sheets[0].str_name != "C\xEF\xBF\xBD" || !res_ws) {
+    std::println("valid char samples: workbook wrong");
+    b_ok = false;
+  }
+  auto res_seq{cppxls::xlsx::seq_open_owned(std::vector<std::byte>{*res}, {})};
+  if (!res_seq) {
+    std::println("valid char samples: seq open failed: {}",
+                 res_seq.error().str_message);
+    return 1;
+  }
+  const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res_seq)};
+  if (!res_sheet || !*res_sheet || **res_sheet != "C\xEF\xBF\xBD") {
+    std::println("valid char samples: seq sheet name wrong");
+    b_ok = false;
+  }
+  for (std::size_t st_i{0}; st_i < karr_accept.size(); ++st_i) {
+    const cppxls::xls::Cell* p_cell{
+        res_ws ? sheet_cell(*res_ws, 0, st_i) : nullptr};
+    const auto res_cell{cppxls::xlsx::seq_cell_next(*res_seq)};
+    if (p_cell == nullptr || p_cell->opt_str != karr_accept[st_i] ||
+        !res_cell || !*res_cell ||
+        (*res_cell)->e_id != cppxls::xls::Record::kLabel ||
+        (*res_cell)->str_text != karr_accept[st_i]) {
+      std::print("valid char sample {} reads back wrong: [{}] [{}]", st_i,
+                 p_cell && p_cell->opt_str ? *p_cell->opt_str
+                                           : std::string{"<none>"},
+                 res_cell && *res_cell ? std::string{(*res_cell)->str_text}
+                                       : std::string{"<none>"});
+      std::println("");
+      b_ok = false;
+    }
+  }
+  return b_ok ? 0 : 1;
+}
+
 auto case_write_row_limit() -> int {
   const auto fn_cell_wb{
       [](std::uint32_t u4_row, std::uint32_t u4_kinds)
@@ -11068,6 +11159,9 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "formula_deep_syntax_error") {
     return case_formula_deep_syntax_error();
+  }
+  if (str_case == "xlsx_write_xml_char") {
+    return case_xlsx_write_xml_char();
   }
   std::println("unknown case: {}", str_case);
   return 2;

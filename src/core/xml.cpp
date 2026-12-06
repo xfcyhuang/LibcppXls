@@ -175,19 +175,12 @@ auto fn_name_valid(std::string_view str_raw) -> bool {
   return true;
 }
 
-[[nodiscard]] auto fn_char_ok(std::uint32_t u4_cp) -> bool {
-  return u4_cp == 0x09 || u4_cp == 0x0A || u4_cp == 0x0D ||
-         (u4_cp >= 0x20 && u4_cp <= 0xD7FF) ||
-         (u4_cp >= 0xE000 && u4_cp <= 0xFFFD) ||
-         (u4_cp >= 0x10000 && u4_cp <= 0x10FFFF);
-}
-
 [[nodiscard]] auto fn_cdata_valid(std::string_view str_in, std::size_t& st_pos)
     -> bool {
   while (st_pos < str_in.size()) {
     const std::size_t kst_at{st_pos};
     const auto opt_cp{fn_utf8_next(str_in, st_pos)};
-    if (!opt_cp || !fn_char_ok(*opt_cp)) {
+    if (!opt_cp || !xml_char_ok(*opt_cp)) {
       st_pos = kst_at;
       return false;
     }
@@ -199,7 +192,7 @@ auto fn_char_step(std::string_view sp, std::size_t& st_pos) -> bool {
   const unsigned char ku1_c{static_cast<unsigned char>(sp[st_pos])};
   if (ku1_c >= 0x80) {
     const auto opt_cp{fn_utf8_next(sp, st_pos)};
-    return opt_cp && fn_char_ok(*opt_cp);
+    return opt_cp && xml_char_ok(*opt_cp);
   }
   if (ku1_c < 0x20 && ku1_c != 0x09 && ku1_c != 0x0A && ku1_c != 0x0D) {
     return false;
@@ -306,7 +299,7 @@ auto fn_entity(XmlCursor& cur, std::string& str_dec) -> bool {
     ++st_pos;
     ++st_digits;
   }
-  if (st_digits == 0 || !fn_char_ok(u4_cp)) {
+  if (st_digits == 0 || !xml_char_ok(u4_cp)) {
     return false;
   }
   if (st_pos >= sp.size() || sp[st_pos] != ';') {
@@ -645,6 +638,13 @@ auto fn_scan_text(XmlCursor& cur) -> Result<XmlKind> {
 }
 
 }  // namespace
+
+auto xml_char_ok(std::uint32_t u4_cp) -> bool {
+  return u4_cp == 0x09 || u4_cp == 0x0A || u4_cp == 0x0D ||
+         (u4_cp >= 0x20 && u4_cp <= 0xD7FF) ||
+         (u4_cp >= 0xE000 && u4_cp <= 0xFFFD) ||
+         (u4_cp >= 0x10000 && u4_cp <= 0x10FFFF);
+}
 
 auto xml_open(std::span<const std::byte> sp_xml) -> Result<XmlCursor> {
   if (sp_xml.empty()) {

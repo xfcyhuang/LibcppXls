@@ -62,6 +62,8 @@ inline constexpr int kiXmlDepthMax{256};
 
 [[nodiscard]] auto xml_had_error(const XmlCursor& cur) -> bool;
 
+[[nodiscard]] auto xml_char_ok(std::uint32_t u4_cp) -> bool;
+
 struct XmlPick3 {
   std::optional<std::string_view> opt_a{};
   std::optional<std::string_view> opt_b{};
