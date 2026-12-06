@@ -29,8 +29,26 @@ constexpr std::array<std::byte, 8> karr_blk_key_val{
     std::byte{0x14}, std::byte{0x6E}, std::byte{0x0B}, std::byte{0xE7},
     std::byte{0xAB}, std::byte{0xAC}, std::byte{0xD0}, std::byte{0xD6}};
 
+struct HashFree {
+  HKind e_kind{HKind::eSha1};
+
+  auto operator()(void* p_ctx) const noexcept -> void {
+    switch (e_kind) {
+      case HKind::eSha256:
+        botanc::sha256_free(p_ctx);
+        break;
+      case HKind::eSha512:
+        botanc::sha512_free(p_ctx);
+        break;
+      case HKind::eSha1:
+        botanc::sha1_free(p_ctx);
+        break;
+    }
+  }
+};
+
 struct HashBox {
-  std::unique_ptr<void, void (*)(void*)> up{nullptr, botanc::sha1_free};
+  std::unique_ptr<void, HashFree> up{};
   HKind e_kind{HKind::eSha1};
   std::size_t st_size{20};
 };
@@ -52,15 +70,15 @@ struct HashBox {
   box.e_kind = e_kind;
   switch (e_kind) {
     case HKind::eSha256:
-      box.up = {botanc::sha256_new(), botanc::sha256_free};
+      box.up = {botanc::sha256_new(), HashFree{HKind::eSha256}};
       box.st_size = 32;
       break;
     case HKind::eSha512:
-      box.up = {botanc::sha512_new(), botanc::sha512_free};
+      box.up = {botanc::sha512_new(), HashFree{HKind::eSha512}};
       box.st_size = 64;
       break;
     case HKind::eSha1:
-      box.up = {botanc::sha1_new(), botanc::sha1_free};
+      box.up = {botanc::sha1_new(), HashFree{HKind::eSha1}};
       break;
   }
   return box;
@@ -120,15 +138,20 @@ auto fn_hash_update(HashBox& box, std::span<const std::byte> sp_data)
   return fn_hash_final(box);
 }
 
+struct AesFree {
+  auto operator()(void* p_ctx) const noexcept -> void {
+    botanc::aes_free(p_ctx);
+  }
+};
+
 struct AesBox {
-  std::unique_ptr<void, void (*)(void*)> up{nullptr, botanc::aes_free};
+  std::unique_ptr<void, AesFree> up{};
 };
 
 [[nodiscard]] auto fn_aes_new(std::span<const std::byte> sp_key) -> AesBox {
-  return AesBox{std::unique_ptr<void, void (*)(void*)>{
+  return AesBox{std::unique_ptr<void, AesFree>{
       botanc::aes_new(reinterpret_cast<const std::uint8_t*>(sp_key.data()),
-                      sp_key.size()),
-      botanc::aes_free}};
+                      sp_key.size())}};
 }
 
 auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
@@ -143,8 +166,6 @@ auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
                                   std::span<const std::byte> sp_iv,
                                   std::span<const std::byte> sp_data)
     -> std::vector<std::byte> {
-  // 非 16 倍数输入使下方定宽 span 越界；全部调用方在解析层已拒绝该输入，
-  // 此处兜底保证界内
   if (sp_data.size() % kSt_block != 0) {
     return {};
   }
@@ -621,10 +642,22 @@ auto ooxml_probe_kind(std::span<const std::byte> sp_info)
   if ((ku2_major == 3 || ku2_major == 4) && ku2_minor == 2) {
     return OoxmlCryptKind::eStandard;
   }
+  std::array<char, 8> arr_major{};
+  std::array<char, 8> arr_minor{};
+  const auto res_major{std::to_chars(arr_major.data(),
+                                      std::to_address(arr_major.end()),
+                                      ku2_major)};
+  const auto res_minor{std::to_chars(arr_minor.data(),
+                                      std::to_address(arr_minor.end()),
+                                      ku2_minor)};
+  std::string str_ver{arr_major.data(),
+                      static_cast<std::size_t>(res_major.ptr -
+                                               arr_major.data())};
+  str_ver.push_back('.');
+  str_ver.append(arr_minor.data(),
+                 static_cast<std::size_t>(res_minor.ptr - arr_minor.data()));
   return fail(ErrorCode::kUnsupportedEncryption,
-              "unsupported EncryptionInfo version " +
-                  std::to_string(ku2_major) + "." +
-                  std::to_string(ku2_minor));
+              "unsupported EncryptionInfo version " + str_ver);
 }
 
 auto ooxml_decrypt(std::span<const std::byte> sp_info,

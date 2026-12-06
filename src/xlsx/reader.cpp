@@ -1,5 +1,6 @@
 #include "xlsx/reader.hpp"
 
+#include "core/bytes.hpp"
 #include "core/fs.hpp"
 #include "core/ooxml_crypt.hpp"
 #include "core/text.hpp"
@@ -25,28 +26,19 @@ struct A1Ref {
   return core::fail(e_code, str_msg);
 }
 
-[[nodiscard]] auto fn_hex_val(char ch) -> int {
-  if (ch >= '0' && ch <= '9') {
-    return ch - '0';
-  }
-  if (ch >= 'a' && ch <= 'f') {
-    return ch - 'a' + 10;
-  }
-  if (ch >= 'A' && ch <= 'F') {
-    return ch - 'A' + 10;
-  }
-  return -1;
-}
-
 [[nodiscard]] auto fn_percent_decode(std::string_view str_in) -> std::string {
   std::string str_out;
   str_out.reserve(str_in.size());
   for (std::size_t st_i{0}; st_i < str_in.size(); ++st_i) {
     if (str_in[st_i] == '%' && st_i + 2 < str_in.size()) {
-      const int i_hi{fn_hex_val(str_in[st_i + 1])};
-      const int i_lo{fn_hex_val(str_in[st_i + 2])};
-      if (i_hi >= 0 && i_lo >= 0) {
-        str_out.push_back(static_cast<char>(i_hi * 16 + i_lo));
+      const std::string_view str_hex{str_in.substr(st_i + 1, 2)};
+      std::uint8_t u1_byte{0};
+      const auto res_hex{std::from_chars(str_hex.data(),
+                                          std::to_address(str_hex.end()),
+                                          u1_byte, 16)};
+      if (res_hex.ec == std::errc{} &&
+          res_hex.ptr == std::to_address(str_hex.end())) {
+        str_out.push_back(static_cast<char>(u1_byte));
         st_i += 2;
         continue;
       }
@@ -378,7 +370,6 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
       if (*res_kind != core::XmlKind::eElem) {
         continue;
       }
-      // str_name 视图经 fn_read_text 推进后失效，先固化为布尔再进入子树
       const std::string_view str_name{core::xml_local_name(cur)};
       const bool b_name_v{str_name == "v"};
       const bool b_name_is{str_name == "is"};
@@ -1044,9 +1035,7 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
     const std::map<std::string, std::string>& map_types,
     std::string_view str_suffix) -> std::optional<std::string> {
   for (const auto& [str_part, str_type] : map_types) {
-    if (str_type.size() >= str_suffix.size() &&
-        str_type.compare(str_type.size() - str_suffix.size(),
-                         str_suffix.size(), str_suffix) == 0) {
+    if (str_type.ends_with(str_suffix)) {
       return str_part;
     }
   }
@@ -1390,14 +1379,10 @@ auto looks_like_zip(std::span<const std::byte> sp_data) -> bool {
   if (sp_data.size() < 4) {
     return false;
   }
-  const auto u1_at = [](std::span<const std::byte> sp,
-                        std::size_t st_i) -> std::uint8_t {
-    return static_cast<std::uint8_t>(sp[st_i]);
-  };
-  if (u1_at(sp_data, 0) != 0x50 || u1_at(sp_data, 1) != 0x4B) {
+  if (core::u1_at(sp_data, 0) != 0x50 || core::u1_at(sp_data, 1) != 0x4B) {
     return false;
   }
-  const std::uint8_t u1_b{u1_at(sp_data, 2)};
+  const std::uint8_t u1_b{core::u1_at(sp_data, 2)};
   return u1_b == 0x03 || u1_b == 0x05 || u1_b == 0x07;
 }
 

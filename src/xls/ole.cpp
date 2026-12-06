@@ -244,7 +244,6 @@ auto ole_read_stream(const OleFile& ole, std::string_view str_name)
     if (!res_ids) {
       return std::unexpected{res_ids.error()};
     }
-    // 天花板除法：u8_size 敌意可控，x + (s-1) 在 u64 域会回绕
     const std::uint64_t ku8_need_sectors{
         p_entry->u8_size / ole.st_sector +
         (p_entry->u8_size % ole.st_sector != 0 ? 1 : 0)};

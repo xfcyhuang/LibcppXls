@@ -264,7 +264,12 @@ auto ref_text(std::uint16_t u2_rw, std::uint32_t u4_col) -> std::string {
   if (!b_row_rel) {
     str_out.push_back('$');
   }
-  str_out += std::to_string(ku4_row + 1);
+  std::array<char, 16> arr_buf{};
+  const auto res_num{
+      std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()),
+                    ku4_row + 1)};
+  str_out.append(arr_buf.data(),
+                 static_cast<std::size_t>(res_num.ptr - arr_buf.data()));
   return str_out;
 }
 
@@ -1046,7 +1051,14 @@ struct RpnReader {
           if (!need(2)) {
             break;
           }
-          push(Node{std::to_string(u2_next()), kInt4_prec_atom});
+          std::array<char, 8> arr_buf{};
+          const auto res_num{
+              std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()),
+                            u2_next())};
+          push(Node{std::string{arr_buf.data(),
+                                 static_cast<std::size_t>(res_num.ptr -
+                                                          arr_buf.data())},
+                    kInt4_prec_atom});
           continue;
         }
         case ku1_ptg_num: {

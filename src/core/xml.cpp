@@ -637,7 +637,7 @@ auto fn_scan_text(XmlCursor& cur) -> Result<XmlKind> {
   return Result<XmlKind>{XmlKind::eText};
 }
 
-}  // namespace
+}
 
 auto xml_char_ok(std::uint32_t u4_cp) -> bool {
   return u4_cp == 0x09 || u4_cp == 0x0A || u4_cp == 0x0D ||

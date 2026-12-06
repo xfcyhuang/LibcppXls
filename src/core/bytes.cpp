@@ -4,6 +4,29 @@ import std;
 
 namespace cppxls::core {
 
+namespace {
+
+template <typename T>
+[[nodiscard]] auto fn_load_le(std::span<const std::byte> sp) -> T {
+  std::array<std::byte, sizeof(T)> arr_bytes{};
+  std::ranges::copy(sp, arr_bytes.begin());
+  T t_v{std::bit_cast<T>(arr_bytes)};
+  if constexpr (std::endian::native != std::endian::little) {
+    t_v = std::byteswap(t_v);
+  }
+  return t_v;
+}
+
+template <typename T>
+[[nodiscard]] auto fn_store_le(T t_v) -> std::array<std::byte, sizeof(T)> {
+  if constexpr (std::endian::native != std::endian::little) {
+    t_v = std::byteswap(t_v);
+  }
+  return std::bit_cast<std::array<std::byte, sizeof(T)>>(t_v);
+}
+
+}
+
 auto u1_at(std::span<const std::byte> sp, std::size_t st_off)
     -> std::uint8_t {
   return static_cast<std::uint8_t>(sp[st_off]);
@@ -11,30 +34,21 @@ auto u1_at(std::span<const std::byte> sp, std::size_t st_off)
 
 auto u2_at(std::span<const std::byte> sp, std::size_t st_off)
     -> std::uint16_t {
-  return static_cast<std::uint16_t>(
-      static_cast<std::uint16_t>(u1_at(sp, st_off)) |
-      (static_cast<std::uint16_t>(u1_at(sp, st_off + 1)) << 8));
+  return fn_load_le<std::uint16_t>(sp.subspan(st_off, sizeof(std::uint16_t)));
 }
 
 auto u4_at(std::span<const std::byte> sp, std::size_t st_off)
     -> std::uint32_t {
-  return static_cast<std::uint32_t>(u2_at(sp, st_off)) |
-         (static_cast<std::uint32_t>(u2_at(sp, st_off + 2)) << 16);
+  return fn_load_le<std::uint32_t>(sp.subspan(st_off, sizeof(std::uint32_t)));
 }
 
 auto u8_at(std::span<const std::byte> sp, std::size_t st_off)
     -> std::uint64_t {
-  return static_cast<std::uint64_t>(u4_at(sp, st_off)) |
-         (static_cast<std::uint64_t>(u4_at(sp, st_off + 4)) << 32);
+  return fn_load_le<std::uint64_t>(sp.subspan(st_off, sizeof(std::uint64_t)));
 }
 
 auto f8_at(std::span<const std::byte> sp, std::size_t st_off) -> double {
-  std::uint64_t u8_bits{0};
-  for (std::size_t st_i{0}; st_i < 8; ++st_i) {
-    u8_bits |= static_cast<std::uint64_t>(u1_at(sp, st_off + st_i))
-               << (8 * st_i);
-  }
-  return std::bit_cast<double>(u8_bits);
+  return std::bit_cast<double>(u8_at(sp, st_off));
 }
 
 auto OutBytes::u1(std::uint8_t u1_v) -> OutBytes& {
@@ -43,18 +57,15 @@ auto OutBytes::u1(std::uint8_t u1_v) -> OutBytes& {
 }
 
 auto OutBytes::u2(std::uint16_t u2_v) -> OutBytes& {
-  return u1(static_cast<std::uint8_t>(u2_v))
-      .u1(static_cast<std::uint8_t>(u2_v >> 8));
+  return bytes(fn_store_le(u2_v));
 }
 
 auto OutBytes::u4(std::uint32_t u4_v) -> OutBytes& {
-  return u2(static_cast<std::uint16_t>(u4_v))
-      .u2(static_cast<std::uint16_t>(u4_v >> 16));
+  return bytes(fn_store_le(u4_v));
 }
 
 auto OutBytes::u8(std::uint64_t u8_v) -> OutBytes& {
-  return u4(static_cast<std::uint32_t>(u8_v))
-      .u4(static_cast<std::uint32_t>(u8_v >> 32));
+  return bytes(fn_store_le(u8_v));
 }
 
 auto OutBytes::f8(double fp8_v) -> OutBytes& {
