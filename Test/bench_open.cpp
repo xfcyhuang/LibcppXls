@@ -1,6 +1,7 @@
 import std;
 
 #include "xls/reader.hpp"
+#include "args.hpp"
 
 namespace {
 
@@ -63,11 +64,14 @@ auto main(int argc, char** argv) -> int {
     std::println("usage: xls_bench <file.xls> [rounds=20]");
     return 1;
   }
-  const std::filesystem::path pth_file{argv[1]};
-  const std::size_t kst_rounds{argc > 2
-                                   ? static_cast<std::size_t>(
-                                         std::max(1, std::atoi(argv[2])))
-                                   : std::size_t{20}};
+  const std::vector<std::string_view> vec_args{
+      cppxls::test::fn_args(argc, argv)};
+  const std::filesystem::path pth_file{vec_args[1]};
+  const std::size_t kst_rounds{
+      argc > 2
+          ? static_cast<std::size_t>(
+                std::max(1, cppxls::test::fn_arg_int(vec_args[2])))
+          : std::size_t{20}};
   std::println("file {} rounds {} (min of N after 1 warmup)",
                pth_file.string(), kst_rounds);
   const double fp8_full{bench_mode(pth_file, cppxls::xls::OpenMode::eFull,

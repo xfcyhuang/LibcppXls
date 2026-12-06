@@ -164,8 +164,8 @@ constexpr std::size_t kStDirEntry = 128;
   const std::vector<std::byte> vec_dir{concat_sectors(ole, *res_dir)};
   for (std::size_t st_off{0}; st_off + kStDirEntry <= vec_dir.size();
        st_off += kStDirEntry) {
-    const std::span<const std::byte> sp_ent{vec_dir.data() + st_off,
-                                            kStDirEntry};
+    const std::span<const std::byte> sp_ent{
+        std::span<const std::byte>{vec_dir}.subspan(st_off, kStDirEntry)};
     const std::uint8_t ku1_type{u1_at(sp_ent, 66)};
     const std::uint16_t ku2_name_len{u2_at(sp_ent, 64)};
     if (ku1_type < 1 || ku1_type > 5) {
@@ -180,8 +180,7 @@ constexpr std::size_t kStDirEntry = 128;
     }
     OleEntry entry;
     entry.str_name = core::decode_utf16_span(
-        std::span<const std::byte>{sp_ent.data(),
-                                   static_cast<std::size_t>(ku2_name_len - 2)});
+        sp_ent.first(static_cast<std::size_t>(ku2_name_len - 2)));
     core::strip_trailing_nulls(entry.str_name);
     entry.u1_type = ku1_type;
     entry.u4_start = u4_at(sp_ent, 116);

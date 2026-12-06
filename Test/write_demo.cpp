@@ -2,6 +2,7 @@ import std;
 
 #include "core/cell.hpp"
 #include "xls/writer.hpp"
+#include "args.hpp"
 
 namespace {
 
@@ -75,7 +76,9 @@ auto main(int argc, char** argv) -> int {
                  " [fast-out.xls] [encrypted-out.xls]");
     return 2;
   }
-  const auto res{cppxls::xls::write_workbook_file(argv[1], fixture())};
+  const std::vector<std::string_view> vec_args{
+      cppxls::test::fn_args(argc, argv)};
+  const auto res{cppxls::xls::write_workbook_file(vec_args[1], fixture())};
   if (!res) {
     std::println("error: {} ({})", res.error().str_message,
                  cppxls::core::to_string(res.error().u1_code));
@@ -89,7 +92,7 @@ auto main(int argc, char** argv) -> int {
                                                      .fp8_value = 9.0}};
     wb_mini.vec_sheets.push_back(std::move(sheet_mini));
     const auto res_mini{
-        cppxls::xls::write_workbook_file(argv[2], std::move(wb_mini))};
+        cppxls::xls::write_workbook_file(vec_args[2], std::move(wb_mini))};
     if (!res_mini) {
       std::println("error: {} ({})", res_mini.error().str_message,
                    cppxls::core::to_string(res_mini.error().u1_code));
@@ -98,7 +101,7 @@ auto main(int argc, char** argv) -> int {
   }
   if (argc >= 4) {
     const auto res_fast{cppxls::xls::write_workbook_file(
-        argv[3], fixture(), cppxls::xls::SaveMode::eFastWrite)};
+        vec_args[3], fixture(), cppxls::xls::SaveMode::eFastWrite)};
     if (!res_fast) {
       std::println("error: {} ({})", res_fast.error().str_message,
                    cppxls::core::to_string(res_fast.error().u1_code));
@@ -107,7 +110,7 @@ auto main(int argc, char** argv) -> int {
   }
   if (argc >= 5) {
     const auto res_enc{cppxls::xls::write_workbook_file(
-        argv[4], fixture(), "Password1234_")};
+        vec_args[4], fixture(), "Password1234_")};
     if (!res_enc) {
       std::println("error: {} ({})", res_enc.error().str_message,
                    cppxls::core::to_string(res_enc.error().u1_code));

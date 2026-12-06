@@ -383,7 +383,7 @@ auto fn_fail_scan(XmlCursor& cur, std::size_t st_where)
   cur.b_bad = true;
   std::array<char, 24> arr_buf{};
   const auto res_num{
-      std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(), st_where)};
+      std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()), st_where)};
   return fail(ErrorCode::kParse,
               std::string{"xml: parse error at offset "} +
                   std::string_view{

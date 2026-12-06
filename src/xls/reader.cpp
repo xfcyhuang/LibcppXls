@@ -213,7 +213,8 @@ auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
         }
         if (st_run > st_done) {
           str_out.append(
-              reinterpret_cast<const char*>(ksp_seg.data() + st_done),
+              reinterpret_cast<const char*>(
+                  ksp_seg.subspan(st_done, st_run - st_done).data()),
               st_run - st_done);
           st_done = st_run;
         }
@@ -1430,7 +1431,7 @@ auto cell_text(const Workbook& wb, const Cell& cell) -> CellText {
   }
   std::array<char, 48> arr_buf{};
   const auto res_fmt{
-      std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),
+      std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()),
                     cell.fp8_value)};
   if (res_fmt.ec != std::errc{}) {
     return CellText{"#FMT", false};

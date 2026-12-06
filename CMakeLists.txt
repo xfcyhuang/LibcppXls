@@ -29,6 +29,14 @@ set(CPPXLS_PRESET base)
 set(CPPXLS_COMMON_FLAGS -fwrapv -fno-strict-aliasing -O2 -DNDEBUG
   -ffunction-sections -fdata-sections)
 set(CPPXLS_WARN_FLAGS -Wall -Wextra -Wpedantic)
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag(-Wunsafe-buffer-usage CPPXLS_HAS_UNSAFE_BUFFER_USAGE)
+if(CPPXLS_HAS_UNSAFE_BUFFER_USAGE)
+  list(APPEND CPPXLS_WARN_FLAGS -Wunsafe-buffer-usage)
+else()
+  message(WARNING
+    "Compiler lacks -Wunsafe-buffer-usage: unsafe-buffer baseline not enforced")
+endif()
 set(CPPXLS_LINK_FLAGS -Wl,--gc-sections)
 set(CPPXLS_PCM_FLAGS -w ${CPPXLS_COMMON_FLAGS})
 if(CPPXLS_ASAN)
@@ -67,7 +75,7 @@ set(CPPXLS_COMPILE_FLAGS ${CPPXLS_WARN_FLAGS} ${CPPXLS_COMMON_FLAGS}
 
 add_library(cppxls_botan STATIC src/third_party/botan/botan_all.cpp)
 set_target_properties(cppxls_botan PROPERTIES CXX_STANDARD 20)
-target_include_directories(cppxls_botan PUBLIC src/third_party/botan)
+target_include_directories(cppxls_botan SYSTEM PUBLIC src/third_party/botan)
 target_compile_options(cppxls_botan PRIVATE -w ${CPPXLS_COMMON_FLAGS})
 if(CPPXLS_ASAN)
   target_compile_options(cppxls_botan PRIVATE -fsanitize=address,undefined

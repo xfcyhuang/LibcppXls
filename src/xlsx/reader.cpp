@@ -227,9 +227,10 @@ auto fn_attr_u32(const core::XmlCursor& cur, std::string_view str_name,
   }
   std::uint32_t u4_val{0};
   const auto res_num{
-      std::from_chars(opt_val->data(), opt_val->data() + opt_val->size(), u4_val)};
+      std::from_chars(opt_val->data(), std::to_address(opt_val->end()),
+                      u4_val)};
   if (res_num.ec == std::errc{} &&
-      res_num.ptr == opt_val->data() + opt_val->size()) {
+      res_num.ptr == std::to_address(opt_val->end())) {
     opt_out = u4_val;
   }
 }
@@ -242,9 +243,10 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
   }
   double fp_val{0.0};
   const auto res_num{
-      std::from_chars(opt_val->data(), opt_val->data() + opt_val->size(), fp_val)};
+      std::from_chars(opt_val->data(), std::to_address(opt_val->end()),
+                      fp_val)};
   if (res_num.ec == std::errc{} &&
-      res_num.ptr == opt_val->data() + opt_val->size()) {
+      res_num.ptr == std::to_address(opt_val->end())) {
     opt_out = fp_val;
   }
 }
@@ -411,9 +413,9 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   if (str_type == "s") {
     std::uint32_t u4_idx{0};
     const auto res_num{
-        std::from_chars(str_v.data(), str_v.data() + str_v.size(), u4_idx)};
+        std::from_chars(str_v.data(), std::to_address(str_v.end()), u4_idx)};
     if (res_num.ec != std::errc{} ||
-        res_num.ptr != str_v.data() + str_v.size() ||
+        res_num.ptr != std::to_address(str_v.end()) ||
         u4_idx >= wb.vec_sst.size()) {
       return fn_fail(core::ErrorCode::kParse, "xlsx: sst index out of range");
     }
@@ -436,10 +438,10 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   } else {
     if (!str_v.empty()) {
       double fp_val{0.0};
-      const auto res_num{std::from_chars(str_v.data(),
-                                         str_v.data() + str_v.size(), fp_val)};
+      const auto res_num{std::from_chars(
+          str_v.data(), std::to_address(str_v.end()), fp_val)};
       if (res_num.ec != std::errc{} ||
-          res_num.ptr != str_v.data() + str_v.size()) {
+          res_num.ptr != std::to_address(str_v.end())) {
         return fn_fail(core::ErrorCode::kParse, "xlsx: bad numeric value");
       }
       cell.e_id = Record::kNumber;
@@ -467,9 +469,10 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   }
   if (opt_s) {
     std::uint32_t u4_style{0};
-    const auto res_num{
-        std::from_chars(opt_s->data(), opt_s->data() + opt_s->size(), u4_style)};
-    if (res_num.ec == std::errc{} && res_num.ptr == opt_s->data() + opt_s->size() &&
+    const auto res_num{std::from_chars(
+        opt_s->data(), std::to_address(opt_s->end()), u4_style)};
+    if (res_num.ec == std::errc{} &&
+        res_num.ptr == std::to_address(opt_s->end()) &&
         u4_style <= 0xFFFF) {
       cell.u2_xf = static_cast<std::uint16_t>(u4_style);
     }
@@ -483,9 +486,10 @@ auto fn_touch(SheetCells& cells, std::uint32_t u4_row, std::uint32_t u4_col)
   std::uint32_t u4_row{u4_next_row};
   if (const auto opt_r{core::xml_attr(cur, "r")}) {
     std::uint32_t u4_val{0};
-    const auto res_num{
-        std::from_chars(opt_r->data(), opt_r->data() + opt_r->size(), u4_val)};
-    if (res_num.ec == std::errc{} && res_num.ptr == opt_r->data() + opt_r->size() &&
+    const auto res_num{std::from_chars(
+        opt_r->data(), std::to_address(opt_r->end()), u4_val)};
+    if (res_num.ec == std::errc{} &&
+        res_num.ptr == std::to_address(opt_r->end()) &&
         u4_val >= 1 && u4_val <= ku4_max_row + 1) {
       u4_row = u4_val - 1;
     } else {
@@ -841,11 +845,10 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
       b_reserved = true;
       if (const auto opt_count{core::xml_attr_view(cur, "uniqueCount")}) {
         std::uint32_t u4_count{0};
-        const auto res_num{
-            std::from_chars(opt_count->data(),
-                            opt_count->data() + opt_count->size(), u4_count)};
+        const auto res_num{std::from_chars(
+            opt_count->data(), std::to_address(opt_count->end()), u4_count)};
         if (res_num.ec == std::errc{} &&
-            res_num.ptr == opt_count->data() + opt_count->size()) {
+            res_num.ptr == std::to_address(opt_count->end())) {
           wb.vec_sst.reserve(std::min(u4_count, ku4SstReserveCap));
         }
       }

@@ -2,7 +2,7 @@
 
 #include "botan_all.h"
 
-#include <array>
+#include <algorithm>
 #include <memory>
 
 namespace cppxls::core::botanc {
@@ -127,17 +127,15 @@ void rc4_free(void* p_ctx) {
   delete static_cast<StreamPtr*>(p_ctx);
 }
 
-void rc4_keystream(void* p_ctx, uint8_t* p_out, size_t st_len) {
-  static constexpr std::array<uint8_t, 1024> karr_zero{};
+void rc4_keystream(void* p_ctx, std::span<uint8_t> sp_out) {
+  constexpr size_t kst_chunk{1024};
   StreamPtr& p_cipher{*static_cast<StreamPtr*>(p_ctx)};
-  while (st_len > 0) {
-    const size_t st_take{
-        st_len < karr_zero.size() ? st_len : karr_zero.size()};
-    std::copy(karr_zero.begin(),
-              karr_zero.begin() + static_cast<std::ptrdiff_t>(st_take), p_out);
-    p_cipher->cipher1(p_out, st_take);
-    p_out += st_take;
-    st_len -= st_take;
+  while (!sp_out.empty()) {
+    const size_t st_take{std::min(sp_out.size(), kst_chunk)};
+    const std::span sp_chunk{sp_out.first(st_take)};
+    std::fill(sp_chunk.begin(), sp_chunk.end(), 0);
+    p_cipher->cipher1(sp_chunk.data(), st_take);
+    sp_out = sp_out.subspan(st_take);
   }
 }
 

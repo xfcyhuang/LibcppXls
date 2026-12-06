@@ -66,7 +66,7 @@ LibcppXls/
 
 ## 六、测试标准
 
-- **0 告警 0 错误**：全工程在全部旗级编排（基线 / 消毒器 / 硬化）下编译零 warning、零 error；任何测试失败即不通过
+- **0 告警 0 错误**：全工程在全部旗级编排（基线 / 消毒器 / 硬化）下编译零 warning、零 error；任何测试失败即不通过。公共告警旗标在 `cpp26.md` 的 `-Wall -Wextra -Wpedantic` 之外另加 `-Wunsafe-buffer-usage`（经编译器支持探测后加入；自有代码零诊断，库侧零抑制；第三方目标以 `-w` 静默编译、`botan_all.h` 以系统包含路径隔离；写法约定见 README 质量基线）
 - 三编排构建：`cmake -B Build`（基线）、`cmake -B BuildAsan -DCPPXLS_ASAN=ON`、`cmake -B BuildHard -DCPPXLS_HARDENED=ON`；各自 `ctest` 全集通过
 - **三方库交叉验证**：与 Python 生态（openpyxl / pandas 等）及其他三方 Excel 读写库对同一批用例文件做读写交叉比对
 - **1:1 完全通过**：读取结果（单元格值、类型、合并单元格区间、公式等）与三方库逐项一致；写出的文件经三方库回读，内容 1:1 一致；任何一项不符即判不通过

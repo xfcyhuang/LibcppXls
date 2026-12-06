@@ -94,9 +94,10 @@ auto zip_open_owned(std::vector<std::byte> vec_data) -> core::Result<ZipFile> {
     entry.u4_size_comp = fn_u4(sp, st_pos + 20);
     entry.u4_size_uncomp = fn_u4(sp, st_pos + 24);
     entry.u4_local_off = fn_u4(sp, st_pos + 42);
-    const char* p_name{
-        reinterpret_cast<const char*>(sp.data() + st_pos + kSt_central_fixed)};
-    entry.str_name.assign(p_name, u2_name_len);
+    const std::span<const std::byte> ksp_name{
+        sp.subspan(st_pos + kSt_central_fixed, u2_name_len)};
+    entry.str_name.assign(reinterpret_cast<const char*>(ksp_name.data()),
+                          u2_name_len);
     if (entry.u4_size_comp == 0xFFFFFFFF ||
         entry.u4_size_uncomp == 0xFFFFFFFF ||
         entry.u4_local_off == 0xFFFFFFFF) {
@@ -148,8 +149,8 @@ auto zip_read(const ZipFile& zf, const ZipEntry& entry)
   if (entry.u4_size_uncomp > kSt_max_part) {
     return core::fail(core::ErrorCode::kParse, "zip: part too large");
   }
-  const std::span<const std::byte> sp_comp{sp.data() + st_data,
-                                           entry.u4_size_comp};
+  const std::span<const std::byte> sp_comp{
+      sp.subspan(st_data, entry.u4_size_comp)};
   std::vector<std::byte> vec_out(entry.u4_size_uncomp);
   const std::span<const std::byte> sp_out{vec_out};
   if (entry.u2_method == 0) {

@@ -2,6 +2,7 @@ import std;
 
 #include "core/cell.hpp"
 #include "xls/writer.hpp"
+#include "args.hpp"
 
 namespace {
 
@@ -69,13 +70,17 @@ auto bench_mode(const cppxls::xls::WriteWorkbook& wb,
 }
 
 auto main(int argc, char** argv) -> int {
-  const std::size_t kst_rows{argc > 1
-                                 ? static_cast<std::size_t>(std::atoi(argv[1]))
-                                 : std::size_t{20000}};
-  const std::size_t kst_rounds{argc > 2
-                                   ? static_cast<std::size_t>(
-                                         std::max(1, std::atoi(argv[2])))
-                                   : std::size_t{20}};
+  const std::vector<std::string_view> vec_args{
+      cppxls::test::fn_args(argc, argv)};
+  const std::size_t kst_rows{
+      argc > 1
+          ? static_cast<std::size_t>(cppxls::test::fn_arg_int(vec_args[1]))
+          : std::size_t{20000}};
+  const std::size_t kst_rounds{
+      argc > 2
+          ? static_cast<std::size_t>(
+                std::max(1, cppxls::test::fn_arg_int(vec_args[2])))
+          : std::size_t{20}};
   const cppxls::xls::WriteWorkbook wb{fixture(kst_rows)};
   std::println("rows {} cells {} rounds {} (min of N after 1 warmup)", kst_rows,
                wb.vec_sheets[0].vec_cells.size(), kst_rounds);

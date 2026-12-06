@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <span>
 
 namespace cppxls::core::botanc {
 
@@ -34,7 +35,7 @@ void aes_ecb_enc(void* p_ctx, const uint8_t* p_in, uint8_t* p_out,
 
 [[nodiscard]] void* rc4_new(const uint8_t* p_key, size_t st_key_len);
 void rc4_free(void* p_ctx);
-void rc4_keystream(void* p_ctx, uint8_t* p_out, size_t st_len);
+void rc4_keystream(void* p_ctx, std::span<uint8_t> sp_out);
 [[nodiscard]] uint8_t rc4_next(void* p_ctx);
 
 }

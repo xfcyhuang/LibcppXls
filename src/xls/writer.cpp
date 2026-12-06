@@ -568,7 +568,7 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
     return core::fail(core::ErrorCode::kInvalid,
                       "globals size invariant broken");
   }
-  std::memcpy(stream.vec.data(), res_globals->data(), kst_globals);
+  std::ranges::copy(*res_globals, stream.vec.begin());
   if (p_pw != nullptr) {
     auto res_crypt{core::encrypt_workbook_stream(stream.vec, *p_pw)};
     if (!res_crypt) {

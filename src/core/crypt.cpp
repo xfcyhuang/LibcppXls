@@ -123,8 +123,8 @@ struct Rc4Ctx {
 
   auto next() -> std::uint8_t { return botanc::rc4_next(p_ctx); }
 
-  auto keystream(std::uint8_t* p_out, std::size_t st_len) -> void {
-    botanc::rc4_keystream(p_ctx, p_out, st_len);
+  auto keystream(std::span<std::uint8_t> sp_out) -> void {
+    botanc::rc4_keystream(p_ctx, sp_out);
   }
 };
 
@@ -225,15 +225,16 @@ auto apply_rc4(std::vector<std::byte>& vec_stream, const CryptInfo& info,
       st_key_len = info.u4_key_bits / 8;
       if (info.u4_key_bits == 40) {
         st_key_len = 16;
-        std::fill(arr_key.begin() + 5, arr_key.end(), std::byte{0});
+        std::ranges::fill(std::span<std::byte>{arr_key}.subspan(5),
+                          std::byte{0});
       }
     }
     const std::size_t kst_end{
         std::min((st_block + 1) * kst_block, kst_size)};
     const std::size_t kst_take{kst_end - st_block * kst_block};
     std::array<std::uint8_t, kst_block> arr_ks{};
-    Rc4Ctx rc4{std::span<const std::byte>{arr_key.data(), st_key_len}};
-    rc4.keystream(arr_ks.data(), kst_take);
+    Rc4Ctx rc4{std::span<const std::byte>{arr_key}.first(st_key_len)};
+    rc4.keystream(std::span<std::uint8_t>{arr_ks}.first(kst_take));
     for (std::size_t st_o{st_block * kst_block}; st_o < kst_end; ++st_o) {
       if (vec_mask[st_o] != 0) {
         vec_stream[st_o] =
@@ -368,19 +369,22 @@ auto rc4_block_key(std::span<const std::byte> sp_pw16,
   const std::array<std::byte, 16> karr_h0{
       md5_span(sp_pw16, std::span<const std::byte>{})};
   std::array<std::byte, 16> karr_out{};
-  std::copy(karr_h0.begin(), karr_h0.begin() + 5, karr_out.begin());
+  std::ranges::copy(std::span<const std::byte>{karr_h0}.first(5),
+                    karr_out.begin());
   std::array<std::byte, 336> karr_buf{};
+  const std::span<std::byte> sp_buf{karr_buf};
+  const std::span<const std::byte> ksp_out{karr_out};
   for (std::size_t st_i{0}; st_i < 16; ++st_i) {
-    std::copy(karr_out.begin(), karr_out.begin() + 5,
-              karr_buf.begin() + static_cast<std::ptrdiff_t>(st_i * 21));
-    std::copy(ksp_salt.begin(), ksp_salt.end(),
-              karr_buf.begin() + static_cast<std::ptrdiff_t>(st_i * 21 + 5));
+    const std::size_t kst_off{st_i * 21};
+    std::ranges::copy(ksp_out.first(5), sp_buf.subspan(kst_off).begin());
+    std::ranges::copy(ksp_salt, sp_buf.subspan(kst_off + 5).begin());
   }
   const std::array<std::byte, 16> karr_h1{
       md5_span(std::span<const std::byte>{karr_buf.data(), karr_buf.size()},
                std::span<const std::byte>{})};
   std::array<std::byte, 5 + 4> karr_final_in{};
-  std::copy(karr_h1.begin(), karr_h1.begin() + 5, karr_final_in.begin());
+  std::ranges::copy(std::span<const std::byte>{karr_h1}.first(5),
+                    karr_final_in.begin());
   karr_final_in[5] = static_cast<std::byte>(u4_block & 0xFF);
   karr_final_in[6] = static_cast<std::byte>((u4_block >> 8) & 0xFF);
   karr_final_in[7] = static_cast<std::byte>((u4_block >> 16) & 0xFF);
@@ -500,10 +504,11 @@ auto verify_password(const CryptInfo& info, std::u16string_view str16_pw)
         st_key_len = info.u4_key_bits / 8;
         if (info.u4_key_bits == 40) {
           st_key_len = 16;
-          std::fill(arr_key.begin() + 5, arr_key.end(), std::byte{0});
+          std::ranges::fill(std::span<std::byte>{arr_key}.subspan(5),
+                            std::byte{0});
         }
       }
-      Rc4Ctx rc4{std::span<const std::byte>{arr_key.data(), st_key_len}};
+      Rc4Ctx rc4{std::span<const std::byte>{arr_key}.first(st_key_len)};
       std::array<std::byte, 16> arr_verifier{};
       std::array<std::byte, 20> arr_hash{};
       for (std::size_t st_i{0}; st_i < 16; ++st_i) {
@@ -516,12 +521,12 @@ auto verify_password(const CryptInfo& info, std::u16string_view str16_pw)
       }
       if (info.e_kind == CryptKind::eRc4) {
         const std::array<std::byte, 16> karr_md5{md5_span(
-            std::span<const std::byte>{arr_verifier.data(), 16},
+            std::span<const std::byte>{arr_verifier},
             std::span<const std::byte>{})};
         return std::equal(karr_md5.begin(), karr_md5.end(), arr_hash.begin());
       }
       const std::array<std::byte, 20> karr_sha{sha1_span(
-          std::span<const std::byte>{arr_verifier.data(), 16},
+          std::span<const std::byte>{arr_verifier},
           std::span<const std::byte>{})};
       return std::equal(karr_sha.begin(), karr_sha.end(), arr_hash.begin());
     }
@@ -538,9 +543,9 @@ auto decrypt_workbook_stream(std::vector<std::byte>& vec_stream,
   if (!find_file_pass(vec_stream, st_body_off, st_body_len)) {
     return {};
   }
-  auto res_info{parse_file_pass(
-      std::span<const std::byte>{vec_stream.data() + st_body_off,
-                                 st_body_len})};
+  const std::span<const std::byte> ksp_body{
+      std::span<const std::byte>{vec_stream}.subspan(st_body_off, st_body_len)};
+  auto res_info{parse_file_pass(ksp_body)};
   if (!res_info) {
     return std::unexpected{res_info.error()};
   }
@@ -585,9 +590,9 @@ auto encrypt_workbook_stream(std::vector<std::byte>& vec_stream,
   if (!find_file_pass(vec_stream, st_body_off, st_body_len)) {
     return fail(ErrorCode::kInvalid, "FILEPASS record missing before encrypt");
   }
-  auto res_info{parse_file_pass(
-      std::span<const std::byte>{vec_stream.data() + st_body_off,
-                                 st_body_len})};
+  const std::span<const std::byte> ksp_body{
+      std::span<const std::byte>{vec_stream}.subspan(st_body_off, st_body_len)};
+  auto res_info{parse_file_pass(ksp_body)};
   if (!res_info) {
     return std::unexpected{res_info.error()};
   }
@@ -630,7 +635,7 @@ auto make_file_pass_record(std::u16string_view str16_pw)
   body.bytes(info.arr_salt);
   body.bytes(info.arr_enc_verifier);
   body.bytes(
-      std::span<const std::byte>{info.arr_enc_verifier_hash.data(), 16});
+      std::span<const std::byte>{info.arr_enc_verifier_hash}.first(16));
   OutBytes out;
   out.u2(ku2_rec_file_pass).u2(54);
   out.bytes(std::span<const std::byte>{body.vec});

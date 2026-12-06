@@ -156,10 +156,10 @@ auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
   vec_out.reserve(sp_data.size());
   std::span<const std::byte> sp_prev{sp_iv};
   for (std::size_t st_off{0}; st_off < sp_data.size(); st_off += kSt_block) {
-    const std::span<const std::byte> sp_cipher{sp_data.data() + st_off,
-                                               kSt_block};
-    const std::span<const std::byte> sp_plain{vec_dec.data() + st_off,
-                                              kSt_block};
+    const std::span<const std::byte> sp_cipher{
+        sp_data.subspan(st_off, kSt_block)};
+    const std::span<const std::byte> sp_plain{
+        std::span<const std::byte>{vec_dec}.subspan(st_off, kSt_block)};
     std::ranges::transform(sp_plain, sp_prev, std::back_inserter(vec_out),
                            std::bit_xor<std::byte>{});
     sp_prev = sp_cipher;
@@ -321,12 +321,10 @@ struct AgilePlan {
                     "agile: hash algorithm unsupported");
       }
       const auto res_bits{std::from_chars(opt_bits->data(),
-                                          opt_bits->data() +
-                                              opt_bits->size(),
+                                          std::to_address(opt_bits->end()),
                                           plan.u4_keybits)};
       const auto res_spin{std::from_chars(opt_spin->data(),
-                                          opt_spin->data() +
-                                              opt_spin->size(),
+                                          std::to_address(opt_spin->end()),
                                           plan.u4_spin)};
       if (res_bits.ec != std::errc{} || res_spin.ec != std::errc{} ||
           (plan.u4_keybits != 128 && plan.u4_keybits != 192 &&
@@ -514,7 +512,7 @@ auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
                     static_cast<std::uint8_t>(sp_pkg[st_i]))
                 << (8 * st_i);
   }
-  const std::span<const std::byte> sp_body{sp_pkg.data() + 8, sp_pkg.size() - 8};
+  const std::span<const std::byte> sp_body{sp_pkg.subspan(8)};
   if (u8_total > sp_body.size() || sp_body.size() % kSt_block != 0) {
     return fail(ErrorCode::kParse, "agile: package length mismatch");
   }
@@ -532,8 +530,8 @@ auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
     const std::vector<std::byte> vec_iv_raw{
         fn_hash(plan.e_hash, plan.vec_key_salt, arr_idx)};
     const std::vector<std::byte> vec_plain{fn_cbc_dec_box(
-        box_secret, std::span<const std::byte>{vec_iv_raw.data(), kSt_block},
-        std::span<const std::byte>{sp_body.data() + st_off, kst_take})};
+        box_secret, std::span<const std::byte>{vec_iv_raw}.first(kSt_block),
+        sp_body.subspan(st_off, kst_take))};
     const std::size_t kst_keep{
         static_cast<std::size_t>(std::min<std::uint64_t>(u8_remaining,
                                                          vec_plain.size()))};
@@ -590,7 +588,7 @@ auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
   fn_ecb_dec(box, plan.vec_ver_hash, vec_ver_hash.data());
   if (!std::ranges::equal(
           vec_hash_calc,
-          std::span<const std::byte>{vec_ver_hash.data(), 20})) {
+          std::span<const std::byte>{vec_ver_hash}.first(20))) {
     return fail(ErrorCode::kWrongPassword, "xlsx: wrong password");
   }
 
@@ -598,7 +596,7 @@ auto fn_final_into(HashBox& box, std::vector<std::byte>& vec_out) -> void {
     return fail(ErrorCode::kParse, "standard: package header short");
   }
   const std::uint32_t ku4_total{u4_at(sp_pkg, 0)};
-  const std::span<const std::byte> sp_body{sp_pkg.data() + 8, sp_pkg.size() - 8};
+  const std::span<const std::byte> sp_body{sp_pkg.subspan(8)};
   if (ku4_total > sp_body.size() || sp_body.size() % kSt_block != 0) {
     return fail(ErrorCode::kParse, "standard: package length mismatch");
   }
@@ -643,8 +641,7 @@ auto ooxml_decrypt(std::span<const std::byte> sp_info,
   }
   const std::vector<std::byte> vec_pw{fn_pw16(str_password)};
   if (*res_kind == OoxmlCryptKind::eAgile) {
-    const std::span<const std::byte> sp_xml{sp_info.data() + 8,
-                                            sp_info.size() - 8};
+    const std::span<const std::byte> sp_xml{sp_info.subspan(8)};
     auto res_cur{xml_open(sp_xml)};
     if (!res_cur) {
       return std::unexpected{res_cur.error()};

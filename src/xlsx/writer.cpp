@@ -143,13 +143,15 @@ auto fn_escape_push(std::string& str_out, std::string_view str_in) -> void {
 
 template <typename T>
 auto fn_value_push(std::string& str_out, T v) -> void {
-  char arr_buf[40]{};
-  const auto res{std::to_chars(arr_buf, arr_buf + sizeof(arr_buf), v)};
-  str_out.append(arr_buf, static_cast<std::size_t>(res.ptr - arr_buf));
+  std::array<char, 40> arr_buf{};
+  const auto res{
+      std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()), v)};
+  str_out.append(arr_buf.data(),
+                 static_cast<std::size_t>(res.ptr - arr_buf.data()));
 }
 
 auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
-  char arr_digits[8]{};
+  std::array<char, 8> arr_digits{};
   std::size_t st_len{0};
   std::uint32_t u4_rest{u4_col + 1};
   while (u4_rest > 0) {
@@ -435,7 +437,8 @@ struct ZipMeta {
   if (i_ret != Z_STREAM_END || u8_out >= str_src.size()) {
     return false;
   }
-  vec_out.assign(vec_buf.data(), vec_buf.data() + u8_out);
+  vec_out.assign(vec_buf.begin(),
+                 vec_buf.begin() + static_cast<std::ptrdiff_t>(u8_out));
   return true;
 }
 
@@ -463,8 +466,7 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
     std::vector<std::byte> vec_deflated;
     const bool b_deflated{fn_deflate(item.str_data, vec_deflated)};
     std::span<const std::byte> sp_payload{
-        reinterpret_cast<const std::byte*>(item.str_data.data()),
-        item.str_data.size()};
+        std::as_bytes(std::span{item.str_data})};
     if (b_deflated) {
       sp_payload = vec_deflated;
     }

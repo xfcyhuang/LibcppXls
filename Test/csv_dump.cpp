@@ -3,6 +3,7 @@ import std;
 #include "core/fs.hpp"
 #include "xls/reader.hpp"
 #include "xlsx/reader.hpp"
+#include "args.hpp"
 
 namespace {
 
@@ -46,11 +47,13 @@ auto merge_field(const cppxls::xls::Worksheet& ws) -> std::string {
 }
 
 auto main(int argc, char** argv) -> int {
+  const std::vector<std::string_view> vec_args{
+      cppxls::test::fn_args(argc, argv)};
   bool b_fast{false};
   std::string_view str_path{};
   std::string_view str_password{};
   for (int i{1}; i < argc; ++i) {
-    const std::string_view str_arg{argv[i]};
+    const std::string_view str_arg{vec_args[i]};
     if (str_arg == "--fast") {
       b_fast = true;
     } else if (str_arg.starts_with("--password=")) {

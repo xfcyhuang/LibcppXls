@@ -271,7 +271,7 @@ auto ref_text(std::uint16_t u2_rw, std::uint32_t u4_col) -> std::string {
 auto num_text(double fp8_v) -> std::string {
   std::array<char, 48> arr_buf{};
   const auto res_fmt{
-      std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(), fp8_v)};
+      std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()), fp8_v)};
   if (res_fmt.ec != std::errc{}) {
     return "0";
   }
@@ -1400,9 +1400,11 @@ auto lex(std::string_view str_in) -> core::Result<std::vector<Tok>> {
         }
       }
       double fp8_v{0.0};
-      const auto res_num{std::from_chars(str_in.data() + st_i,
-                                         str_in.data() + st_end, fp8_v)};
-      if (res_num.ec != std::errc{} || res_num.ptr != str_in.data() + st_end) {
+      const std::span sp_num{std::span{str_in}.subspan(st_i, st_end - st_i)};
+      const auto res_num{std::from_chars(sp_num.data(),
+                                         std::to_address(sp_num.end()), fp8_v)};
+      if (res_num.ec != std::errc{} ||
+          res_num.ptr != std::to_address(sp_num.end())) {
         return core::fail(core::ErrorCode::kInvalid,
                           "formula number malformed");
       }

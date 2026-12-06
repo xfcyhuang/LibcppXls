@@ -1,6 +1,7 @@
 import std;
 
 #include "synth.hpp"
+#include "args.hpp"
 #include "xls/reader.hpp"
 #include "xls/ole.hpp"
 #include "xlsx/reader.hpp"
@@ -426,14 +427,12 @@ auto print_xls(const XlsTimes& times) -> void {
   std::println("  fast open  {:8.1f} ms", times.fp_ms_open_fast);
 }
 
-auto parse_rounds(const char* kchr_arg) -> int {
+auto parse_rounds(std::string_view str_arg) -> int {
   int i_v{0};
-  const char* kchr_end{kchr_arg};
-  while (*kchr_end != '\0') {
-    ++kchr_end;
-  }
-  const auto res_num{std::from_chars(kchr_arg, kchr_end, i_v)};
-  if (res_num.ec != std::errc{} || res_num.ptr != kchr_end || i_v < 1) {
+  const auto res_num{std::from_chars(str_arg.data(),
+                                     std::to_address(str_arg.end()), i_v)};
+  if (res_num.ec != std::errc{} ||
+      res_num.ptr != std::to_address(str_arg.end()) || i_v < 1) {
     return 3;
   }
   return i_v;
@@ -442,9 +441,11 @@ auto parse_rounds(const char* kchr_arg) -> int {
 }  // namespace
 
 auto main(int argc, char** argv) -> int {
+  const std::vector<std::string_view> vec_args{
+      cppxls::test::fn_args(argc, argv)};
   const std::size_t kst_rounds{argc > 1
                                    ? static_cast<std::size_t>(parse_rounds(
-                                         argv[1]))
+                                         vec_args[1]))
                                    : std::size_t{3}};
   std::println("rounds {} (min of N after 1 warmup)", kst_rounds);
   for (const CorpusShape e_shape : karr_shapes) {

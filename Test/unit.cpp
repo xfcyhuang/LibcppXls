@@ -6,6 +6,7 @@ import std;
 #include "xls/reader.hpp"
 #include "xls/ole.hpp"
 #include "synth.hpp"
+#include "args.hpp"
 #include "formula/rpn.hpp"
 #include "xls/writer.hpp"
 #include "xls/cfb.hpp"
@@ -4953,14 +4954,14 @@ auto case_xls_sst_compressed_batch() -> int {
                           std::initializer_list<bool> vec_wide) {
     XlEntry entry_out;
     std::size_t st_i{0};
-    for (const std::string_view str_p : vec_parts) {
+    for (const auto& [str_p, b_wide] : std::views::zip(vec_parts, vec_wide)) {
       const std::vector<std::byte> vec_p{fn_str_bytes(str_p)};
       if (st_i == 0) {
-        entry_out.b_wide_head = vec_wide.begin()[0];
+        entry_out.b_wide_head = b_wide;
       } else {
         XlSeg seg_out;
         seg_out.st_chars = vec_p.size();
-        seg_out.b_wide = vec_wide.begin()[st_i];
+        seg_out.b_wide = b_wide;
         entry_out.vec_segs.push_back(seg_out);
       }
       entry_out.vec_raw.insert(entry_out.vec_raw.end(), vec_p.begin(),
@@ -5983,7 +5984,7 @@ auto t_hex(std::string_view str_hex) -> std::vector<std::byte> {
   for (std::size_t st_i{0}; st_i + 1 < str_hex.size(); st_i += 2) {
     const std::string_view str_pair{str_hex.substr(st_i, 2)};
     std::uint8_t u1_v{0};
-    std::from_chars(str_pair.data(), str_pair.data() + 2, u1_v, 16);
+    std::from_chars(str_pair.data(), std::to_address(str_pair.end()), u1_v, 16);
     vec_out.push_back(static_cast<std::byte>(u1_v));
   }
   return vec_out;
@@ -6147,13 +6148,13 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
   const std::vector<std::byte> vec_k3{
       t_sha(512, vec_h, std::span<const std::byte>{kt_blk_key_val})};
   const std::vector<std::byte> vec_enc_in{
-      t_cbc_enc(std::span<const std::byte>{vec_k1.data(), 32}, vec_pw_salt,
+      t_cbc_enc(std::span<const std::byte>{vec_k1}.first(32), vec_pw_salt,
                 vec_ver_in)};
   const std::vector<std::byte> vec_enc_val{t_cbc_enc(
-      std::span<const std::byte>{vec_k2.data(), 32}, vec_pw_salt,
+      std::span<const std::byte>{vec_k2}.first(32), vec_pw_salt,
       t_sha(512, vec_ver_in))};
   const std::vector<std::byte> vec_enc_key{t_cbc_enc(
-      std::span<const std::byte>{vec_k3.data(), 32}, vec_pw_salt, vec_secret)};
+      std::span<const std::byte>{vec_k3}.first(32), vec_pw_salt, vec_secret)};
 
   ByteBuilder pkg;
   for (std::size_t st_i{0}; st_i < 8; ++st_i) {
@@ -6166,9 +6167,9 @@ auto t_agile_ole(std::span<const std::byte> sp_zip, std::string_view str_pw,
     // 非 32 字节 secret 变体在包体解密前即被库拒绝，此处密钥切片仅为
     // 构造合法 AES 密钥
     pkg.raw(t_cbc_enc(
-        std::span<const std::byte>{
-            vec_secret.data(), std::min<std::size_t>(vec_secret.size(), 32)},
-        std::span<const std::byte>{vec_iv.data(), 16},
+        std::span<const std::byte>{vec_secret}.first(
+            std::min<std::size_t>(vec_secret.size(), 32)),
+        std::span<const std::byte>{vec_iv}.first(16),
         sp_zip.subspan(
             st_off, std::min<std::size_t>(4096, sp_zip.size() - st_off))));
   }
@@ -11172,7 +11173,9 @@ auto main(int argc, char** argv) -> int {
     std::println("usage: xls_unit <case>|--list|--all");
     return 2;
   }
-  const std::string_view str_case{argv[1]};
+  const std::vector<std::string_view> vec_args{
+      cppxls::test::fn_args(argc, argv)};
+  const std::string_view str_case{vec_args[1]};
   if (str_case == "--list") {
     for (const std::string_view str_name : karr_cases) {
       std::println("{}", str_name);

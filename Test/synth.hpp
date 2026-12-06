@@ -166,9 +166,8 @@ auto make_ole(std::span<const std::byte> sp_stream, const OleSpec& spec)
                            std::uint32_t u4_start, std::uint64_t u8_size) {
     const std::size_t kst_base{dir.vec.size()};
     dir.vec.resize(kst_base + 128);
-    std::byte* p_name{dir.vec.data() + kst_base};
     for (std::size_t st_i{0}; st_i < sp_name.size() && st_i < 62; ++st_i) {
-      p_name[st_i] = sp_name[st_i];
+      dir.vec[kst_base + st_i] = sp_name[st_i];
     }
     ByteBuilder meta;
     meta.u2(static_cast<std::uint16_t>(sp_name.size()))
@@ -551,9 +550,8 @@ auto make_ole2(std::string_view str_name1, std::span<const std::byte> sp_data1,
                            std::uint32_t u4_start, std::uint64_t u8_size) {
     const std::size_t kst_base{dir.vec.size()};
     dir.vec.resize(kst_base + 128);
-    std::byte* p_name{dir.vec.data() + kst_base};
     for (std::size_t st_i{0}; st_i < sp_name.size() && st_i < 62; ++st_i) {
-      p_name[st_i] = sp_name[st_i];
+      dir.vec[kst_base + st_i] = sp_name[st_i];
     }
     ByteBuilder meta;
     meta.u2(static_cast<std::uint16_t>(sp_name.size()))
@@ -682,8 +680,8 @@ auto corpus_params(CorpusShape e_shape, CorpusScale e_scale, bool b_xlsx)
 
 auto corpus_padded_num(std::size_t st_v, int i_width) -> std::string {
   std::array<char, 24> arr_buf{};
-  const auto res_fmt{std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),
-                                   st_v)};
+  const auto res_fmt{std::to_chars(arr_buf.data(),
+                                   std::to_address(arr_buf.end()), st_v)};
   std::string str_v{arr_buf.data(), res_fmt.ptr};
   if (str_v.size() < static_cast<std::size_t>(i_width)) {
     str_v.insert(0, static_cast<std::size_t>(i_width) - str_v.size(), '0');
@@ -765,15 +763,15 @@ auto corpus_cells(CorpusShape e_shape, const CorpusParams& params)
 
 auto corpus_num_text(double fp8_v) -> std::string {
   std::array<char, 32> arr_buf{};
-  const auto res_fmt{std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),
-                                   fp8_v)};
+  const auto res_fmt{std::to_chars(arr_buf.data(),
+                                   std::to_address(arr_buf.end()), fp8_v)};
   return std::string{arr_buf.data(), res_fmt.ptr};
 }
 
 auto corpus_u32_text(std::uint32_t u4_v) -> std::string {
   std::array<char, 16> arr_buf{};
-  const auto res_fmt{std::to_chars(arr_buf.data(), arr_buf.data() + arr_buf.size(),
-                                   u4_v)};
+  const auto res_fmt{std::to_chars(arr_buf.data(),
+                                   std::to_address(arr_buf.end()), u4_v)};
   return std::string{arr_buf.data(), res_fmt.ptr};
 }
 

@@ -109,14 +109,20 @@ constexpr std::size_t kst_codepage_len_max{0x7FFFFFFF};
     std::size_t st_len{std::min(kst_max, sp_raw.size() - st_pos)};
     bool b_valid{false};
     while (st_len > 0) {
+      const std::span<const std::byte> ksp_chunk{
+          sp_raw.subspan(st_pos, st_len)};
+      const char* const kp_chunk{
+          reinterpret_cast<const char*>(ksp_chunk.data())};
       const int kint4_got{detail::win32_codepage_size(
-          ku4_codepage, kp_src + st_pos, static_cast<int>(st_len))};
+          ku4_codepage, kp_chunk, static_cast<int>(st_len))};
       if (kint4_got > 0) {
         const std::size_t kst_old{str16_out.size()};
         str16_out.resize(kst_old + static_cast<std::size_t>(kint4_got));
-        detail::win32_codepage_write(ku4_codepage, kp_src + st_pos,
-                                     static_cast<int>(st_len),
-                                     str16_out.data() + kst_old, kint4_got);
+        detail::win32_codepage_write(
+            ku4_codepage, kp_chunk, static_cast<int>(st_len),
+            std::to_address(str16_out.begin() +
+                            static_cast<std::ptrdiff_t>(kst_old)),
+            kint4_got);
         st_pos += st_len;
         b_valid = true;
         break;

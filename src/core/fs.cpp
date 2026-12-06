@@ -34,7 +34,7 @@ auto temp_suffix() -> std::string {
   std::string str_out;
   for (int i{0}; i < 2; ++i) {
     const auto res_hex{std::to_chars(arr_buf.data(),
-                                     arr_buf.data() + arr_buf.size(),
+                                     std::to_address(arr_buf.end()),
                                      rnd(), 16)};
     str_out.append(arr_buf.data(),
                    static_cast<std::size_t>(res_hex.ptr - arr_buf.data()));

@@ -328,9 +328,9 @@ constexpr std::uint32_t ku4SstReserveCap{1000000};
         std::uint32_t u4_count{0};
         const auto res_num{
             std::from_chars(opt_count->data(),
-                            opt_count->data() + opt_count->size(), u4_count)};
+                            std::to_address(opt_count->end()), u4_count)};
         if (res_num.ec == std::errc{} &&
-            res_num.ptr == opt_count->data() + opt_count->size()) {
+            res_num.ptr == std::to_address(opt_count->end())) {
           stream.vec_sst.reserve(
               std::min(u4_count, ku4SstReserveCap));
         }
@@ -508,9 +508,9 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
   if (str_type == "s") {
     std::uint32_t u4_idx{0};
     const auto res_num{
-        std::from_chars(str_v.data(), str_v.data() + str_v.size(), u4_idx)};
+        std::from_chars(str_v.data(), std::to_address(str_v.end()), u4_idx)};
     if (res_num.ec != std::errc{} ||
-        res_num.ptr != str_v.data() + str_v.size() ||
+        res_num.ptr != std::to_address(str_v.end()) ||
         u4_idx >= stream.vec_sst.size()) {
       return false;
     }
@@ -560,9 +560,9 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
   }
   double fp_val{0.0};
   const auto res_num{
-      std::from_chars(str_v.data(), str_v.data() + str_v.size(), fp_val)};
+      std::from_chars(str_v.data(), std::to_address(str_v.end()), fp_val)};
   if (res_num.ec != std::errc{} ||
-      res_num.ptr != str_v.data() + str_v.size()) {
+      res_num.ptr != std::to_address(str_v.end())) {
     return false;
   }
   cell.e_id = xls::Record::kNumber;
@@ -736,9 +736,9 @@ auto seq_cell_next(SeqStream& stream)
       if (const auto opt_r{core::xml_attr(cur, "r")}) {
         std::uint32_t u4_val{0};
         const auto res_num{std::from_chars(
-            opt_r->data(), opt_r->data() + opt_r->size(), u4_val)};
+            opt_r->data(), std::to_address(opt_r->end()), u4_val)};
         if (res_num.ec != std::errc{} ||
-            res_num.ptr != opt_r->data() + opt_r->size() || u4_val < 1 ||
+            res_num.ptr != std::to_address(opt_r->end()) || u4_val < 1 ||
             u4_val > 1048576) {
           return fn_fail(core::ErrorCode::kParse, "xlsx: bad row number");
         }
@@ -806,11 +806,10 @@ auto seq_cell_next(SeqStream& stream)
     std::uint16_t u2_xf{0};
     if (const auto opt_s{pick.opt_c}) {
       std::uint32_t u4_style{0};
-      const auto res_num{std::from_chars(opt_s->data(),
-                                         opt_s->data() + opt_s->size(),
-                                         u4_style)};
+      const auto res_num{std::from_chars(
+          opt_s->data(), std::to_address(opt_s->end()), u4_style)};
       if (res_num.ec == std::errc{} &&
-          res_num.ptr == opt_s->data() + opt_s->size() &&
+          res_num.ptr == std::to_address(opt_s->end()) &&
           u4_style <= 0xFFFF) {
         u2_xf = static_cast<std::uint16_t>(u4_style);
       }

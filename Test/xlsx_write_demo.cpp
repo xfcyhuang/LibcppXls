@@ -1,12 +1,15 @@
 import std;
 
 #include "xlsx/writer.hpp"
+#include "args.hpp"
 
 auto main(int argc, char** argv) -> int {
   if (argc != 2) {
     std::println("usage: xlsx_write_demo <out.xlsx>");
     return 2;
   }
+  const std::vector<std::string_view> vec_args{
+      cppxls::test::fn_args(argc, argv)};
   cppxls::xlsx::WriteWorkbook wb;
   cppxls::xlsx::WriteSheet sheet_data;
   sheet_data.str_name = "Data";
@@ -51,7 +54,7 @@ auto main(int argc, char** argv) -> int {
           .str_text = std::string{"x"}},
       cppxls::xlsx::WriteCell{.u4_row = 1, .u4_col = 0, .fp8_value = 42.0}};
   wb.vec_sheets = {std::move(sheet_data), std::move(sheet_hidden)};
-  const auto res{cppxls::xlsx::write_workbook_file(argv[1], wb)};
+  const auto res{cppxls::xlsx::write_workbook_file(vec_args[1], wb)};
   if (!res) {
     std::println("write failed: {}", res.error().str_message);
     return 1;

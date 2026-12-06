@@ -508,3 +508,79 @@
 **新增回归用例 6 项**（156→162）：`seq_value_long`（≥16 字节三型 `<v>`，旧码 ASan 必拒）/`xlsx_agile_bad_fields`（9 字节 verifier 与 SHA1+256 两变体直击 `ooxml_decrypt`）/`xlsx_agile_long_secret`（`t_agile_ole` 参数化 48 字节 secret，密码校验通过后干净报错）/`xlsx_col_width_edge`（255.999→65535、8.5→2176）/`xlsx_worksheet_bad_idx`/`write_fast_long_label`（full/fast 双模式同拒）。
 
 验证：三编排 155/155 ×3；第一方全量 touch 强制重编零 warning（error.cpp 文件名误匹配除外）；`seq_value_long` 旧码还原对照实测 UAF；`xls_bench_xlsx`（seq 68ms/160k、full 94ms、agile KDF 22ms）与 `xls_bench_ro`（ro::read 304ms/3轮、iter_rows 218ms）与第二十轮前量级一致。悬置项 #45-49/#61 维持不变。
+
+## 第二十二轮（2026-12-06）——`-Wunsafe-buffer-usage` 进三编排并清零（issue #23）
+
+issue #3 批准自研扫描器时留了一条前置约束：扫描器须过 memory-safety 全量审查。此前只做过一次探针，旗标不在任何编排里。本轮把旗标变成基线：自有代码的诊断全部改写清零，第三方头按系统包含隔离，审查记录留档，并勘误第二十轮与此前提错的两处数字。24 文件 +199/−158（CMakeLists.txt、库侧 15 文件、测试侧 8 文件），另新增 `Test/args.hpp`（29 行）。
+
+### 旗标与第三方隔离
+
+- **旗标进基线**：`CMakeLists.txt` 以 `check_cxx_compiler_flag` 探测后把 `-Wunsafe-buffer-usage` 加入公共告警旗标 `CPPXLS_WARN_FLAGS`。三编排各 25 个自有翻译单元（库 18、测试 7）全部带上，编译零告警。探测不通过时打配置告警并继续——CMake 声明支持 GCC 16+，而 GCC 16 的变更页没有这个旗标，写死会让该路线因无法识别的选项中断；编译器不支持时基线不生效，这一点在配置输出里明说。
+- **第三方照旧静默**：`cppxls_botan`、`cppxls_zlib`、`cppxls_xml` 共 37 个翻译单元仍只用 `-w` 加公共旗标，不带告警旗标，输出不变（零）。
+- **botan 头按系统包含隔离**：`cppxls_botan` 的包含目录由普通 `-I` 改为系统包含（`target_include_directories(... SYSTEM PUBLIC ...)`）。`botan_all.h` 的 30 条诊断出自系统头，不再报出；`botan_all.cpp` 自身的编译旗标一字未改。这 30 条没有用任何抑制去挡。
+
+### 清零规模
+
+在 HEAD f824c584 上以 `-fsyntax-only` 追加旗标实测：
+
+| 范围 | 诊断行 | 去重位置 | 涉及翻译单元 |
+|---|---|---|---|
+| 库自有源文件 | 83 | 82 | 14 |
+| `botan_all.h` | 30 | 28 | 1（经 `core/botan.cpp`） |
+| 测试侧 | 37 | 30 | 7 |
+
+与立项调查的 79 / 30 / 36 相比，库多 4 条、测试多 1 条，出自其后落地的几批（`core/text.cpp` 的码页分块路径 3 条、`xls/reader.cpp` 1 条、`Test/unit.cpp` 1 条）。库侧去重差的那 1 条是 `xlsx/writer.cpp:147` 的模板实例化重复报出；测试侧去重差 7 条，是 `Test/synth.hpp` 的 7 处在 `unit.cpp` 与 `bench_xlsx.cpp` 里各报一次。
+
+按构造分类（去重位置，库 + 测试共 112 处）与统一改法：
+
+1. **`from_chars` / `to_chars` 的区间端点**（库 32、测试 4）：`x.data() + x.size()` 与 `res.ptr` 跟它的比较，一律换成 `std::to_address(x.end())`——`string`、`string_view`、`std::array`、`span` 同一种写法。子区间的解析（公式词法的数字段）先取 `subspan`。`xlsx/writer.cpp` 的两处局部 C 数组（`fn_value_push`、`fn_col_push`）改 `std::array`：这版 Clang 对局部 C 数组的下标与算术同样报出，`std::array` 的 `operator[]` 不报。
+2. **两参 `std::span` 构造**（库 19、测试 5）：整只容器就 `std::span{c}`；取前缀用 `.first(n)`；带偏移的切片用 `.subspan(off, n)`；`std::string` 转字节用 `std::as_bytes(std::span{...})`。
+3. **指针与迭代器算术、`data() + 偏移` 切片、经裸指针下标**（库 28、测试 4）：`std::array` 的迭代器先取 span 再 `first` / `subspan`，配 `std::ranges::fill` / `std::ranges::copy`（这版 Clang 把 `std::array` 的 `begin() + n` 报出，`std::vector` 的不报，口径不一，一律不依赖迭代器算术）；`vec.data() + off` 的切片改容器的 span 再 `subspan`；经裸指针写入的循环下标改容器 `operator[]`。
+4. **数组下标**（库 2、测试 2）：并入第 1、3 条处理。
+5. **libc 调用**（库 1、测试 3）：`std::memcpy` 改 `std::ranges::copy`，其前长度相等的检查不变；两处 `std::atoi` 改 `std::from_chars`（`Test/args.hpp` 的 `fn_arg_int`，解析失败得 0）。
+6. **`argv` 下标**（测试 12）：新增 `Test/args.hpp` 的 `fn_args`，把 `argv` 一次性物化成 `std::vector<std::string_view>`，七个测试程序的 `main` 一律读 `vec_args[k]`，下标与 `argc` 的对应关系不变。
+7. **RC4 垫层**：`botanc::rc4_keystream` 的签名由裸指针加长度改为 `std::span<std::uint8_t>`，循环在 span 上 `first` / `subspan` 推进，不再做 `p_out += n`；每块先清零再让 Botan 原地异或 keystream 的做法不变，「从静态零数组拷贝」改为 `std::fill` 零。
+
+每一处 `first` / `subspan` 的前置条件都按既有守卫核对过界内（包体长度先查不短于 8、块长是 16 的倍数、密码方案的密钥位数只取 40 与 128 等）；硬化编排下 libc++ 的受检模式会在这两族操作越界时断言，全集通过即是旁证。
+
+### 抑制清单
+
+库侧零抑制。测试侧一处：
+
+- `Test/args.hpp` 的 `fn_args`，循环里的 `argv[i]`。`main` 的 `argv` 是 C 入口的裸指针，下标、指针算术、两参 span 三种取法都会被报，没有不带抑制的合规写法。集中在这一个函数里，`#pragma clang diagnostic` 以 `#if defined(__clang__)` 包住（GCC 下该告警不存在，包住可免未知 pragma 告警）。七个 `main` 因此不再各自抑制。
+
+### 机器码对比与同态 A/B
+
+**机器码**（基线编排，`llvm-objdump` 逐函数比较改前改后的目标文件）：`xlsx/seq.cpp` 的 48 个函数逐指令相同；`xlsx/reader.cpp` 只有 `fn_walk_sheet` 不同，指令数 3281→3271、调用数不变（225），差别在内联的整数 `from_chars` 溢出检查的指令选择上；`core/xml.cpp`、`core/text.cpp`、`core/fs.cpp`、`xls/ole.cpp`、`core/ooxml_crypt.cpp`、`xlsx/zip.cpp`、`xls/writer.cpp` 各函数指令数不变。另有几处小幅增长，都不在受测热路径上：`encode_rpn` +4（libc++ 的 `subspan` 对个数做 `min` 钳位）、`read_xl_string` +1（跳转表的一条短跳）、`apply_rc4` +6、`zip_pack` +4、botan 垫层 +8。
+
+**同态 A/B**（`xls_bench_xlsx 5`，每项预热 1 轮取 5 轮最小值；改前改后两个程序在同一时段交错运行，各 4 次；下表为中位数，毫秒）：
+
+| 轮次 | 语料项 | 改前 | 改后 | 改后/改前 |
+|---|---|---|---|---|
+| 实际旗标，改前先 | dense L full | 123.25 | 123.55 | +0.2% |
+| | dense L seq | 76.00 | 76.10 | +0.1% |
+| | sst L full | 269.10 | 273.20 | +1.5% |
+| | sst L seq | 198.50 | 200.60 | +1.1% |
+| | KDF（机器状态对照） | 21.75 | 22.05 | +1.4% |
+| 实际旗标，改后先 | dense L full | 123.60 | 122.85 | −0.6% |
+| | dense L seq | 75.75 | 75.80 | +0.1% |
+| | sst L full | 269.45 | 273.70 | +1.6% |
+| | sst L seq | 198.00 | 201.15 | +1.6% |
+| | KDF | 21.75 | 22.20 | +2.1% |
+| 对齐归一，改前先 | dense L full / seq | 123.35 / 74.95 | 122.50 / 74.70 | −0.7% / −0.3% |
+| | sst L full / seq | 268.10 / 200.30 | 269.35 / 195.00 | +0.5% / −2.6% |
+| | KDF | 22.25 | 22.15 | −0.4% |
+| 对齐归一，改后先 | dense L full / seq | 122.10 / 74.80 | 122.55 / 74.25 | +0.4% / −0.7% |
+| | sst L full / seq | 267.35 / 201.40 | 269.65 / 194.45 | +0.9% / −3.5% |
+| | KDF | 22.65 | 22.65 | 0.0% |
+
+判定：dense L 两轮都在 ±0.6% 内。sst L 在实际旗标下改后偏高 1.1–1.6%，但同一时段的 KDF 对照（代码逐指令相同的纯计算核）同样偏高 1.4–2.1%，顺序颠倒后依旧；sst 的 seq 路径（`seq.cpp`、`core/xml.cpp`、`xlsx/zip.cpp`）上各函数的指令数并不因本批改动而变（前两者逐指令相同），偏高的只能是链接布局移动带来的循环对齐效应。为坐实这一点另建了一对「对齐归一」的程序（两版都加 `-falign-functions=64 -falign-loops=64`，其余旗标相同）：KDF 回到持平（−0.4%、0.0%），sst L seq 反而快 2.6–3.5%，各形态差异正负翻转、落在 ±1%（sst seq 除外）。结论是没有本批改写引起的可见回归；sst L seq 的读数对链接布局敏感，单次 A/B 里 ±3% 以内的差异不足以判定回归或收益。
+
+### 勘误
+
+1. **「探针新 TU 零诊断」**（提交 3020a32 的说明）：在该提交本身上以旗标实测，扫描器本体 `core/xml.cpp` 有 1 条——`fn_fail_scan` 里 `to_chars` 的区间端点（该提交的第 227 行），不是零。该提交第一方合计 77 条。
+2. **「68 条基线」**（第二十轮「旗级与工程化建议」第 1 条与「验证」一节）：按记录的旗标（`-Wunsafe-buffer-usage -Wunsafe-buffer-usage-in-libc-call`）在第二十轮当日提交 e961111 与次日提交 fab9d4e 上重测，均为第一方 12 个翻译单元 70 条、`botan_all.h` 30 条，合计 100 条，无重复行。68 与 70 相差的 2 条恰是 `core/botan.cpp` 垫层自身的两条（该提交的第 135、137 行，`rc4_keystream` 里的迭代器算术与 `p_out += n`）——推断当时滤掉第三方头诊断时把这两条一并滤掉了。存档 `/tmp/unsafebuf_baseline.txt` 已不存在，无从进一步核对。以本轮清零后的状态为准：基线是「零」，不再是一个条数。同条的构造分布（「crypt.cpp KDF 的 std::array 迭代器算术 12 处、crypt/ooxml_crypt 两参 span 构造 9 处」）与实测也不对应——crypt.cpp 16 条、ooxml_crypt.cpp 16 条、第一方两参 span 构造 18 条。
+
+### 验证
+
+三编排（基线 Build / ASan+UBSan build-asan / 硬化 build-hard）构建零告警，ctest 173/173 全绿 ×3（基线 11.57s / ASan 32.93s / 硬化 11.51s），无消毒器输出。
