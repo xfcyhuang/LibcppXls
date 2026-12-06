@@ -4,7 +4,7 @@ import std;
 
 #include "core/error.hpp"
 
-namespace cppxls::xls {
+namespace cppxls::ole {
 
 struct OleEntry {
   std::string str_name;
@@ -24,20 +24,16 @@ struct OleFile {
   std::uint64_t u8_root_size{0};
 };
 
-[[nodiscard]] auto open_ole_file(const std::filesystem::path& pth_file)
+[[nodiscard]] auto open_file(const std::filesystem::path& pth_file)
     -> core::Result<OleFile>;
 
-[[nodiscard]] auto open_ole_buffer(std::span<const std::byte> sp_data)
+[[nodiscard]] auto open_buffer(std::span<const std::byte> sp_data)
     -> core::Result<OleFile>;
 
-[[nodiscard]] auto open_ole_owned(std::vector<std::byte> vec_data)
+[[nodiscard]] auto open_owned(std::vector<std::byte> vec_data)
     -> core::Result<OleFile>;
 
-[[nodiscard]] auto ole_read_stream(const OleFile& ole,
-                                   std::string_view str_name)
-    -> core::Result<std::vector<std::byte>>;
-
-[[nodiscard]] auto ole_read_workbook_stream(const OleFile& ole)
+[[nodiscard]] auto read_stream(const OleFile& ole, std::string_view str_name)
     -> core::Result<std::vector<std::byte>>;
 
 }

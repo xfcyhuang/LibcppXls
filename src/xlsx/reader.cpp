@@ -6,7 +6,7 @@
 #include "core/text.hpp"
 #include "core/xml.hpp"
 #include "formula/rpn.hpp"
-#include "xls/ole.hpp"
+#include "ole/ole.hpp"
 #include "xlsx/zip.hpp"
 
 namespace cppxls::xlsx {
@@ -1409,11 +1409,11 @@ auto looks_like_xlsx(std::span<const std::byte> sp_data) -> bool {
       sp_data[3] != std::byte{0xE0}) {
     return false;
   }
-  const auto res_ole{xls::open_ole_buffer(sp_data)};
+  const auto res_ole{ole::open_buffer(sp_data)};
   if (!res_ole) {
     return false;
   }
-  return static_cast<bool>(xls::ole_read_stream(*res_ole, "EncryptionInfo"));
+  return static_cast<bool>(ole::read_stream(*res_ole, "EncryptionInfo"));
 }
 
 auto load_styles_numfmt(
@@ -1581,16 +1581,16 @@ auto open_xlsx_owned(std::vector<std::byte> vec_data,
 auto xlsx_container_to_zip(std::vector<std::byte> vec_data,
                            std::string_view str_password)
     -> core::Result<std::vector<std::byte>> {
-  auto res_ole{xls::open_ole_owned(std::move(vec_data))};
+  auto res_ole{ole::open_owned(std::move(vec_data))};
   if (!res_ole) {
     return std::unexpected{res_ole.error()};
   }
-  auto res_info{xls::ole_read_stream(*res_ole, "EncryptionInfo")};
+  auto res_info{ole::read_stream(*res_ole, "EncryptionInfo")};
   if (!res_info) {
     return fn_fail(core::ErrorCode::kParse,
                    "xlsx: EncryptionInfo stream missing");
   }
-  auto res_pkg{xls::ole_read_stream(*res_ole, "EncryptedPackage")};
+  auto res_pkg{ole::read_stream(*res_ole, "EncryptedPackage")};
   if (!res_pkg) {
     return fn_fail(core::ErrorCode::kParse,
                    "xlsx: EncryptedPackage stream missing");

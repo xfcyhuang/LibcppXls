@@ -2,8 +2,8 @@ import std;
 
 #include "synth.hpp"
 #include "args.hpp"
+#include "ole/ole.hpp"
 #include "xls/reader.hpp"
-#include "xls/ole.hpp"
 #include "xlsx/reader.hpp"
 #include "core/ooxml_crypt.hpp"
 #include "core/xml.hpp"
@@ -110,7 +110,9 @@ auto zip_entries_bytes(const cppxls::xlsx::ZipFile& zf) -> std::size_t {
 auto workbook_cells(const cppxls::core::Workbook& wb) -> std::size_t {
   std::size_t st_cells{0};
   for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
-    const auto res_ws{cppxls::xls::parse_worksheet(wb, st_i)};
+    const auto res_ws{
+        wb.b_xlsx ? cppxls::xlsx::parse_xlsx_worksheet(wb, st_i)
+                  : cppxls::xls::parse_worksheet(wb, st_i)};
     if (!res_ws) {
       std::println("full pipeline parse failed: {}", res_ws.error().str_message);
       std::exit(1);
@@ -205,7 +207,7 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params,
   out.fp_ms_sheets = best_of(st_rounds, [&](double* fp_sink) {
     std::size_t st_rows{0};
     for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
-      const auto res_ws{cppxls::xls::parse_worksheet(wb, st_i)};
+      const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(wb, st_i)};
       if (!res_ws) {
         std::println("parse failed: {}", res_ws.error().str_message);
         std::exit(1);
@@ -301,11 +303,11 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
   out.st_ole_bytes = pool.vec_file.size();
 
   out.fp_ms_container = best_of(st_rounds, [&](double* fp_sink) {
-    const auto res_ole{cppxls::xls::open_ole_owned(pool.take())};
+    const auto res_ole{cppxls::ole::open_owned(pool.take())};
     if (!res_ole) {
       std::exit(1);
     }
-    const auto res_stream{cppxls::xls::ole_read_workbook_stream(*res_ole)};
+    const auto res_stream{cppxls::xls::read_workbook_stream(*res_ole)};
     if (!res_stream) {
       std::exit(1);
     }
@@ -316,11 +318,11 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params,
 
   pool.refill(st_rounds);
   out.fp_ms_scan_pass = best_of(st_rounds, [&](double* fp_sink) {
-    const auto res_ole{cppxls::xls::open_ole_owned(pool.take())};
+    const auto res_ole{cppxls::ole::open_owned(pool.take())};
     if (!res_ole) {
       std::exit(1);
     }
-    const auto res_stream{cppxls::xls::ole_read_workbook_stream(*res_ole)};
+    const auto res_stream{cppxls::xls::read_workbook_stream(*res_ole)};
     if (!res_stream) {
       std::exit(1);
     }

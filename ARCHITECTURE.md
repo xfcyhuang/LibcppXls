@@ -40,7 +40,8 @@ LibcppXls/
 ├── CMakeLists.txt         # 构建脚本（根）
 ├── src/                   # 全部源码（按模块拆分子目录）
 │   ├── core/              # 公共基础：错误类型、单元格/坐标模型、读侧共享数据模型（Workbook / Worksheet / Cell 与格式附件句柄）、字符串与编码转换、加密
-│   ├── xls/               # .xls 读取与写出（OLE2/CFB + BIFF5/8）
+│   ├── ole/               # OLE2/CFB 复合文档容器读写（命名空间 `cppxls::ole`；xls 与 xlsx 两个引擎共用，xlsx 的加密包也是 OLE 容器）
+│   ├── xls/               # .xls 读取与写出（BIFF5/8）
 │   ├── xlsx/              # .xlsx 读取与写出（读：完整管线 + 顺序流式两套；写：值四型一期）
 │   ├── formula/           # 公式：RPN↔A1 文本编解码（读写共用）
 │   └── third_party/       # 第三方开源库（Botan / zlib 两份 vendored 副本）

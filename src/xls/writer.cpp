@@ -6,8 +6,8 @@ import std;
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "formula/rpn.hpp"
+#include "ole/cfb.hpp"
 #include "xls/writer.hpp"
-#include "xls/cfb.hpp"
 
 namespace cppxls::xls {
 
@@ -575,7 +575,7 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
       return std::unexpected{res_crypt.error()};
     }
   }
-  return build_cfb("Workbook", std::move(stream.vec));
+  return ole::build_cfb("Workbook", std::move(stream.vec));
 }
 
 }

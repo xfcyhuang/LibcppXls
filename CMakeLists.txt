@@ -109,13 +109,13 @@ add_library(cppxls STATIC
   src/core/text.cpp
   src/core/xml.cpp
   src/formula/rpn.cpp
-  src/xls/ole.cpp
+  src/ole/ole.cpp
   src/xls/reader.cpp
   src/xlsx/zip.cpp
   src/xlsx/reader.cpp
   src/xlsx/seq.cpp
   src/xlsx/writer.cpp
-  src/xls/cfb.cpp
+  src/ole/cfb.cpp
   src/xls/writer.cpp)
 add_dependencies(cppxls cppxls_std_pcm cppxls_botan)
 target_link_libraries(cppxls PUBLIC cppxls_botan cppxls_zlib)
@@ -221,7 +221,8 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     xlsx_read_semantics biff5_codepage xls_sst_compressed_batch
     xls_dims_mismatch formula_percent_depth xlsx_write_zip_overflow
     xlsx_write_eol_roundtrip xlsx_seq_part_missing
-    formula_deep_syntax_error xlsx_write_xml_char xlsx_workbook_move)
+    formula_deep_syntax_error xlsx_write_xml_char xlsx_workbook_move
+    xls_parse_no_dispatch)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 

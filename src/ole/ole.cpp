@@ -3,9 +3,9 @@ import std;
 #include "core/bytes.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
-#include "xls/ole.hpp"
+#include "ole/ole.hpp"
 
-namespace cppxls::xls {
+namespace cppxls::ole {
 
 namespace {
 
@@ -202,21 +202,20 @@ constexpr std::size_t kStDirEntry = 128;
 
 }
 
-auto open_ole_file(const std::filesystem::path& pth_file) -> core::Result<OleFile> {
+auto open_file(const std::filesystem::path& pth_file) -> core::Result<OleFile> {
   auto res_data{core::read_file_bytes(pth_file)};
   if (!res_data) {
     return std::unexpected{res_data.error()};
   }
-  return open_ole_owned(std::move(*res_data));
+  return open_owned(std::move(*res_data));
 }
 
-auto open_ole_buffer(std::span<const std::byte> sp_data)
-    -> core::Result<OleFile> {
-  return open_ole_owned(
+auto open_buffer(std::span<const std::byte> sp_data) -> core::Result<OleFile> {
+  return open_owned(
       std::vector<std::byte>{sp_data.begin(), sp_data.end()});
 }
 
-auto open_ole_owned(std::vector<std::byte> vec_data) -> core::Result<OleFile> {
+auto open_owned(std::vector<std::byte> vec_data) -> core::Result<OleFile> {
   OleFile ole;
   ole.vec_data = std::move(vec_data);
   auto res_load{load_ole(ole)};
@@ -226,7 +225,7 @@ auto open_ole_owned(std::vector<std::byte> vec_data) -> core::Result<OleFile> {
   return std::move(ole);
 }
 
-auto ole_read_stream(const OleFile& ole, std::string_view str_name)
+auto read_stream(const OleFile& ole, std::string_view str_name)
     -> core::Result<std::vector<std::byte>> {
   const OleEntry* p_entry{nullptr};
   for (const OleEntry& entry : ole.vec_entries) {
@@ -302,18 +301,6 @@ auto ole_read_stream(const OleFile& ole, std::string_view str_name)
   }
   vec_out.resize(p_entry->u8_size);
   return vec_out;
-}
-
-auto ole_read_workbook_stream(const OleFile& ole)
-    -> core::Result<std::vector<std::byte>> {
-  auto res_main{ole_read_stream(ole, "Workbook")};
-  if (res_main) {
-    return res_main;
-  }
-  if (res_main.error().u1_code != core::ErrorCode::kStreamNotFound) {
-    return std::unexpected{res_main.error()};
-  }
-  return ole_read_stream(ole, "Book");
 }
 
 }

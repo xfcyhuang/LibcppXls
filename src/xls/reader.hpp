@@ -4,8 +4,12 @@ import std;
 
 #include "core/error.hpp"
 #include "core/model.hpp"
+#include "ole/ole.hpp"
 
 namespace cppxls::xls {
+
+[[nodiscard]] auto read_workbook_stream(const ole::OleFile& ole_file)
+    -> core::Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto open_workbook_file(const std::filesystem::path& pth_file)
     -> core::Result<core::Workbook>;

@@ -5,9 +5,8 @@ import std;
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "formula/rpn.hpp"
+#include "ole/ole.hpp"
 #include "xls/reader.hpp"
-#include "xls/ole.hpp"
-#include "xlsx/reader.hpp"
 
 namespace cppxls::xls {
 
@@ -575,17 +574,17 @@ auto parse_globals(core::Workbook& wb, core::OpenMode e_mode)
   return str_password.empty() || core::utf8_valid(str_password);
 }
 
-[[nodiscard]] auto load_workbook(OleFile&& ole, core::OpenMode e_mode,
+[[nodiscard]] auto load_workbook(ole::OleFile&& ole_file, core::OpenMode e_mode,
                                  std::optional<std::u16string> str16_pw)
     -> core::Result<core::Workbook> {
-  auto res_stream{ole_read_workbook_stream(ole)};
+  auto res_stream{read_workbook_stream(ole_file)};
   if (!res_stream) {
     return std::unexpected{res_stream.error()};
   }
   core::Workbook wb;
   wb.vec_stream = std::move(*res_stream);
-  ole.vec_data.clear();
-  ole.vec_data.shrink_to_fit();
+  ole_file.vec_data.clear();
+  ole_file.vec_data.shrink_to_fit();
   auto res_crypt{core::decrypt_workbook_stream(
       wb.vec_stream,
       str16_pw ? std::optional<std::u16string_view>{*str16_pw}
@@ -664,7 +663,7 @@ auto open_workbook_file(const std::filesystem::path& pth_file,
   if (!res_data) {
     return std::unexpected{res_data.error()};
   }
-  auto res_ole{open_ole_owned(std::move(*res_data))};
+  auto res_ole{ole::open_owned(std::move(*res_data))};
   if (!res_ole) {
     return std::unexpected{res_ole.error()};
   }
@@ -682,7 +681,7 @@ auto open_workbook_buffer(std::span<const std::byte> sp_data,
     return core::fail(core::ErrorCode::kInvalid,
                       "password has invalid utf-8");
   }
-  auto res_ole{open_ole_buffer(sp_data)};
+  auto res_ole{ole::open_buffer(sp_data)};
   if (!res_ole) {
     return std::unexpected{res_ole.error()};
   }
@@ -700,7 +699,7 @@ auto open_workbook_owned(std::vector<std::byte> vec_data, core::OpenMode e_mode,
     return core::fail(core::ErrorCode::kInvalid,
                       "password has invalid utf-8");
   }
-  auto res_ole{open_ole_owned(std::move(vec_data))};
+  auto res_ole{ole::open_owned(std::move(vec_data))};
   if (!res_ole) {
     return std::unexpected{res_ole.error()};
   }
@@ -711,13 +710,22 @@ auto open_workbook_owned(std::vector<std::byte> vec_data, core::OpenMode e_mode,
                                  core::encode_utf16(str_password)});
 }
 
+auto read_workbook_stream(const ole::OleFile& ole_file)
+    -> core::Result<std::vector<std::byte>> {
+  auto res_main{ole::read_stream(ole_file, "Workbook")};
+  if (res_main) {
+    return res_main;
+  }
+  if (res_main.error().u1_code != core::ErrorCode::kStreamNotFound) {
+    return std::unexpected{res_main.error()};
+  }
+  return ole::read_stream(ole_file, "Book");
+}
+
 auto parse_worksheet(const core::Workbook& wb, std::size_t st_idx)
     -> core::Result<core::Worksheet> {
   if (st_idx >= wb.vec_sheets.size()) {
     return core::fail(core::ErrorCode::kParse, "worksheet index out of range");
-  }
-  if (wb.b_xlsx) {
-    return xlsx::parse_xlsx_worksheet(wb, st_idx);
   }
   if (wb.vec_sheets[st_idx].u1_type != 0) {
     return core::fail(core::ErrorCode::kParse, "not a worksheet substream");

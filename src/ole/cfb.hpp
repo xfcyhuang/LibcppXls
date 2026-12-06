@@ -4,7 +4,7 @@ import std;
 
 #include "core/error.hpp"
 
-namespace cppxls::xls {
+namespace cppxls::ole {
 
 [[nodiscard]] auto build_cfb(std::string_view str_stream_name,
                              std::vector<std::byte> vec_stream)

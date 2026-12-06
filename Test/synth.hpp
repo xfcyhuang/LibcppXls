@@ -6,7 +6,7 @@ import std;
 
 #include "core/error.hpp"
 #include "core/text.hpp"
-#include "xls/cfb.hpp"
+#include "ole/cfb.hpp"
 
 namespace cppxls::test {
 
@@ -936,6 +936,6 @@ auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params)
     vec_parts.push_back(std::move(vec_r));
   }
   vec_parts.push_back(eof_rec());
-  return cppxls::xls::build_cfb("Workbook", join(std::move(vec_parts)));
+  return cppxls::ole::build_cfb("Workbook", join(std::move(vec_parts)));
 }
 }

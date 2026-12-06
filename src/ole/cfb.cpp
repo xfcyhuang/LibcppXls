@@ -2,9 +2,9 @@ import std;
 
 #include "core/bytes.hpp"
 #include "core/text.hpp"
-#include "xls/cfb.hpp"
+#include "ole/cfb.hpp"
 
-namespace cppxls::xls {
+namespace cppxls::ole {
 
 namespace {
 

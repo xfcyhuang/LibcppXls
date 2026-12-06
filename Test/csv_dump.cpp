@@ -95,7 +95,9 @@ auto main(int argc, char** argv) -> int {
     if (wb.vec_sheets[st_i].u1_type != 0) {
       continue;
     }
-    const auto res_ws{cppxls::xls::parse_worksheet(wb, st_i)};
+    const auto res_ws{
+        wb.b_xlsx ? cppxls::xlsx::parse_xlsx_worksheet(wb, st_i)
+                  : cppxls::xls::parse_worksheet(wb, st_i)};
     if (!res_ws) {
       std::println("=== {} (parse failed: {})", wb.vec_sheets[st_i].str_name,
                    res_ws.error().str_message);
