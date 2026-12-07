@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+from dump_util import run_program
+
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(SRC_DIR)
 ENC_DIR = os.path.join(ROOT_DIR, "Test", "files", "enc")
@@ -40,8 +42,7 @@ def run_dump(dump: str, path: str, password: str | None,
     if password is not None:
         cmd.append(f"--password={password}")
     cmd.append(path)
-    return subprocess.run(cmd, capture_output=True, text=True,
-                          encoding="utf-8")
+    return run_program(cmd)
 
 
 def decrypt_to_file(src: str, password: str, dst: str) -> None:
@@ -82,8 +83,6 @@ def main() -> int:
                              encoding="utf-8")
         if res.returncode != 0:
             die(f"write_demo failed: {res.stdout}{res.stderr}")
-
-        import olefile  # noqa: F401
 
         stream_plain = workbook_stream(plain)
         stream_enc = workbook_stream(enc)

@@ -81,7 +81,7 @@ auto main(int argc, char** argv) -> int {
   const auto res{cppxls::xls::write_workbook_file(vec_args[1], fixture())};
   if (!res) {
     std::println("error: {} ({})", res.error().str_message,
-                 cppxls::core::to_string(res.error().u1_code));
+                 cppxls::core::error_text(res.error().u1_code));
     return 1;
   }
   if (argc >= 3) {
@@ -95,7 +95,7 @@ auto main(int argc, char** argv) -> int {
         cppxls::xls::write_workbook_file(vec_args[2], std::move(wb_mini))};
     if (!res_mini) {
       std::println("error: {} ({})", res_mini.error().str_message,
-                   cppxls::core::to_string(res_mini.error().u1_code));
+                   cppxls::core::error_text(res_mini.error().u1_code));
       return 1;
     }
   }
@@ -104,7 +104,7 @@ auto main(int argc, char** argv) -> int {
         vec_args[3], fixture(), cppxls::xls::SaveMode::eFastWrite)};
     if (!res_fast) {
       std::println("error: {} ({})", res_fast.error().str_message,
-                   cppxls::core::to_string(res_fast.error().u1_code));
+                   cppxls::core::error_text(res_fast.error().u1_code));
       return 1;
     }
   }
@@ -113,7 +113,7 @@ auto main(int argc, char** argv) -> int {
         vec_args[4], fixture(), "Password1234_")};
     if (!res_enc) {
       std::println("error: {} ({})", res_enc.error().str_message,
-                   cppxls::core::to_string(res_enc.error().u1_code));
+                   cppxls::core::error_text(res_enc.error().u1_code));
       return 1;
     }
   }

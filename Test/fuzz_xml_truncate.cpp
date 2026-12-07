@@ -261,7 +261,7 @@ auto main() -> int {
           std::println(std::cerr, "fuzz: {} cut {}/{}: {}", in.str_name,
                        st_cut, kst_size,
                        out.b_stuck ? std::string_view{"no progress"}
-                                   : cppxls::core::to_string(out.e_code));
+                                   : cppxls::core::error_text(out.e_code));
         }
       } else if (out.e_code == ErrorCode::kOk) {
         st_ok += 1;
@@ -273,7 +273,7 @@ auto main() -> int {
           st_bad += 1;
           if (st_bad <= kstReportMax) {
             std::println(std::cerr, "fuzz: {} untruncated rejected: {}",
-                         in.str_name, cppxls::core::to_string(out.e_code));
+                         in.str_name, cppxls::core::error_text(out.e_code));
           }
         }
         break;

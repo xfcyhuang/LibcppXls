@@ -44,32 +44,7 @@ auto fn_hash(HashKind e_kind, std::span<const std::byte> sp_a,
   return vec_out;
 }
 
-struct AesFree {
-  auto operator()(void* p_ctx) const noexcept -> void {
-    botanc::aes_free(p_ctx);
-  }
-};
-
-struct AesBox {
-  std::unique_ptr<void, AesFree> up{};
-};
-
-[[nodiscard]] auto fn_aes_new(std::span<const std::byte> sp_key) -> AesBox {
-  return AesBox{std::unique_ptr<void, AesFree>{
-      botanc::aes_new(reinterpret_cast<const std::uint8_t*>(sp_key.data()),
-                      sp_key.size())}};
-}
-
-auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
-                std::byte* p_out) -> void {
-  botanc::aes_ecb_dec(box.up.get(),
-                      reinterpret_cast<const std::uint8_t*>(sp_in.data()),
-                      reinterpret_cast<std::uint8_t*>(p_out),
-                      sp_in.size() / kSt_block);
-}
-
-[[nodiscard]] auto fn_cbc_dec_box(AesBox& box,
-                                  std::span<const std::byte> sp_iv,
+[[nodiscard]] auto fn_cbc_dec_box(AesCtx& ctx, std::span<const std::byte> sp_iv,
                                   std::span<const std::byte> sp_data)
     -> std::vector<std::byte> {
   if (sp_data.size() % kSt_block != 0) {
@@ -77,7 +52,7 @@ auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
   }
   std::vector<std::byte> vec_dec(sp_data.size());
   if (!sp_data.empty()) {
-    fn_ecb_dec(box, sp_data, vec_dec.data());
+    aes_ecb_dec(ctx, sp_data, vec_dec);
   }
   std::vector<std::byte> vec_out;
   vec_out.reserve(sp_data.size());
@@ -98,22 +73,15 @@ auto fn_ecb_dec(AesBox& box, std::span<const std::byte> sp_in,
                               std::span<const std::byte> sp_iv,
                               std::span<const std::byte> sp_data)
     -> std::vector<std::byte> {
-  AesBox box{fn_aes_new(sp_key)};
-  if (box.up == nullptr) {
+  AesHandle up_aes{aes_new(sp_key)};
+  if (up_aes == nullptr) {
     return {};
   }
-  return fn_cbc_dec_box(box, sp_iv, sp_data);
+  return fn_cbc_dec_box(*up_aes, sp_iv, sp_data);
 }
 
 [[nodiscard]] auto fn_pw16(std::string_view str_pw) -> std::vector<std::byte> {
-  const std::u16string str16{encode_utf16(str_pw)};
-  std::vector<std::byte> vec_out;
-  vec_out.reserve(str16.size() * 2);
-  for (const char16_t ch : str16) {
-    vec_out.push_back(static_cast<std::byte>(ch & 0xFF));
-    vec_out.push_back(static_cast<std::byte>((ch >> 8) & 0xFF));
-  }
-  return vec_out;
+  return fn_pw16_units(encode_utf16(str_pw));
 }
 
 [[nodiscard]] auto fn_u32(std::uint32_t u4_val) -> std::array<std::byte, 4> {
@@ -381,9 +349,14 @@ struct StdPlan {
   return std::vector<std::byte>{sp_digest.begin(), sp_digest.end()};
 }
 
-[[nodiscard]] auto fn_key_bytes(std::span<const std::byte> sp_key,
-                                std::size_t st_want) -> std::span<const std::byte> {
-  return sp_key.first(std::min(sp_key.size(), st_want));
+[[nodiscard]] auto fn_block_key(HashKind e_hash,
+                                std::span<const std::byte> sp_h,
+                                std::size_t st_key,
+                                std::span<const std::byte> sp_blk)
+    -> std::vector<std::byte> {
+  std::vector<std::byte> vec_k{fn_hash(e_hash, sp_h, sp_blk)};
+  vec_k.resize(std::min(vec_k.size(), st_key));
+  return vec_k;
 }
 
 [[nodiscard]] auto fn_agile_decrypt(const AgilePlan& plan,
@@ -394,23 +367,20 @@ struct StdPlan {
       fn_spin_hash(plan.e_hash, sp_pw16, plan.vec_pw_salt, plan.u4_spin)};
   const std::size_t kst_key{plan.u4_keybits / 8};
 
-  const std::vector<std::byte> vec_k1{fn_hash(
-      plan.e_hash, vec_h, std::span<const std::byte>{karr_blk_ver_in})};
-  const std::vector<std::byte> vec_ver_in{fn_cbc_dec(
-      fn_key_bytes(vec_k1, kst_key), plan.vec_pw_salt, plan.vec_ver_in)};
+  const std::vector<std::byte> vec_ver_in{
+      fn_cbc_dec(fn_block_key(plan.e_hash, vec_h, kst_key, karr_blk_ver_in),
+                 plan.vec_pw_salt, plan.vec_ver_in)};
   const std::vector<std::byte> vec_hash_calc{
       fn_hash(plan.e_hash, vec_ver_in)};
-  const std::vector<std::byte> vec_k2{fn_hash(
-      plan.e_hash, vec_h, std::span<const std::byte>{karr_blk_ver_val})};
-  const std::vector<std::byte> vec_ver_val{fn_cbc_dec(
-      fn_key_bytes(vec_k2, kst_key), plan.vec_pw_salt, plan.vec_ver_val)};
+  const std::vector<std::byte> vec_ver_val{
+      fn_cbc_dec(fn_block_key(plan.e_hash, vec_h, kst_key, karr_blk_ver_val),
+                 plan.vec_pw_salt, plan.vec_ver_val)};
   if (!std::ranges::equal(vec_hash_calc, vec_ver_val)) {
     return fail(ErrorCode::kWrongPassword, "xlsx: wrong password");
   }
-  const std::vector<std::byte> vec_k3{fn_hash(
-      plan.e_hash, vec_h, std::span<const std::byte>{karr_blk_key_val})};
-  const std::vector<std::byte> vec_secret{fn_cbc_dec(
-      fn_key_bytes(vec_k3, kst_key), plan.vec_pw_salt, plan.vec_key_val)};
+  const std::vector<std::byte> vec_secret{
+      fn_cbc_dec(fn_block_key(plan.e_hash, vec_h, kst_key, karr_blk_key_val),
+                 plan.vec_pw_salt, plan.vec_key_val)};
 
   if (sp_pkg.size() < 8) {
     return fail(ErrorCode::kParse, "agile: package header short");
@@ -428,8 +398,8 @@ struct StdPlan {
   std::vector<std::byte> vec_out;
   vec_out.reserve(u8_total);
   std::uint64_t u8_remaining{u8_total};
-  AesBox box_secret{fn_aes_new(vec_secret)};
-  if (box_secret.up == nullptr) {
+  AesHandle up_secret{aes_new(vec_secret)};
+  if (up_secret == nullptr) {
     return fail(ErrorCode::kParse, "agile: bad decrypted key length");
   }
   for (std::size_t st_off{0}; st_off < sp_body.size(); st_off += kSt_segment) {
@@ -439,7 +409,7 @@ struct StdPlan {
     const std::vector<std::byte> vec_iv_raw{
         fn_hash(plan.e_hash, plan.vec_key_salt, arr_idx)};
     const std::vector<std::byte> vec_plain{fn_cbc_dec_box(
-        box_secret, std::span<const std::byte>{vec_iv_raw}.first(kSt_block),
+        *up_secret, std::span<const std::byte>{vec_iv_raw}.first(kSt_block),
         sp_body.subspan(st_off, kst_take))};
     const std::size_t kst_keep{
         static_cast<std::size_t>(std::min<std::uint64_t>(u8_remaining,
@@ -474,27 +444,34 @@ struct StdPlan {
   return vec_key;
 }
 
+[[nodiscard]] auto fn_std_key(std::span<const std::byte> sp_pw16,
+                              std::span<const std::byte> sp_salt,
+                              std::uint32_t u4_keybits)
+    -> std::vector<std::byte> {
+  const std::vector<std::byte> vec_h{
+      fn_spin_hash(HashKind::kSha1, sp_pw16, sp_salt, ku4_std_spin)};
+  const auto arr_zero{fn_u32(0)};
+  const std::vector<std::byte> vec_hfinal{
+      fn_hash(HashKind::kSha1, vec_h, arr_zero)};
+  return fn_std_x2_expand(vec_hfinal, u4_keybits / 8);
+}
+
 [[nodiscard]] auto fn_standard_decrypt(const StdPlan& plan,
                                        std::span<const std::byte> sp_pkg,
                                        std::span<const std::byte> sp_pw16)
     -> Result<std::vector<std::byte>> {
-  const std::vector<std::byte> vec_h{fn_spin_hash(
-      HashKind::kSha1, sp_pw16, plan.vec_salt, ku4_std_spin)};
-  const auto arr_zero{fn_u32(0)};
-  const std::vector<std::byte> vec_hfinal{
-      fn_hash(HashKind::kSha1, vec_h, arr_zero)};
   const std::vector<std::byte> vec_key{
-      fn_std_x2_expand(vec_hfinal, plan.u4_keybits / 8)};
+      fn_std_key(sp_pw16, plan.vec_salt, plan.u4_keybits)};
 
-  AesBox box{fn_aes_new(vec_key)};
-  if (box.up == nullptr) {
+  AesHandle up_aes{aes_new(vec_key)};
+  if (up_aes == nullptr) {
     return fail(ErrorCode::kParse, "standard: bad key length");
   }
   std::vector<std::byte> vec_verifier(kSt_block);
-  fn_ecb_dec(box, plan.vec_verifier, vec_verifier.data());
+  aes_ecb_dec(*up_aes, plan.vec_verifier, vec_verifier);
   const std::vector<std::byte> vec_hash_calc{fn_hash(HashKind::kSha1, vec_verifier)};
   std::vector<std::byte> vec_ver_hash(plan.vec_ver_hash.size());
-  fn_ecb_dec(box, plan.vec_ver_hash, vec_ver_hash.data());
+  aes_ecb_dec(*up_aes, plan.vec_ver_hash, vec_ver_hash);
   if (!std::ranges::equal(
           vec_hash_calc,
           std::span<const std::byte>{vec_ver_hash}.first(20))) {
@@ -510,7 +487,7 @@ struct StdPlan {
     return fail(ErrorCode::kParse, "standard: package length mismatch");
   }
   std::vector<std::byte> vec_out(sp_body.size());
-  fn_ecb_dec(box, sp_body, vec_out.data());
+  aes_ecb_dec(*up_aes, sp_body, vec_out);
   vec_out.resize(ku4_total);
   return vec_out;
 }
@@ -606,11 +583,9 @@ auto ooxml_agile_key(std::span<const std::byte> sp_pw_salt,
   const std::vector<std::byte> vec_pw{fn_pw16(str_password)};
   const std::vector<std::byte> vec_h{fn_spin_hash(e_hash, vec_pw, sp_pw_salt,
                                                   u4_spin)};
-  const std::size_t kst_key{u4_keybits / 8};
-  const std::vector<std::byte> vec_k3{fn_hash(
-      e_hash, vec_h, std::span<const std::byte>{karr_blk_key_val})};
-  return fn_cbc_dec(fn_key_bytes(vec_k3, kst_key), sp_pw_salt,
-                    sp_enc_key_value);
+  return fn_cbc_dec(
+      fn_block_key(e_hash, vec_h, u4_keybits / 8, karr_blk_key_val),
+      sp_pw_salt, sp_enc_key_value);
 }
 
 auto ooxml_standard_key(std::span<const std::byte> sp_salt,
@@ -623,12 +598,7 @@ auto ooxml_standard_key(std::span<const std::byte> sp_salt,
     return fail(ErrorCode::kUnsupportedEncryption, "password required");
   }
   const std::vector<std::byte> vec_pw{fn_pw16(str_password)};
-  const std::vector<std::byte> vec_h{
-      fn_spin_hash(HashKind::kSha1, vec_pw, sp_salt, ku4_std_spin)};
-  const auto arr_zero{fn_u32(0)};
-  const std::vector<std::byte> vec_hfinal{
-      fn_hash(HashKind::kSha1, vec_h, arr_zero)};
-  return fn_std_x2_expand(vec_hfinal, u4_keybits / 8);
+  return fn_std_key(vec_pw, sp_salt, u4_keybits);
 }
 
 }

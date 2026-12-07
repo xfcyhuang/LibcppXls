@@ -27,12 +27,6 @@ struct RpnText {
 
 [[nodiscard]] auto encode_rpn(std::string_view str_formula)
     -> core::Result<std::vector<std::byte>>;
-
-[[nodiscard]] auto function_name(std::uint16_t u2_index)
-    -> std::optional<std::string_view>;
-
-[[nodiscard]] auto function_index(std::string_view str_name)
-    -> std::optional<std::uint16_t>;
 }
 
 namespace cppxls::formula {

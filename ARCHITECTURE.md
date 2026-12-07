@@ -47,7 +47,7 @@ LibcppXls/
 │   └── third_party/       # 第三方开源库（Botan / zlib 两份 vendored 副本）
 ├── Build/                 # 编译生成目录（CMake 构建输出，不入库）
 ├── Test/                  # 测试目录（单元测试与基准；夹具头 `args.hpp`、`xml_fixtures.hpp` 保留头文件形态；手工夹具与基准语料生成器是两个测试模块 `cppxls.test.fixture`、`cppxls.test.corpus`，各由接口单元 `fixture.cppm`、`corpus.cppm` 与同名实现单元 `.cpp` 组成，由静态库 `cppxls_test_support` 承载，实现不放头文件）
-└── Script/                # 脚本及工具目录（Python 交叉对拍）
+└── Script/                # 脚本及工具目录（Python 交叉对拍；共享模块 `dump_util.py` 放调用被测程序的样板、转储的 CSV 解析与表头、合并区解析，七个脚本共用，顶层不引入第三方库）
 ```
 
 > 上述 `src/` 模块拆分为初始建议，随开发推进可在本文档同步修订；「`src/` 下按模块建子目录、第三方库进 `src/third_party/`、编译输出进 `Build/`、测试进 `Test/`、脚本工具进 `Script/`」为硬性约定。

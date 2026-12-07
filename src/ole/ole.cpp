@@ -201,14 +201,6 @@ constexpr std::size_t kStDirEntry = 128;
 
 }
 
-auto open_file(const std::filesystem::path& pth_file) -> core::Result<OleFile> {
-  auto res_data{core::read_file_bytes(pth_file)};
-  if (!res_data) {
-    return std::unexpected{res_data.error()};
-  }
-  return open_owned(std::move(*res_data));
-}
-
 auto open_buffer(std::span<const std::byte> sp_data) -> core::Result<OleFile> {
   return open_owned(
       std::vector<std::byte>{sp_data.begin(), sp_data.end()});

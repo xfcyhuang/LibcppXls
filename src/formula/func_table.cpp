@@ -170,20 +170,4 @@ auto err_text(core::CellErr e_code) -> std::optional<std::string_view> {
   }
 }
 
-auto function_name(std::uint16_t u2_index) -> std::optional<std::string_view> {
-  const FuncDef* p_def{fn_def(u2_index)};
-  if (p_def == nullptr) {
-    return std::nullopt;
-  }
-  return p_def->str_name;
-}
-
-auto function_index(std::string_view str_name) -> std::optional<std::uint16_t> {
-  const FuncDef* p_def{fn_def_name(str_name)};
-  if (p_def == nullptr) {
-    return std::nullopt;
-  }
-  return p_def->u2_index;
-}
-
 }

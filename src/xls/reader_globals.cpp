@@ -334,115 +334,56 @@ auto parse_globals(core::Workbook& wb, core::OpenMode e_mode)
   return std::move(wb);
 }
 
+[[nodiscard]] auto fn_open_workbook(auto&& fn_take, core::OpenMode e_mode,
+                                    std::string_view str_password)
+    -> core::Result<core::Workbook> {
+  if (!fn_password_arg_valid(str_password)) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "password has invalid utf-8");
+  }
+  auto res_ole{fn_take()};
+  if (!res_ole) {
+    return std::unexpected{res_ole.error()};
+  }
+  return load_workbook(std::move(*res_ole), e_mode,
+                       str_password.empty()
+                           ? std::optional<std::u16string>{}
+                           : std::optional<std::u16string>{
+                                 core::encode_utf16(str_password)});
 }
 
-auto open_workbook_file(const std::filesystem::path& pth_file)
-    -> core::Result<core::Workbook> {
-  return open_workbook_file(pth_file, core::OpenMode::eFull);
-}
-
-auto open_workbook_buffer(std::span<const std::byte> sp_data)
-    -> core::Result<core::Workbook> {
-  return open_workbook_buffer(sp_data, core::OpenMode::eFull);
-}
-
-auto open_workbook_owned(std::vector<std::byte> vec_data)
-    -> core::Result<core::Workbook> {
-  return open_workbook_owned(std::move(vec_data), core::OpenMode::eFull);
-}
-
-auto open_workbook_file(const std::filesystem::path& pth_file,
-                        core::OpenMode e_mode)
-    -> core::Result<core::Workbook> {
-  return open_workbook_file(pth_file, e_mode, {});
-}
-
-auto open_workbook_buffer(std::span<const std::byte> sp_data,
-                          core::OpenMode e_mode)
-    -> core::Result<core::Workbook> {
-  return open_workbook_buffer(sp_data, e_mode, {});
-}
-
-auto open_workbook_owned(std::vector<std::byte> vec_data, core::OpenMode e_mode)
-    -> core::Result<core::Workbook> {
-  return open_workbook_owned(std::move(vec_data), e_mode, {});
-}
-
-auto open_workbook_file(const std::filesystem::path& pth_file,
-                        std::string_view str_password)
-    -> core::Result<core::Workbook> {
-  return open_workbook_file(pth_file, core::OpenMode::eFull, str_password);
-}
-
-auto open_workbook_buffer(std::span<const std::byte> sp_data,
-                          std::string_view str_password)
-    -> core::Result<core::Workbook> {
-  return open_workbook_buffer(sp_data, core::OpenMode::eFull, str_password);
-}
-
-auto open_workbook_owned(std::vector<std::byte> vec_data,
-                         std::string_view str_password)
-    -> core::Result<core::Workbook> {
-  return open_workbook_owned(std::move(vec_data), core::OpenMode::eFull,
-                             str_password);
 }
 
 auto open_workbook_file(const std::filesystem::path& pth_file,
                         core::OpenMode e_mode, std::string_view str_password)
     -> core::Result<core::Workbook> {
-  if (!fn_password_arg_valid(str_password)) {
-    return core::fail(core::ErrorCode::kInvalid,
-                      "password has invalid utf-8");
-  }
-  auto res_data{core::read_file_bytes(pth_file)};
-  if (!res_data) {
-    return std::unexpected{res_data.error()};
-  }
-  auto res_ole{ole::open_owned(std::move(*res_data))};
-  if (!res_ole) {
-    return std::unexpected{res_ole.error()};
-  }
-  return load_workbook(std::move(*res_ole), e_mode,
-                       str_password.empty()
-                           ? std::optional<std::u16string>{}
-                           : std::optional<std::u16string>{
-                                 core::encode_utf16(str_password)});
+  return fn_open_workbook(
+      [&]() -> core::Result<ole::OleFile> {
+        auto res_data{core::read_file_bytes(pth_file)};
+        if (!res_data) {
+          return std::unexpected{res_data.error()};
+        }
+        return ole::open_owned(std::move(*res_data));
+      },
+      e_mode, str_password);
 }
 
 auto open_workbook_buffer(std::span<const std::byte> sp_data,
                           core::OpenMode e_mode, std::string_view str_password)
     -> core::Result<core::Workbook> {
-  if (!fn_password_arg_valid(str_password)) {
-    return core::fail(core::ErrorCode::kInvalid,
-                      "password has invalid utf-8");
-  }
-  auto res_ole{ole::open_buffer(sp_data)};
-  if (!res_ole) {
-    return std::unexpected{res_ole.error()};
-  }
-  return load_workbook(std::move(*res_ole), e_mode,
-                       str_password.empty()
-                           ? std::optional<std::u16string>{}
-                           : std::optional<std::u16string>{
-                                 core::encode_utf16(str_password)});
+  return fn_open_workbook(
+      [&]() -> core::Result<ole::OleFile> { return ole::open_buffer(sp_data); },
+      e_mode, str_password);
 }
 
 auto open_workbook_owned(std::vector<std::byte> vec_data, core::OpenMode e_mode,
                          std::string_view str_password)
     -> core::Result<core::Workbook> {
-  if (!fn_password_arg_valid(str_password)) {
-    return core::fail(core::ErrorCode::kInvalid,
-                      "password has invalid utf-8");
-  }
-  auto res_ole{ole::open_owned(std::move(vec_data))};
-  if (!res_ole) {
-    return std::unexpected{res_ole.error()};
-  }
-  return load_workbook(std::move(*res_ole), e_mode,
-                       str_password.empty()
-                           ? std::optional<std::u16string>{}
-                           : std::optional<std::u16string>{
-                                 core::encode_utf16(str_password)});
+  return fn_open_workbook(
+      [&]() -> core::Result<ole::OleFile> {
+        return ole::open_owned(std::move(vec_data));
+      },
+      e_mode, str_password);
 }
 
 auto read_workbook_stream(const ole::OleFile& ole_file)

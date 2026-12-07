@@ -224,6 +224,28 @@ auto fn_push_binary(RpnReader& rd, std::string_view str_op, int int4_prec)
                    int4_prec});
 }
 
+[[nodiscard]] auto fn_read_token_str(RpnReader& rd, std::uint16_t ku2_cch,
+                                     std::uint8_t ku1_flags)
+    -> std::optional<std::string> {
+  if ((ku1_flags & 0x01) != 0) {
+    if (!fn_need(rd, std::size_t{ku2_cch} * 2)) {
+      return std::nullopt;
+    }
+    const std::size_t kst_start{rd.st_pos};
+    rd.st_pos += std::size_t{ku2_cch} * 2;
+    return u16_units_to_utf8(rd.sp.subspan(kst_start), ku2_cch);
+  }
+  if (!fn_need(rd, ku2_cch)) {
+    return std::nullopt;
+  }
+  std::string str_raw;
+  str_raw.reserve(ku2_cch);
+  for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
+    core::latin1_push(str_raw, fn_u1_next(rd));
+  }
+  return str_raw;
+}
+
 auto fn_push_str_token(RpnReader& rd) -> void {
   if (!fn_need(rd, 1)) {
     return;
@@ -243,26 +265,11 @@ auto fn_push_str_token(RpnReader& rd) -> void {
     return;
   }
   const std::uint8_t ku1_flags{fn_u1_next(rd)};
-  if ((ku1_flags & 0x01) != 0) {
-    if (!fn_need(rd, std::size_t{ku2_cch} * 2)) {
-      return;
-    }
-    const std::size_t kst_start{rd.st_pos};
-    rd.st_pos += std::size_t{ku2_cch} * 2;
-    fn_push(rd, Node{quote_text(u16_units_to_utf8(rd.sp.subspan(kst_start),
-                                                      ku2_cch)),
-                     kInt4_prec_atom});
-  } else {
-    if (!fn_need(rd, ku2_cch)) {
-      return;
-    }
-    std::string str_raw;
-    str_raw.reserve(ku2_cch);
-    for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
-      core::latin1_push(str_raw, fn_u1_next(rd));
-    }
-    fn_push(rd, Node{quote_text(str_raw), kInt4_prec_atom});
+  const auto o_text{fn_read_token_str(rd, ku2_cch, ku1_flags)};
+  if (!o_text) {
+    return;
   }
+  fn_push(rd, Node{quote_text(*o_text), kInt4_prec_atom});
 }
 
 auto fn_shift_row(RpnReader& rd, std::uint32_t u4_row, bool b_rel)
@@ -915,26 +922,11 @@ auto fn_read_funcvar(RpnReader& rd) -> void {
     }
     const std::uint16_t ku2_cch{fn_u1_next(rd)};
     const std::uint8_t ku1_flags{fn_u1_next(rd)};
-    std::string str_name;
-    if ((ku1_flags & 0x01) != 0) {
-      if (!fn_need(rd, std::size_t{ku2_cch} * 2)) {
-        return;
-      }
-      const std::size_t kst_start{rd.st_pos};
-      rd.st_pos += std::size_t{ku2_cch} * 2;
-      str_name = u16_units_to_utf8(rd.sp.subspan(kst_start), ku2_cch);
-    } else {
-      if (!fn_need(rd, ku2_cch)) {
-        return;
-      }
-      std::string str_raw;
-      str_raw.reserve(ku2_cch);
-      for (std::size_t st_i{0}; st_i < ku2_cch; ++st_i) {
-        core::latin1_push(str_raw, fn_u1_next(rd));
-      }
-      str_name = std::move(str_raw);
+    const auto o_name{fn_read_token_str(rd, ku2_cch, ku1_flags)};
+    if (!o_name) {
+      return;
     }
-    fn_push_call(rd, str_name, ku2_cargs & 0x7F);
+    fn_push_call(rd, *o_name, ku2_cargs & 0x7F);
     return;
   }
   const FuncDef* p_def{fn_def(ku2_ift)};

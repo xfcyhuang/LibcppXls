@@ -1,7 +1,8 @@
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from dump_util import parse_dump, run_dump
 
 try:
     import openpyxl
@@ -10,78 +11,11 @@ except ImportError:
     sys.exit(77)
 
 
-def run_dump(dump_exe, path, extra=()):
-    out = subprocess.run(
-        [dump_exe, str(path), *extra],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
+def dump_lines(dump_exe, path, extra=()):
+    out = run_dump(dump_exe, path, extra)
     if out.returncode != 0:
         raise RuntimeError("dump failed: " + out.stdout + out.stderr)
     return out.stdout.splitlines()
-
-
-def split_quoted(line):
-    out = []
-    buf = []
-    i = 0
-    quoted = False
-    while i < len(line):
-        ch = line[i]
-        if not quoted and ch == ";":
-            out.append("".join(buf))
-            buf = []
-            i += 1
-            continue
-        if ch == '"':
-            if quoted and line[i + 1 : i + 2] == '"':
-                buf.append('"')
-                i += 2
-                continue
-            quoted = not quoted
-            i += 1
-            continue
-        if quoted and ch == "\\":
-            nxt = line[i + 1 : i + 2]
-            if nxt == "n":
-                buf.append("\n")
-            elif nxt == "r":
-                buf.append("\r")
-            elif nxt == "t":
-                buf.append("\t")
-            elif nxt == "\\":
-                buf.append("\\")
-            else:
-                buf.append(nxt)
-            i += 2
-            continue
-        buf.append(ch)
-        i += 1
-    out.append("".join(buf))
-    return out
-
-
-def parse_dump(lines):
-    header = lines[0]
-    if not header.startswith("sheets: "):
-        raise RuntimeError("bad header: " + header)
-    sheets = {}
-    current = None
-    for line in lines[1:]:
-        if line.startswith("=== "):
-            current = line[4:]
-            sheets[current] = {"merges": [], "rows": []}
-        elif line.startswith("#merges "):
-            body = line[len("#merges ") :]
-            if body and current is not None:
-                for part in body.split(";"):
-                    r1, r2, c1, c2 = (int(x) for x in part.split(","))
-                    sheets[current]["merges"].append((r1, r2 + 1, c1, c2 + 1))
-        else:
-            if current is not None:
-                sheets[current]["rows"].append(split_quoted(line))
-    return sheets
 
 
 def build_workbook():
@@ -107,15 +41,7 @@ def build_workbook():
     return wb
 
 
-def unquote(field):
-    field = field or ""
-    if len(field) >= 2 and field.startswith('"') and field.endswith('"'):
-        return field[1:-1].replace('""', '"')
-    return field
-
-
 def norm_cell(v):
-    v = unquote(v) if isinstance(v, str) else v
     if v is None or v == "":
         return None
     if isinstance(v, bool):
@@ -174,8 +100,8 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         path = Path(td) / "cross.xlsx"
         wb.save(path)
-        lines_full = run_dump(dump, path)
-        lines_fast = run_dump(dump, path, ["--fast"])
+        lines_full = dump_lines(dump, path)
+        lines_fast = dump_lines(dump, path, ["--fast"])
         if lines_full != lines_fast:
             print("full/fast mismatch")
             for a, b in zip(lines_full, lines_fast):

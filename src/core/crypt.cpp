@@ -76,40 +76,6 @@ auto sha1_span(std::span<const std::byte> sp_a, std::span<const std::byte> sp_b)
   return arr_out;
 }
 
-struct Rc4CtxFree {
-  auto operator()(void* p_ctx) const noexcept -> void {
-    botanc::rc4_free(p_ctx);
-  }
-};
-
-struct Rc4Ctx {
-  std::unique_ptr<void, Rc4CtxFree> up{};
-};
-
-[[nodiscard]] auto fn_rc4_new(std::span<const std::byte> sp_key) -> Rc4Ctx {
-  return Rc4Ctx{std::unique_ptr<void, Rc4CtxFree>{
-      botanc::rc4_new(reinterpret_cast<const std::uint8_t*>(sp_key.data()),
-                      sp_key.size())}};
-}
-
-[[nodiscard]] auto fn_rc4_next(Rc4Ctx& rc4) -> std::uint8_t {
-  return botanc::rc4_next(rc4.up.get());
-}
-
-auto fn_rc4_keystream(Rc4Ctx& rc4, std::span<std::uint8_t> sp_out) -> void {
-  botanc::rc4_keystream(rc4.up.get(), sp_out);
-}
-
-auto pw16_bytes(std::u16string_view str16_pw) -> std::vector<std::byte> {
-  std::vector<std::byte> vec_out;
-  vec_out.reserve(str16_pw.size() * 2);
-  for (const char16_t ch16 : str16_pw) {
-    vec_out.push_back(static_cast<std::byte>(ch16 & 0xFF));
-    vec_out.push_back(static_cast<std::byte>(ch16 >> 8));
-  }
-  return vec_out;
-}
-
 auto capi_block_key(std::span<const std::byte> sp_pw16,
                     std::span<const std::byte> sp_salt,
                     std::uint32_t u4_block) -> std::array<std::byte, 20> {
@@ -121,6 +87,31 @@ auto capi_block_key(std::span<const std::byte> sp_pw16,
   const std::array<std::byte, 20> arr_h0{
       sha1_span(sp_salt, sp_pw16)};
   return sha1_span(arr_h0, arr_block);
+}
+
+struct Rc4Key {
+  std::array<std::byte, 20> arr{};
+  std::size_t st_len{0};
+};
+
+[[nodiscard]] auto fn_rc4_key(const CryptInfo& info,
+                              std::span<const std::byte> sp_pw,
+                              std::uint32_t u4_block) -> Rc4Key {
+  Rc4Key key{};
+  if (info.e_kind == CryptKind::eRc4) {
+    const std::array<std::byte, 16> karr_key16{
+        rc4_block_key(sp_pw, info.arr_salt, u4_block)};
+    std::copy(karr_key16.begin(), karr_key16.end(), key.arr.begin());
+    key.st_len = 16;
+  } else {
+    key.arr = capi_block_key(sp_pw, info.arr_salt, u4_block);
+    key.st_len = info.u4_key_bits / 8;
+    if (info.u4_key_bits == 40) {
+      key.st_len = 16;
+      std::ranges::fill(std::span<std::byte>{key.arr}.subspan(5), std::byte{0});
+    }
+  }
+  return key;
 }
 
 struct CipherRun {
@@ -174,7 +165,7 @@ auto collect_runs(const std::vector<std::byte>& vec_stream)
 
 auto apply_rc4(std::vector<std::byte>& vec_stream, const CryptInfo& info,
                std::u16string_view str16_pw) -> void {
-  const std::vector<std::byte> vec_pw{pw16_bytes(str16_pw)};
+  const std::vector<std::byte> vec_pw{fn_pw16_units(str16_pw)};
   std::vector<std::uint8_t> vec_mask(vec_stream.size(), 0);
   for (const CipherRun& run : collect_runs(vec_stream)) {
     std::fill(vec_mask.begin() + static_cast<std::ptrdiff_t>(run.st_off),
@@ -184,30 +175,15 @@ auto apply_rc4(std::vector<std::byte>& vec_stream, const CryptInfo& info,
   }
   const std::size_t kst_size{vec_stream.size()};
   for (std::size_t st_block{0}; st_block * kst_block < kst_size; ++st_block) {
-    std::array<std::byte, 20> arr_key{};
-    std::size_t st_key_len{0};
-    if (info.e_kind == CryptKind::eRc4) {
-      const std::array<std::byte, 16> karr_key16{rc4_block_key(
-          vec_pw, info.arr_salt, static_cast<std::uint32_t>(st_block))};
-      std::copy(karr_key16.begin(), karr_key16.end(), arr_key.begin());
-      st_key_len = 16;
-    } else {
-      arr_key = capi_block_key(vec_pw, info.arr_salt,
-                               static_cast<std::uint32_t>(st_block));
-      st_key_len = info.u4_key_bits / 8;
-      if (info.u4_key_bits == 40) {
-        st_key_len = 16;
-        std::ranges::fill(std::span<std::byte>{arr_key}.subspan(5),
-                          std::byte{0});
-      }
-    }
+    const Rc4Key key{
+        fn_rc4_key(info, vec_pw, static_cast<std::uint32_t>(st_block))};
     const std::size_t kst_end{
         std::min((st_block + 1) * kst_block, kst_size)};
     const std::size_t kst_take{kst_end - st_block * kst_block};
     std::array<std::uint8_t, kst_block> arr_ks{};
-    Rc4Ctx rc4{fn_rc4_new(
-        std::span<const std::byte>{arr_key}.first(st_key_len))};
-    fn_rc4_keystream(rc4, std::span<std::uint8_t>{arr_ks}.first(kst_take));
+    Rc4Handle up_rc4{
+        rc4_new(std::span<const std::byte>{key.arr}.first(key.st_len))};
+    rc4_keystream(*up_rc4, std::span<std::uint8_t>{arr_ks}.first(kst_take));
     for (std::size_t st_o{st_block * kst_block}; st_o < kst_end; ++st_o) {
       if (vec_mask[st_o] != 0) {
         vec_stream[st_o] =
@@ -317,6 +293,22 @@ auto find_file_pass(const std::vector<std::byte>& vec_stream,
   return false;
 }
 
+[[nodiscard]] auto fn_file_pass_info(const std::vector<std::byte>& vec_stream,
+                                     std::size_t& st_body_off,
+                                     std::size_t& st_body_len)
+    -> Result<std::optional<CryptInfo>> {
+  if (!find_file_pass(vec_stream, st_body_off, st_body_len)) {
+    return std::optional<CryptInfo>{};
+  }
+  const std::span<const std::byte> ksp_body{
+      std::span<const std::byte>{vec_stream}.subspan(st_body_off, st_body_len)};
+  auto res_info{parse_file_pass(ksp_body)};
+  if (!res_info) {
+    return std::unexpected{res_info.error()};
+  }
+  return std::optional<CryptInfo>{std::move(*res_info)};
+}
+
 auto random_bytes(std::size_t st_len) -> std::vector<std::byte> {
   std::vector<std::byte> vec_out(st_len);
   std::random_device rnd;
@@ -331,6 +323,16 @@ auto copy_to_arr(std::array<std::byte, 16>& arr_dst,
   std::copy(sp_src.begin(), sp_src.end(), arr_dst.begin());
 }
 
+}
+
+auto fn_pw16_units(std::u16string_view str16_pw) -> std::vector<std::byte> {
+  std::vector<std::byte> vec_out;
+  vec_out.reserve(str16_pw.size() * 2);
+  for (const char16_t ch16 : str16_pw) {
+    vec_out.push_back(static_cast<std::byte>(ch16 & 0xFF));
+    vec_out.push_back(static_cast<std::byte>(ch16 >> 8));
+  }
+  return vec_out;
 }
 
 auto rc4_block_key(std::span<const std::byte> sp_pw16,
@@ -463,35 +465,20 @@ auto verify_password(const CryptInfo& info, std::u16string_view str16_pw)
       return (xor_verify_word(str16_pw) ^ 0xCE4B) == info.u2_xor_verify;
     case CryptKind::eRc4:
     case CryptKind::eRc4CryptoApi: {
-      const std::vector<std::byte> vec_pw{pw16_bytes(str16_pw)};
-      std::array<std::byte, 20> arr_key{};
-      std::size_t st_key_len{0};
-      if (info.e_kind == CryptKind::eRc4) {
-        const std::array<std::byte, 16> karr_key16{
-            rc4_block_key(vec_pw, info.arr_salt, 0)};
-        std::copy(karr_key16.begin(), karr_key16.end(), arr_key.begin());
-        st_key_len = 16;
-      } else {
-        arr_key = capi_block_key(vec_pw, info.arr_salt, 0);
-        st_key_len = info.u4_key_bits / 8;
-        if (info.u4_key_bits == 40) {
-          st_key_len = 16;
-          std::ranges::fill(std::span<std::byte>{arr_key}.subspan(5),
-                            std::byte{0});
-        }
-      }
-      Rc4Ctx rc4{fn_rc4_new(
-          std::span<const std::byte>{arr_key}.first(st_key_len))};
+      const std::vector<std::byte> vec_pw{fn_pw16_units(str16_pw)};
+      const Rc4Key key{fn_rc4_key(info, vec_pw, 0)};
+      Rc4Handle up_rc4{
+          rc4_new(std::span<const std::byte>{key.arr}.first(key.st_len))};
       std::array<std::byte, 16> arr_verifier{};
       std::array<std::byte, 20> arr_hash{};
       for (std::size_t st_i{0}; st_i < 16; ++st_i) {
         arr_verifier[st_i] =
             info.arr_enc_verifier[st_i] ^
-            static_cast<std::byte>(fn_rc4_next(rc4));
+            static_cast<std::byte>(rc4_next(*up_rc4));
       }
       for (std::size_t st_i{0}; st_i < 20; ++st_i) {
         arr_hash[st_i] = info.arr_enc_verifier_hash[st_i] ^
-                         static_cast<std::byte>(fn_rc4_next(rc4));
+                         static_cast<std::byte>(rc4_next(*up_rc4));
       }
       if (info.e_kind == CryptKind::eRc4) {
         const std::array<std::byte, 16> karr_md5{md5_span(
@@ -514,16 +501,14 @@ auto decrypt_workbook_stream(std::vector<std::byte>& vec_stream,
     -> Result<void> {
   std::size_t st_body_off{0};
   std::size_t st_body_len{0};
-  if (!find_file_pass(vec_stream, st_body_off, st_body_len)) {
-    return {};
-  }
-  const std::span<const std::byte> ksp_body{
-      std::span<const std::byte>{vec_stream}.subspan(st_body_off, st_body_len)};
-  auto res_info{parse_file_pass(ksp_body)};
+  auto res_info{fn_file_pass_info(vec_stream, st_body_off, st_body_len)};
   if (!res_info) {
     return std::unexpected{res_info.error()};
   }
-  const CryptInfo& info{*res_info};
+  if (!*res_info) {
+    return {};
+  }
+  const CryptInfo& info{**res_info};
   if (!opt_pw) {
     return fail(ErrorCode::kUnsupportedEncryption,
                 "FILEPASS: encrypted workbook requires password");
@@ -561,23 +546,22 @@ auto encrypt_workbook_stream(std::vector<std::byte>& vec_stream,
   }
   std::size_t st_body_off{0};
   std::size_t st_body_len{0};
-  if (!find_file_pass(vec_stream, st_body_off, st_body_len)) {
-    return fail(ErrorCode::kInvalid, "FILEPASS record missing before encrypt");
-  }
-  const std::span<const std::byte> ksp_body{
-      std::span<const std::byte>{vec_stream}.subspan(st_body_off, st_body_len)};
-  auto res_info{parse_file_pass(ksp_body)};
+  auto res_info{fn_file_pass_info(vec_stream, st_body_off, st_body_len)};
   if (!res_info) {
     return std::unexpected{res_info.error()};
   }
-  if (res_info->e_kind == CryptKind::eXor) {
+  if (!*res_info) {
+    return fail(ErrorCode::kInvalid, "FILEPASS record missing before encrypt");
+  }
+  const CryptInfo& info{**res_info};
+  if (info.e_kind == CryptKind::eXor) {
     return fail(ErrorCode::kUnsupportedEncryption,
                 "FILEPASS: xor save not supported");
   }
-  if (!verify_password(*res_info, str16_pw)) {
+  if (!verify_password(info, str16_pw)) {
     return fail(ErrorCode::kInvalid, "FILEPASS does not match password");
   }
-  apply_rc4(vec_stream, *res_info, str16_pw);
+  apply_rc4(vec_stream, info, str16_pw);
   return {};
 }
 
@@ -593,17 +577,16 @@ auto make_file_pass_record(std::u16string_view str16_pw)
   CryptInfo info;
   info.e_kind = CryptKind::eRc4;
   std::copy(vec_salt.begin(), vec_salt.end(), info.arr_salt.begin());
-  const std::vector<std::byte> vec_pw{pw16_bytes(str16_pw)};
+  const std::vector<std::byte> vec_pw{fn_pw16_units(str16_pw)};
   const std::array<std::byte, 16> karr_key{rc4_block_key(vec_pw, vec_salt, 0)};
-  Rc4Ctx rc4{fn_rc4_new(
-      std::span<const std::byte>{karr_key.data(), karr_key.size()})};
+  Rc4Handle up_rc4{rc4_new(karr_key)};
   for (std::size_t st_i{0}; st_i < 16; ++st_i) {
     info.arr_enc_verifier[st_i] =
-        vec_verifier[st_i] ^ static_cast<std::byte>(fn_rc4_next(rc4));
+        vec_verifier[st_i] ^ static_cast<std::byte>(rc4_next(*up_rc4));
   }
   for (std::size_t st_i{0}; st_i < 16; ++st_i) {
     info.arr_enc_verifier_hash[st_i] =
-        karr_hash[st_i] ^ static_cast<std::byte>(fn_rc4_next(rc4));
+        karr_hash[st_i] ^ static_cast<std::byte>(rc4_next(*up_rc4));
   }
   OutBytes body;
   u2_put(body, 0x0001);

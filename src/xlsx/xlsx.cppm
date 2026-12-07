@@ -110,15 +110,15 @@ struct SeqStream {
 };
 
 [[nodiscard]] auto seq_open_file(const std::filesystem::path& pth_file,
-                                 std::string_view str_password)
+                                 std::string_view str_password = {})
     -> core::Result<SeqStream>;
 
 [[nodiscard]] auto seq_open_buffer(std::span<const std::byte> sp_data,
-                                   std::string_view str_password)
+                                   std::string_view str_password = {})
     -> core::Result<SeqStream>;
 
 [[nodiscard]] auto seq_open_owned(std::vector<std::byte> vec_data,
-                                 std::string_view str_password)
+                                  std::string_view str_password = {})
     -> core::Result<SeqStream>;
 
 [[nodiscard]] auto seq_sheet_next(SeqStream& stream)
@@ -177,9 +177,6 @@ struct ZipItem {
 
 namespace cppxls::xlsx {
 
-[[nodiscard]] auto fn_fail(core::ErrorCode e_code, std::string_view str_msg)
-    -> std::unexpected<core::Error>;
-
 [[nodiscard]] auto fn_skip_subtree(core::XmlCursor& cur)
     -> core::Result<void>;
 
@@ -219,6 +216,14 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
 
 [[nodiscard]] auto fn_check_password(std::string_view str_password)
     -> core::Result<void>;
+
+[[nodiscard]] auto fn_read_file_pw(const std::filesystem::path& pth_file,
+                                   std::string_view str_password)
+    -> core::Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto fn_pkg_to_zip(std::vector<std::byte> vec_data,
+                                 std::string_view str_password)
+    -> core::Result<std::vector<std::byte>>;
 
 struct XlsxState {
   ZipFile zf_cache{};

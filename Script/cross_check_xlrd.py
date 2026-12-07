@@ -1,8 +1,7 @@
-import csv
-import io
-import subprocess
 import sys
 from pathlib import Path
+
+from dump_util import parse_row, run_program, sheet_lines, take_merges, unescape
 
 try:
     import xlrd
@@ -13,72 +12,19 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 DUMP: Path | None = None
 
-csv.field_size_limit(10 ** 7)
-
-ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
-
 
 def dump_lines(path: Path) -> list[str]:
     if DUMP is None:
         raise RuntimeError("xls_csv_dump.exe path not given (--dump=)")
-    res = subprocess.run([str(DUMP), str(path)], capture_output=True,
-                         text=True, encoding="utf-8")
+    res = run_program([str(DUMP), str(path)])
     if res.returncode != 0:
         raise RuntimeError(res.stdout + res.stderr)
-    res_fast = subprocess.run([str(DUMP), str(path), "--fast"],
-                              capture_output=True, text=True,
-                              encoding="utf-8")
+    res_fast = run_program([str(DUMP), str(path), "--fast"])
     if res_fast.returncode != 0:
         raise RuntimeError(res_fast.stdout + res_fast.stderr)
     if res.stdout != res_fast.stdout:
         raise RuntimeError("fast mode dump differs from full mode")
     return [line.rstrip("\r") for line in res.stdout.split("\n")]
-
-
-def unescape(text: str) -> str:
-    if "\\" not in text:
-        return text
-    out = []
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if ch == "\\" and i + 1 < len(text) and text[i + 1] in ESCAPES:
-            out.append(ESCAPES[text[i + 1]])
-            i += 2
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
-
-
-def parse_row(line: str) -> list[str]:
-    row = next(csv.reader(io.StringIO(line), delimiter=";", quotechar='"'), None)
-    return row if row is not None else []
-
-
-def sheet_lines(lines: list[str], name: str) -> list[str]:
-    header = f"=== {name}"
-    if header not in lines:
-        raise RuntimeError(f"sheet header missing: {header}")
-    rest = lines[lines.index(header) + 1:]
-    out = []
-    for line in rest:
-        if line.startswith("=== "):
-            break
-        out.append(line)
-    return out
-
-
-def take_merges(rows: list[str]):
-    if rows and rows[0].startswith("#merges"):
-        spec = rows[0][len("#merges"):].strip()
-        rows = rows[1:]
-        merges = []
-        if spec:
-            for part in spec.split(";"):
-                merges.append(tuple(int(x) for x in part.split(",")))
-        return rows, merges
-    return rows, None
 
 
 def cells_agree(path: Path) -> list[str]:

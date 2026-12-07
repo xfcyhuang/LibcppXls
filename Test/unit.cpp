@@ -4112,7 +4112,7 @@ auto case_formula_write_invalid() -> int {
   return 0;
 }
 
-constexpr std::array<std::string_view, 184> karr_cases{
+constexpr std::array<std::string_view, 188> karr_cases{
     "label_oob", "font_oob", "boundsheet_oob", "format_oob", "sst_cont_flag",
     "dir_surrogate", "formula_nan", "masked_error", "dims_extent",
     "grid_sparse", "merged_underflow", "bof_check", "hostile_fat",
@@ -4229,7 +4229,8 @@ constexpr std::array<std::string_view, 184> karr_cases{
     "xls_dims_mismatch", "formula_percent_depth", "xlsx_write_zip_overflow",
     "xlsx_write_eol_roundtrip", "xlsx_seq_part_missing",
     "formula_deep_syntax_error", "xlsx_write_xml_char", "xlsx_workbook_move",
-    "xls_parse_no_dispatch"
+    "xls_parse_no_dispatch", "xls_worksheet_bad_idx", "xlsx_empty_part_name",
+    "xlsx_percent_part", "xlsx_err_table"
 };
 
 auto case_crypt_vectors() -> int {
@@ -4414,7 +4415,8 @@ auto case_crypt_roundtrip() -> int {
     }
   }
   const auto res_owned{
-      cppxls::xls::open_workbook_owned(*res_plain, kchr_pw)};
+      cppxls::xls::open_workbook_owned(
+          *res_plain, cppxls::core::OpenMode::eFull, kchr_pw)};
   if (!res_owned) {
     std::println("password on unencrypted buffer failed");
     return 1;
@@ -4438,7 +4440,8 @@ auto case_crypt_errors() -> int {
     return 1;
   }
   const auto res_bad_pw{
-      cppxls::xls::open_workbook_buffer(*res_enc, "wrong")};
+      cppxls::xls::open_workbook_buffer(*res_enc, cppxls::core::OpenMode::eFull,
+                                        "wrong")};
   if (res_bad_pw ||
       res_bad_pw.error().u1_code != cppxls::core::ErrorCode::kWrongPassword) {
     std::println("wrong password not rejected");
@@ -4451,7 +4454,7 @@ auto case_crypt_errors() -> int {
                  res_empty_pw.has_value(),
                  res_empty_pw.has_value()
                      ? std::string{"?"}
-                     : std::string{cppxls::core::to_string(
+                     : std::string{cppxls::core::error_text(
                            res_empty_pw.error().u1_code)});
     return 1;
   }
@@ -7097,6 +7100,13 @@ auto case_xlsx_fonts() -> int {
                  wb.vec_fonts[1].u2_height);
     return 1;
   }
+  cppxls::core::FontAttr e_keep{wb.vec_fonts[1].e_attr};
+  e_keep &= cppxls::core::FontAttr::kItalic | cppxls::core::FontAttr::kShadow;
+  if (e_keep != cppxls::core::FontAttr::kItalic) {
+    std::println("font1 attr mask wrong {:x}",
+                 static_cast<std::uint16_t>(e_keep));
+    return 1;
+  }
   const auto res{cppxls::xlsx::parse_xlsx_worksheet(wb, 0)};
   if (!res) {
     std::println("parse failed: {}", res.error().str_message);
@@ -7228,19 +7238,13 @@ auto t_sha(cppxls::core::HashKind e_kind, std::span<const std::byte> sp_a,
 
 auto t_ecb(bool b_enc, std::span<const std::byte> sp_key,
            std::span<const std::byte> sp_in) -> std::vector<std::byte> {
-  void* p_a{cppxls::core::botanc::aes_new(
-      reinterpret_cast<const std::uint8_t*>(sp_key.data()), sp_key.size())};
+  cppxls::core::AesHandle up_a{cppxls::core::aes_new(sp_key)};
   std::vector<std::byte> vec_out(sp_in.size());
   if (b_enc) {
-    cppxls::core::botanc::aes_ecb_enc(
-        p_a, reinterpret_cast<const std::uint8_t*>(sp_in.data()),
-        reinterpret_cast<std::uint8_t*>(vec_out.data()), sp_in.size() / 16);
+    cppxls::core::aes_ecb_enc(*up_a, sp_in, vec_out);
   } else {
-    cppxls::core::botanc::aes_ecb_dec(
-        p_a, reinterpret_cast<const std::uint8_t*>(sp_in.data()),
-        reinterpret_cast<std::uint8_t*>(vec_out.data()), sp_in.size() / 16);
+    cppxls::core::aes_ecb_dec(*up_a, sp_in, vec_out);
   }
-  cppxls::core::botanc::aes_free(p_a);
   return vec_out;
 }
 
@@ -7973,6 +7977,354 @@ auto case_xlsx_worksheet_bad_idx() -> int {
   return str_out;
 }
 
+auto case_xls_worksheet_bad_idx() -> int {
+  const std::vector<std::byte> vec_stream{globals_then(
+      join({bof_sheet(), eof_rec()}))};
+  auto res_wb{open_wb(make_ole(vec_stream, default_spec()))};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::core::Workbook wb{std::move(*res_wb)};
+  bool b_ok{wb.vec_sheets.size() == 1};
+  for (const std::size_t kst_idx : std::array<std::size_t, 3>{
+           wb.vec_sheets.size(), wb.vec_sheets.size() + 1, 1000000}) {
+    const auto res{cppxls::xls::parse_worksheet(wb, kst_idx)};
+    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+        res.error().str_message != "worksheet index out of range") {
+      std::println(
+          "xls worksheet index {} accepted code {}", kst_idx,
+          res ? std::string{"ok"}
+              : std::string{cppxls::core::error_text(res.error().u1_code)});
+      b_ok = false;
+    }
+  }
+  const auto res_ok{cppxls::xls::parse_worksheet(wb, 0)};
+  return b_ok && res_ok ? 0 : 1;
+}
+
+auto case_xlsx_empty_part_name() -> int {
+  const auto fn_with_empty{
+      [](std::string_view kstr_type) -> std::vector<std::byte> {
+    const std::vector<std::byte> vec_full{make_xlsx(XlsxSpec{})};
+    auto res_zip{
+        cppxls::xlsx::zip_open_owned(std::vector<std::byte>{vec_full})};
+    if (!res_zip) {
+      return {};
+    }
+    std::vector<ZipSpec> vec_zip;
+    for (const cppxls::xlsx::ZipEntry& entry : res_zip->vec_entries) {
+      const auto res_bytes{cppxls::xlsx::zip_read(*res_zip, entry)};
+      if (!res_bytes) {
+        return {};
+      }
+      std::string str_data{reinterpret_cast<const char*>(res_bytes->data()),
+                           res_bytes->size()};
+      if (entry.str_name == "[Content_Types].xml") {
+        const std::size_t st_at{str_data.find("</Types>")};
+        if (st_at == std::string::npos) {
+          return {};
+        }
+        str_data.insert(st_at, "<Override PartName=\"\" ContentType=\"" +
+                                   std::string{kstr_type} + "\"/>");
+      }
+      vec_zip.push_back(ZipSpec{entry.str_name, std::move(str_data), 0, false});
+    }
+    return make_zip(vec_zip);
+  }};
+  constexpr std::string_view kstr_sst_type{
+      "application/vnd.openxmlformats-officedocument.spreadsheetml."
+      "sharedStrings+xml"};
+  constexpr std::string_view kstr_sheet_type{
+      "application/vnd.openxmlformats-officedocument.spreadsheetml."
+      "worksheet+xml"};
+  const std::array<std::pair<std::string_view, std::string_view>, 2>
+      karr_types{{{std::string_view{"sharedStrings"}, kstr_sst_type},
+                  {std::string_view{"worksheet"}, kstr_sheet_type}}};
+  bool b_ok{true};
+  for (const auto& [kstr_label, kstr_type] : karr_types) {
+    const std::vector<std::byte> vec_pkg{fn_with_empty(kstr_type)};
+    const auto res_wb{cppxls::xlsx::open_xlsx_owned(
+        std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::eFull, {})};
+    if (!res_wb) {
+      std::println("empty PartName as {}: open failed: {}", kstr_label,
+                   res_wb.error().str_message);
+      b_ok = false;
+    } else {
+      const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(*res_wb, 0)};
+      const cppxls::core::Cell* p{res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
+      if (res_wb->vec_sheets.size() != 1 || p == nullptr ||
+          cppxls::core::cell_text(*res_wb, *p).str_value != "1") {
+        std::println("empty PartName as {}: sheet cells wrong", kstr_label);
+        b_ok = false;
+      }
+    }
+    auto res_stream{
+        cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_pkg}, {})};
+    if (!res_stream) {
+      std::println("empty PartName as {}: seq open failed: {}", kstr_label,
+                   res_stream.error().str_message);
+      b_ok = false;
+    } else {
+      const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res_stream)};
+      const auto res_cell{cppxls::xlsx::seq_cell_next(*res_stream)};
+      if (!res_sheet || !*res_sheet || **res_sheet != "Sheet1" || !res_cell ||
+          !*res_cell || (*res_cell)->fp8_value != 1.0) {
+        std::println("empty PartName as {}: seq cells wrong", kstr_label);
+        b_ok = false;
+      }
+    }
+  }
+  return b_ok ? 0 : 1;
+}
+
+struct PctPartRow {
+  std::string_view str_target{};
+  std::string_view str_part_name{};
+  std::string_view str_entry{};
+};
+
+constexpr auto karr_pct_rows{std::to_array<PctPartRow>({
+    {"worksheets/%73heet%31.xml", "/xl/worksheets/sheet%31.xml",
+     "xl/worksheets/sheet1.xml"},
+    {"/xl/worksheets/sheet%5F2.xml", "/xl/worksheets/sheet_2.xml",
+     "xl/worksheets/sheet_2.xml"},
+    {"worksheets/../worksheets/sheet%7e3.xml", "/xl/worksheets/sheet%7E3.xml",
+     "xl/worksheets/sheet~3.xml"},
+    {"worksheets/sheet%GG4.xml", "/xl/worksheets/sheet%GG4.xml",
+     "xl/worksheets/sheet%GG4.xml"},
+    {"worksheets/sheet5%", "/xl/worksheets/sheet5%", "xl/worksheets/sheet5%"},
+    {"worksheets/sheet%7", "/xl/worksheets/sheet%7", "xl/worksheets/sheet%7"},
+})};
+
+auto case_xlsx_percent_part() -> int {
+  const std::string str_head{
+      "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"};
+  const std::string str_ns_main{
+      "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\""};
+  const std::string str_ns_r{
+      "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/"
+      "relationships\""};
+  const std::string str_ns_pkg{
+      "http://schemas.openxmlformats.org/package/2006/relationships"};
+  const std::string str_type_sheet{
+      "application/vnd.openxmlformats-officedocument.spreadsheetml."
+      "worksheet+xml"};
+  std::string str_types{
+      str_head +
+      "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/"
+      "content-types\">"
+      "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+      "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/"
+      "vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>"};
+  std::string str_workbook{str_head + "<workbook " + str_ns_main + " " +
+                           str_ns_r + "><sheets>"};
+  std::string str_rels{str_head + "<Relationships xmlns=\"" + str_ns_pkg +
+                       "\">"};
+  std::vector<ZipSpec> vec_zip;
+  for (std::size_t st_i{0}; st_i < karr_pct_rows.size(); ++st_i) {
+    const PctPartRow& row{karr_pct_rows[st_i]};
+    const char kchr_no{static_cast<char>('1' + st_i)};
+    str_types += "<Override PartName=\"" + std::string{row.str_part_name} +
+                 "\" ContentType=\"" + str_type_sheet + "\"/>";
+    str_workbook += std::string{"<sheet name=\"S"} + kchr_no +
+                    "\" sheetId=\"" + kchr_no + "\" r:id=\"rId" + kchr_no +
+                    "\"/>";
+    str_rels += std::string{"<Relationship Id=\"rId"} + kchr_no +
+                "\" Type=\"http://schemas.openxmlformats.org/"
+                "officeDocument/2006/relationships/worksheet\" Target=\"" +
+                std::string{row.str_target} + "\"/>";
+    vec_zip.push_back(ZipSpec{
+        std::string{row.str_entry},
+        str_head + "<worksheet " + str_ns_main +
+            "><sheetData><row r=\"1\"><c r=\"A1\"><v>" + kchr_no +
+            "</v></c></row></sheetData></worksheet>",
+        0, false});
+  }
+  str_types += "</Types>";
+  str_workbook += "</sheets></workbook>";
+  str_rels += "</Relationships>";
+  vec_zip.push_back(ZipSpec{"[Content_Types].xml", str_types, 0, false});
+  vec_zip.push_back(ZipSpec{"xl/workbook.xml", str_workbook, 0, false});
+  vec_zip.push_back(
+      ZipSpec{"xl/_rels/workbook.xml.rels", str_rels, 0, false});
+  const std::vector<std::byte> vec_pkg{make_zip(vec_zip)};
+  bool b_ok{true};
+  auto res_wb{cppxls::xlsx::open_xlsx_owned(
+      std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::eFull, {})};
+  if (!res_wb) {
+    std::println("percent part: open failed: {}",
+                 res_wb.error().str_message);
+    return 1;
+  }
+  if (res_wb->vec_sheets.size() != karr_pct_rows.size()) {
+    std::println("percent part: sheet count {} want {}",
+                 res_wb->vec_sheets.size(), karr_pct_rows.size());
+    b_ok = false;
+  }
+  for (std::size_t st_i{0};
+       b_ok && st_i < std::min(res_wb->vec_sheets.size(), karr_pct_rows.size());
+       ++st_i) {
+    const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(*res_wb, st_i)};
+    const cppxls::core::Cell* p{res_ws ? sheet_cell(*res_ws, 0, 0) : nullptr};
+    const std::string str_want(1, static_cast<char>('1' + st_i));
+    if (res_wb->vec_sheets[st_i].str_name != "S" + str_want || p == nullptr ||
+        cppxls::core::cell_text(*res_wb, *p).str_value != str_want) {
+      std::println("percent part: full pipeline sheet {} wrong", st_i);
+      b_ok = false;
+    }
+  }
+  auto res_stream{
+      cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_pkg}, {})};
+  if (!res_stream) {
+    std::println("percent part: seq open failed: {}",
+                 res_stream.error().str_message);
+    return 1;
+  }
+  for (std::size_t st_i{0}; st_i < karr_pct_rows.size(); ++st_i) {
+    const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res_stream)};
+    const auto res_cell{cppxls::xlsx::seq_cell_next(*res_stream)};
+    const std::string str_want(1, static_cast<char>('1' + st_i));
+    if (!res_sheet || !*res_sheet || **res_sheet != "S" + str_want ||
+        !res_cell || !*res_cell ||
+        (*res_cell)->fp8_value != static_cast<double>(st_i + 1)) {
+      std::println("percent part: seq sheet {} wrong", st_i);
+      b_ok = false;
+    }
+  }
+  const auto res_end{cppxls::xlsx::seq_sheet_next(*res_stream)};
+  if (!res_end || *res_end) {
+    std::println("percent part: seq did not end");
+    b_ok = false;
+  }
+  return b_ok ? 0 : 1;
+}
+
+auto case_xlsx_err_table() -> int {
+  constexpr auto karr_errs{
+      std::to_array<std::pair<std::string_view, cppxls::core::CellErr>>({
+          {"#NULL!", cppxls::core::CellErr::kNull},
+          {"#DIV/0!", cppxls::core::CellErr::kDiv0},
+          {"#VALUE!", cppxls::core::CellErr::kValue},
+          {"#REF!", cppxls::core::CellErr::kRef},
+          {"#NAME?", cppxls::core::CellErr::kName},
+          {"#NUM!", cppxls::core::CellErr::kNum},
+          {"#N/A", cppxls::core::CellErr::kNA},
+          {"#GETTING_DATA", cppxls::core::CellErr::kGettingData},
+      })};
+  const auto fn_cell_xml{
+      [](std::size_t st_i, std::string_view kstr_err) -> std::string {
+    return std::string{"<c r=\""} + static_cast<char>('A' + st_i) +
+           "1\" t=\"e\"><v>" + std::string{kstr_err} + "</v></c>";
+  }};
+  const auto fn_check_full{
+      [&](const std::vector<std::byte>& vec_pkg,
+          std::string_view kstr_tag) -> bool {
+    auto res_wb{cppxls::xlsx::open_xlsx_owned(
+        std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::eFull, {})};
+    if (!res_wb) {
+      std::println("err table {}: open failed: {}", kstr_tag,
+                   res_wb.error().str_message);
+      return false;
+    }
+    const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(*res_wb, 0)};
+    bool b_row{res_ws.has_value()};
+    for (std::size_t st_i{0}; st_i < karr_errs.size(); ++st_i) {
+      const cppxls::core::Cell* p{res_ws ? sheet_cell(*res_ws, 0, st_i)
+                                         : nullptr};
+      if (p == nullptr || !p->b_err ||
+          p->e_errcode != karr_errs[st_i].second ||
+          cppxls::core::cell_text(*res_wb, *p).str_value != "#ERR") {
+        std::println("err table {}: full pipeline col {} wrong", kstr_tag,
+                     st_i);
+        b_row = false;
+      }
+    }
+    return b_row;
+  }};
+  const auto fn_check_seq{
+      [&](const std::vector<std::byte>& vec_pkg,
+          std::string_view kstr_tag) -> bool {
+    auto res_stream{
+        cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_pkg}, {})};
+    if (!res_stream) {
+      std::println("err table {}: seq open failed: {}", kstr_tag,
+                   res_stream.error().str_message);
+      return false;
+    }
+    const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res_stream)};
+    if (!res_sheet || !*res_sheet) {
+      std::println("err table {}: seq sheet missing", kstr_tag);
+      return false;
+    }
+    bool b_row{true};
+    for (std::size_t st_i{0}; st_i < karr_errs.size(); ++st_i) {
+      const auto res_cell{cppxls::xlsx::seq_cell_next(*res_stream)};
+      if (!res_cell || !*res_cell || (*res_cell)->u4_col != st_i ||
+          !(*res_cell)->b_err ||
+          (*res_cell)->e_errcode != karr_errs[st_i].second) {
+        std::println("err table {}: seq col {} wrong", kstr_tag, st_i);
+        b_row = false;
+      }
+    }
+    return b_row;
+  }};
+  std::string str_row{"<row r=\"1\">"};
+  for (std::size_t st_i{0}; st_i < karr_errs.size(); ++st_i) {
+    str_row += fn_cell_xml(st_i, karr_errs[st_i].first);
+  }
+  XlsxSpec spec;
+  spec.str_sheet1 = "<sheetData>" + str_row + "</row></sheetData>";
+  const std::vector<std::byte> vec_pkg{make_xlsx(spec)};
+  cppxls::xlsx::WriteWorkbook wb;
+  cppxls::xlsx::WriteSheet sheet;
+  sheet.str_name = "E";
+  for (std::size_t st_i{0}; st_i < karr_errs.size(); ++st_i) {
+    cppxls::xlsx::WriteCell cell;
+    cell.u4_row = 0;
+    cell.u4_col = static_cast<std::uint32_t>(st_i);
+    cell.e_kind = cppxls::xlsx::WriteKind::eError;
+    cell.e_errcode = karr_errs[st_i].second;
+    sheet.vec_cells.push_back(cell);
+  }
+  wb.vec_sheets.push_back(std::move(sheet));
+  const auto res_bytes{cppxls::xlsx::write_workbook_bytes(wb)};
+  if (!res_bytes) {
+    std::println("err table: write failed: {}",
+                 res_bytes.error().str_message);
+    return 1;
+  }
+  const std::vector<std::byte> vec_written{*res_bytes};
+  std::string str_part;
+  bool b_ok{false};
+  auto res_zip{cppxls::xlsx::zip_open_owned(
+      std::vector<std::byte>{vec_written})};
+  if (res_zip) {
+    const auto res_part{
+        cppxls::xlsx::zip_read_named(*res_zip, "xl/worksheets/sheet1.xml")};
+    if (res_part) {
+      str_part.assign(reinterpret_cast<const char*>(res_part->data()),
+                      res_part->size());
+      b_ok = true;
+    }
+  }
+  if (!b_ok) {
+    std::println("err table: written sheet part unreadable");
+  }
+  for (std::size_t st_i{0}; b_ok && st_i < karr_errs.size(); ++st_i) {
+    if (str_part.find(fn_cell_xml(st_i, karr_errs[st_i].first)) ==
+        std::string::npos) {
+      std::println("err table: written col {} lacks {}", st_i,
+                   karr_errs[st_i].first);
+      b_ok = false;
+    }
+  }
+  b_ok = fn_check_full(vec_pkg, "read") && b_ok;
+  b_ok = fn_check_seq(vec_pkg, "read") && b_ok;
+  b_ok = fn_check_full(vec_written, "roundtrip") && b_ok;
+  b_ok = fn_check_seq(vec_written, "roundtrip") && b_ok;
+  return b_ok ? 0 : 1;
+}
+
 auto case_xlsx_workbook_move() -> int {
   static_assert(!std::is_copy_constructible_v<cppxls::core::Workbook>);
   static_assert(!std::is_copy_assignable_v<cppxls::core::Workbook>);
@@ -8069,7 +8421,7 @@ auto case_xls_parse_no_dispatch() -> int {
   }
   if (res_xls.error().u1_code != cppxls::core::ErrorCode::kParse) {
     std::println("xls entry on an xlsx workbook: {} [{}]",
-                 cppxls::core::to_string(res_xls.error().u1_code),
+                 cppxls::core::error_text(res_xls.error().u1_code),
                  res_xls.error().str_message);
     return 1;
   }
@@ -8872,11 +9224,11 @@ auto case_xlsx_seq_part_missing() -> int {
       return {true, std::string{}};
     }
     return {false,
-            std::string{cppxls::core::to_string(res_in.error().u1_code)} +
+            std::string{cppxls::core::error_text(res_in.error().u1_code)} +
                 " " + res_in.error().str_message};
   }};
   const std::string str_code{
-      cppxls::core::to_string(cppxls::core::ErrorCode::kStreamNotFound)};
+      cppxls::core::error_text(cppxls::core::ErrorCode::kStreamNotFound)};
   const std::filesystem::path pth{"xlsx_seq_missing.tmp"};
   bool b_ok{true};
   const std::vector<std::byte> vec_full{make_xlsx(XlsxSpec{})};
@@ -9138,7 +9490,7 @@ auto case_write_row_limit() -> int {
       if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
         std::println("mode {}: {} accepted (code {})", str_mode, str_what,
                      res ? std::string{"ok"}
-                         : std::string{cppxls::core::to_string(
+                         : std::string{cppxls::core::error_text(
                                res.error().u1_code)});
         return false;
       }
@@ -9261,7 +9613,7 @@ auto case_write_utf8_gates() -> int {
       std::println("mode {}: {} sample {} accepted (code {})", str_mode,
                    str_what, st_sample,
                    res ? std::string{"ok"}
-                       : std::string{cppxls::core::to_string(
+                       : std::string{cppxls::core::error_text(
                              res.error().u1_code)});
       return false;
     }
@@ -9538,7 +9890,7 @@ auto case_write_sheet_name_case_dup() -> int {
       std::println("case-duplicate names [{}] [{}] accepted (code {})", kstr_a,
                    kstr_b,
                    res ? std::string{"ok"}
-                       : std::string{cppxls::core::to_string(
+                       : std::string{cppxls::core::error_text(
                              res.error().u1_code)});
       return 1;
     }
@@ -9614,8 +9966,8 @@ auto case_crypt_pw_length_codes() -> int {
         *res_enc, cppxls::core::OpenMode::eFull, kstr_pw)};
     if (fn_code(res) != e_want) {
       std::println("{}: code {} want {}", kstr_what,
-                   cppxls::core::to_string(fn_code(res)),
-                   cppxls::core::to_string(e_want));
+                   cppxls::core::error_text(fn_code(res)),
+                   cppxls::core::error_text(e_want));
       return 1;
     }
   }
@@ -9652,8 +10004,8 @@ auto case_crypt_pw_length_codes() -> int {
         vec_xor, std::optional<std::u16string_view>{kstr16_pw})};
     if (fn_code(res) != e_want) {
       std::println("xor {} units: code {} want {}", kst_units,
-                   cppxls::core::to_string(fn_code(res)),
-                   cppxls::core::to_string(e_want));
+                   cppxls::core::error_text(fn_code(res)),
+                   cppxls::core::error_text(e_want));
       return 1;
     }
   }
@@ -9672,9 +10024,9 @@ auto case_crypt_pw_length_codes() -> int {
         fn_code(res_cjk) != cppxls::core::ErrorCode::kInvalid ||
         fn_code(res_empty) != cppxls::core::ErrorCode::kInvalid) {
       std::println("mode {}: write password length codes {} {} {}", str_mode,
-                   cppxls::core::to_string(fn_code(res_long)),
-                   cppxls::core::to_string(fn_code(res_cjk)),
-                   cppxls::core::to_string(fn_code(res_empty)));
+                   cppxls::core::error_text(fn_code(res_long)),
+                   cppxls::core::error_text(fn_code(res_cjk)),
+                   cppxls::core::error_text(fn_code(res_empty)));
       return 1;
     }
     const std::string str_pw_255{str_cjk.substr(0, 255 * 3)};
@@ -9703,7 +10055,7 @@ auto case_crypt_pw_length_codes() -> int {
   if (fn_code(res_file) != cppxls::core::ErrorCode::kInvalid ||
       std::filesystem::exists(pth)) {
     std::println("file overload 256-unit password: code {} exists {}",
-                 cppxls::core::to_string(fn_code(res_file)),
+                 cppxls::core::error_text(fn_code(res_file)),
                  std::filesystem::exists(pth));
     return 1;
   }
@@ -9727,7 +10079,7 @@ auto case_write_font_empty_index() -> int {
     if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
       std::println("empty font table accepted index {} (code {})", ku2_font,
                    res ? std::string{"ok"}
-                       : std::string{cppxls::core::to_string(
+                       : std::string{cppxls::core::error_text(
                              res.error().u1_code)});
       return 1;
     }
@@ -9840,7 +10192,7 @@ auto case_write_col_limit() -> int {
       if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
         std::println("mode {}: {} accepted (code {})", str_mode, str_what,
                      res ? std::string{"ok"}
-                         : std::string{cppxls::core::to_string(
+                         : std::string{cppxls::core::error_text(
                                res.error().u1_code)});
         return false;
       }
@@ -9968,7 +10320,7 @@ auto case_write_formula_utf8() -> int {
         std::println("mode {}: formula sample {} accepted (code {})", str_mode,
                      st_bad,
                      res ? std::string{"ok"}
-                         : std::string{cppxls::core::to_string(
+                         : std::string{cppxls::core::error_text(
                                res.error().u1_code)});
         return 1;
       }
@@ -10026,8 +10378,8 @@ auto case_crypt_read_pw_utf8() -> int {
                         std::size_t st_sample) -> bool {
     if (e_got != e_want) {
       std::println("sample {} {}: code {} want {}", st_sample, str_what,
-                   cppxls::core::to_string(e_got),
-                   cppxls::core::to_string(e_want));
+                   cppxls::core::error_text(e_got),
+                   cppxls::core::error_text(e_want));
       return false;
     }
     return true;
@@ -10258,8 +10610,8 @@ auto fn_xlsx_open_samples_remove(const XlsxOpenSamples& samples) -> void {
     -> bool {
   if (e_got != e_want) {
     std::println("{}: code {} want {}", str_what,
-                 cppxls::core::to_string(e_got),
-                 cppxls::core::to_string(e_want));
+                 cppxls::core::error_text(e_got),
+                 cppxls::core::error_text(e_want));
     return false;
   }
   return true;
@@ -10673,8 +11025,8 @@ constexpr std::size_t kStNestingDeep{4096};
                                     cppxls::core::ErrorCode e_want) -> bool {
   if (probe.e_code != e_want) {
     std::println(std::cerr, "{}: code {} want {}", str_what,
-                 cppxls::core::to_string(probe.e_code),
-                 cppxls::core::to_string(e_want));
+                 cppxls::core::error_text(probe.e_code),
+                 cppxls::core::error_text(e_want));
     return false;
   }
   if (probe.e_code == cppxls::core::ErrorCode::kOk &&
@@ -10821,8 +11173,8 @@ auto case_xml_scan_conformance() -> int {
       }
       if (trace.e_code != cppxls::core::ErrorCode::kParse) {
         std::println(std::cerr, "{}: code {} want {}", str_what,
-                     cppxls::core::to_string(trace.e_code),
-                     cppxls::core::to_string(cppxls::core::ErrorCode::kParse));
+                     cppxls::core::error_text(trace.e_code),
+                     cppxls::core::error_text(cppxls::core::ErrorCode::kParse));
         return false;
       }
       return true;
@@ -10830,7 +11182,7 @@ auto case_xml_scan_conformance() -> int {
     if (trace.e_code != cppxls::core::ErrorCode::kOk ||
         trace.str_trace != str_want) {
       std::println(std::cerr, "{}: code {} trace [{}] want [{}]", str_what,
-                   cppxls::core::to_string(trace.e_code), trace.str_trace,
+                   cppxls::core::error_text(trace.e_code), trace.str_trace,
                    str_want);
       return false;
     }
@@ -10997,8 +11349,8 @@ auto case_xml_scan_conformance() -> int {
     }
     if (trace.e_code != cppxls::core::ErrorCode::kParse) {
       std::println(std::cerr, "{}: code {} want {}", str_what,
-                   cppxls::core::to_string(trace.e_code),
-                   cppxls::core::to_string(cppxls::core::ErrorCode::kParse));
+                   cppxls::core::error_text(trace.e_code),
+                   cppxls::core::error_text(cppxls::core::ErrorCode::kParse));
       return false;
     }
     return true;
@@ -11006,7 +11358,7 @@ auto case_xml_scan_conformance() -> int {
   if (trace.e_code != cppxls::core::ErrorCode::kOk ||
       trace.str_trace != str_want) {
     std::println(std::cerr, "{}: code {} trace [{}] want [{}]", str_what,
-                 cppxls::core::to_string(trace.e_code), trace.str_trace,
+                 cppxls::core::error_text(trace.e_code), trace.str_trace,
                  str_want);
     return false;
   }
@@ -11243,7 +11595,17 @@ auto case_xlsx_read_semantics() -> int {
       for (std::size_t st_i{0}; st_i < karr_col_flag_rows.size(); ++st_i) {
         const cppxls::core::ColInfoRec& info{res_ws->vec_colinfo[st_i]};
         const std::uint16_t ku2_want{karr_col_flag_rows[st_i].u2_want};
-        if (info.e_flags != static_cast<cppxls::core::ColFlags>(ku2_want)) {
+        const cppxls::core::ColFlags ke_want{
+            static_cast<cppxls::core::ColFlags>(ku2_want)};
+        cppxls::core::ColFlags e_mask{
+            cppxls::core::ColFlags::kHidden | cppxls::core::ColFlags::kBestFit};
+        e_mask &= info.e_flags;
+        if (info.e_flags != ke_want ||
+            (info.e_flags & cppxls::core::ColFlags::kHidden) !=
+                static_cast<cppxls::core::ColFlags>(ku2_want & 0x0001) ||
+            (info.e_flags | cppxls::core::ColFlags::kUserSet) !=
+                static_cast<cppxls::core::ColFlags>(ku2_want | 0x0002) ||
+            e_mask != static_cast<cppxls::core::ColFlags>(ku2_want & 0x0005)) {
           std::println(std::cerr,
                        "full mode {} col flags {}: got {:#06x} want {:#06x}",
                        kstr_mode, karr_col_flag_rows[st_i].str_label,
@@ -11410,7 +11772,7 @@ auto case_xlsx_read_semantics() -> int {
       if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
         const std::string_view kstr_code{
             res ? std::string_view{"no error"}
-                : cppxls::core::to_string(res.error().u1_code)};
+                : cppxls::core::error_text(res.error().u1_code)};
         std::println(std::cerr, "full mode {} unclosed rPh: code {}", kstr_mode,
                      kstr_code);
         b_ok = false;
@@ -11420,7 +11782,7 @@ auto case_xlsx_read_semantics() -> int {
     if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
       const std::string_view kstr_code{
           res ? std::string_view{"no error"}
-              : cppxls::core::to_string(res.error().u1_code)};
+              : cppxls::core::error_text(res.error().u1_code)};
       std::println(std::cerr, "seq unclosed rPh: code {}", kstr_code);
       b_ok = false;
     }
@@ -12204,6 +12566,18 @@ auto run_case(std::string_view str_case) -> int {
   }
   if (str_case == "xls_parse_no_dispatch") {
     return case_xls_parse_no_dispatch();
+  }
+  if (str_case == "xls_worksheet_bad_idx") {
+    return case_xls_worksheet_bad_idx();
+  }
+  if (str_case == "xlsx_empty_part_name") {
+    return case_xlsx_empty_part_name();
+  }
+  if (str_case == "xlsx_percent_part") {
+    return case_xlsx_percent_part();
+  }
+  if (str_case == "xlsx_err_table") {
+    return case_xlsx_err_table();
   }
   std::println("unknown case: {}", str_case);
   return 2;

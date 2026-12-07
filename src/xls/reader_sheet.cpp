@@ -27,34 +27,42 @@ auto fn_src_collect(StrSource& src, std::size_t st_n)
   return vec_out;
 }
 
-struct SpliceRgce {
-  std::vector<std::byte> vec_rgce{};
-  std::span<const std::byte> sp_tail{};
+struct RgceSegment {
+  std::span<const std::byte> sp_rgce{};
+  std::span<const std::byte> sp_arr{};
   std::size_t st_next{0};
 };
 
-auto fn_splice_rgce(RecCursor& cur, std::span<const std::byte> sp_stream,
-                    std::span<const std::byte> sp_body, std::size_t st_off,
-                    std::uint32_t u4_count) -> std::optional<SpliceRgce> {
+[[nodiscard]] auto fn_rgce_segment(RecCursor& cur,
+                                   std::span<const std::byte> sp_stream,
+                                   std::span<const std::byte> sp_body,
+                                   std::size_t st_head, std::uint32_t u4_count,
+                                   std::vector<std::byte>& vec_store)
+    -> std::optional<RgceSegment> {
+  if (st_head + std::size_t{u4_count} <= sp_body.size()) {
+    return RgceSegment{.sp_rgce = sp_body.subspan(st_head, u4_count),
+                       .sp_arr =
+                           sp_body.subspan(st_head + std::size_t{u4_count}),
+                       .st_next = cur.st_pos};
+  }
   StrSource src{.sp_stream = sp_stream,
                 .st_next = cur.st_pos,
                 .sp_cur = sp_body,
-                .st_pos = st_off,
+                .st_pos = st_head,
                 .b_unicode = false,
                 .b_bad = false,
                 .b_chars = false};
-  SpliceRgce out;
-  out.vec_rgce.reserve(u4_count);
-  while (out.vec_rgce.size() < u4_count) {
+  vec_store.reserve(u4_count);
+  while (vec_store.size() < u4_count) {
     const auto o_byte{src_get_u8(src)};
     if (!o_byte) {
       return std::nullopt;
     }
-    out.vec_rgce.push_back(static_cast<std::byte>(*o_byte));
+    vec_store.push_back(static_cast<std::byte>(*o_byte));
   }
-  out.sp_tail = src.sp_cur.subspan(src.st_pos);
-  out.st_next = src.st_next;
-  return out;
+  return RgceSegment{.sp_rgce = vec_store,
+                     .sp_arr = src.sp_cur.subspan(src.st_pos),
+                     .st_next = src.st_next};
 }
 
 [[nodiscard]] auto rk_to_double(std::uint32_t u4_rk) -> double {
@@ -232,18 +240,19 @@ auto fn_sheet_touch_cell(SheetState& sh, core::Record e_id,
   }
 }
 
-auto fn_sheet_label_text(SheetState& sh, std::span<const std::byte> sp,
-                         core::Cell& cell) -> void {
-  const std::uint16_t ku2_cch{u2_at(sp, 6)};
+auto fn_sheet_cell_text(SheetState& sh, std::span<const std::byte> sp,
+                        std::size_t st_cch_off, std::size_t st_off,
+                        core::Cell& cell) -> void {
+  const std::uint16_t ku2_cch{u2_at(sp, st_cch_off)};
   if (sh.wb.b_biff5) {
-    if (sp.size() >= 8 + std::size_t{ku2_cch}) {
+    if (sp.size() >= st_off + std::size_t{ku2_cch}) {
       cell.opt_str = core::decode_8bit_span(
-          sp.subspan(8, ku2_cch), sh.wb.u2_codepage);
+          sp.subspan(st_off, ku2_cch), sh.wb.u2_codepage);
     } else {
       StrSource src{.sp_stream = sh.sp_stream,
                     .st_next = sh.cur.st_pos,
                     .sp_cur = sp,
-                    .st_pos = 8,
+                    .st_pos = st_off,
                     .b_unicode = false,
                     .b_bad = false,
                     .b_chars = false};
@@ -254,28 +263,28 @@ auto fn_sheet_label_text(SheetState& sh, std::span<const std::byte> sp,
         sh.cur.st_pos = src.st_next;
       }
     }
-  } else if (sp.size() < 9) {
+  } else if (sp.size() < st_off + 1) {
     if (ku2_cch == 0) {
       cell.opt_str = std::string{};
     }
   } else {
-    const std::uint8_t ku1_flags{u1_at(sp, 8)};
+    const std::uint8_t ku1_flags{u1_at(sp, st_off)};
     const std::size_t kst_chars{
         (ku1_flags & 0x01) != 0
             ? std::size_t{ku2_cch} * 2
             : std::size_t{ku2_cch}};
-    if (sp.size() >= 9 + kst_chars) {
+    if (sp.size() >= st_off + 1 + kst_chars) {
       cell.opt_str =
           (ku1_flags & 0x01) != 0
               ? core::decode_utf16_span(
-                    sp.subspan(9, kst_chars))
+                    sp.subspan(st_off + 1, kst_chars))
               : core::decode_latin1_span(
-                    sp.subspan(9, kst_chars));
+                    sp.subspan(st_off + 1, kst_chars));
     } else {
       StrSource src{.sp_stream = sh.sp_stream,
                     .st_next = sh.cur.st_pos,
                     .sp_cur = sp,
-                    .st_pos = 9,
+                    .st_pos = st_off + 1,
                     .b_unicode = (ku1_flags & 0x01) != 0,
                     .b_bad = false,
                     .b_chars = true};
@@ -297,23 +306,15 @@ auto fn_sheet_formula_rpn(SheetState& sh, std::span<const std::byte> sp,
       sp.size() >= 22 ? static_cast<std::uint32_t>(u2_at(sp, 20))
                       : 0U};
   if (ku4_cce > 0 && sp.size() >= 22) {
-    std::optional<SpliceRgce> o_splice{};
-    std::span<const std::byte> sp_rgce{};
-    std::span<const std::byte> sp_arr{};
-    if (sp.size() - 22 >= ku4_cce) {
-      sp_rgce = sp.subspan(22, ku4_cce);
-      sp_arr = sp.subspan(22 + std::size_t{ku4_cce});
-    } else {
-      o_splice = fn_splice_rgce(sh.cur, sh.sp_stream, sp, 22, ku4_cce);
-      if (!o_splice) {
-        return;
-      }
-      sp_rgce = o_splice->vec_rgce;
-      sp_arr = o_splice->sp_tail;
-      sh.cur.st_pos = o_splice->st_next;
+    std::vector<std::byte> vec_store{};
+    const auto o_seg{
+        fn_rgce_segment(sh.cur, sh.sp_stream, sp, 22, ku4_cce, vec_store)};
+    if (!o_seg) {
+      return;
     }
+    sh.cur.st_pos = o_seg->st_next;
     const auto o_dec{formula::decode_rpn(
-        sp_rgce, u4_row, u4_col, sh.wb.b_biff5, sp_arr,
+        o_seg->sp_rgce, u4_row, u4_col, sh.wb.b_biff5, o_seg->sp_arr,
         sh.wb.u2_codepage)};
     if (o_dec) {
       if (o_dec->b_shared) {
@@ -366,136 +367,31 @@ auto fn_sheet_on_formula(SheetState& sh, std::span<const std::byte> sp)
   }
 }
 
-auto fn_sheet_on_sharedfmla(SheetState& sh, std::span<const std::byte> sp)
-    -> void {
-  if (sp.size() >= 10) {
+auto fn_sheet_on_shareddef(SheetState& sh, std::span<const std::byte> sp,
+                           std::size_t st_head, std::size_t st_cce_off,
+                           bool b_shift) -> void {
+  if (sp.size() >= st_head) {
     const std::uint16_t ku2_r1{u2_at(sp, 0)};
     const std::uint16_t ku2_c1{u1_at(sp, 4)};
-    const std::uint32_t ku4_cce{u2_at(sp, 8)};
+    const std::uint32_t ku4_cce{u2_at(sp, st_cce_off)};
     if (ku4_cce > 0) {
-      std::optional<SpliceRgce> o_splice{};
-      std::span<const std::byte> sp_rgce{};
-      std::span<const std::byte> sp_arr{};
-      if (10 + std::size_t{ku4_cce} <= sp.size()) {
-        sp_rgce = sp.subspan(10, ku4_cce);
-        sp_arr = sp.subspan(10 + std::size_t{ku4_cce});
-      } else {
-        o_splice = fn_splice_rgce(sh.cur, sh.sp_stream, sp, 10, ku4_cce);
-        if (o_splice) {
-          sp_rgce = o_splice->vec_rgce;
-          sp_arr = o_splice->sp_tail;
-          sh.cur.st_pos = o_splice->st_next;
-        }
+      std::vector<std::byte> vec_store{};
+      const auto o_seg{fn_rgce_segment(sh.cur, sh.sp_stream, sp, st_head,
+                                       ku4_cce, vec_store)};
+      if (!o_seg) {
+        return;
       }
-      if (!sp_rgce.empty()) {
-        const auto o_dec{formula::decode_rpn(
-            sp_rgce, ku2_r1, ku2_c1, sh.wb.b_biff5, sp_arr,
-            sh.wb.u2_codepage)};
-        if (o_dec && !o_dec->str_formula.empty()) {
-          SharedDef def;
-          def.b_shift = true;
-          def.str_template = std::move(o_dec->str_formula);
-          def.vec_rgce.assign(sp_rgce.begin(), sp_rgce.end());
-          def.vec_tail.assign(sp_arr.begin(), sp_arr.end());
-          sh.map_shared[fn_shared_key(ku2_r1, ku2_c1)] = std::move(def);
-        }
-      }
-    }
-  }
-}
-
-auto fn_sheet_on_array(SheetState& sh, std::span<const std::byte> sp)
-    -> void {
-  if (sp.size() >= 14) {
-    const std::uint16_t ku2_r1{u2_at(sp, 0)};
-    const std::uint16_t ku2_c1{u1_at(sp, 4)};
-    const std::uint32_t ku4_cce{u2_at(sp, 12)};
-    if (ku4_cce > 0) {
-      std::optional<SpliceRgce> o_splice{};
-      std::span<const std::byte> sp_rgce{};
-      std::span<const std::byte> sp_arr{};
-      if (14 + std::size_t{ku4_cce} <= sp.size()) {
-        sp_rgce = sp.subspan(14, ku4_cce);
-        sp_arr = sp.subspan(14 + std::size_t{ku4_cce});
-      } else {
-        o_splice = fn_splice_rgce(sh.cur, sh.sp_stream, sp, 14, ku4_cce);
-        if (o_splice) {
-          sp_rgce = o_splice->vec_rgce;
-          sp_arr = o_splice->sp_tail;
-          sh.cur.st_pos = o_splice->st_next;
-        }
-      }
-      if (!sp_rgce.empty()) {
-        const auto o_dec{formula::decode_rpn(
-            sp_rgce, ku2_r1, ku2_c1, sh.wb.b_biff5, sp_arr,
-            sh.wb.u2_codepage)};
-        if (o_dec && !o_dec->str_formula.empty()) {
-          SharedDef def;
-          def.b_shift = false;
-          def.str_template = std::move(o_dec->str_formula);
-          def.vec_rgce.assign(sp_rgce.begin(), sp_rgce.end());
-          def.vec_tail.assign(sp_arr.begin(), sp_arr.end());
-          sh.map_shared[fn_shared_key(ku2_r1, ku2_c1)] = std::move(def);
-        }
-      }
-    }
-  }
-}
-
-auto fn_sheet_string_text(SheetState& sh, std::span<const std::byte> sp,
-                          core::Cell& cell) -> void {
-  const std::uint16_t ku2_cch{u2_at(sp, 0)};
-  if (sh.wb.b_biff5) {
-    if (sp.size() >= 2 + std::size_t{ku2_cch}) {
-      cell.opt_str = core::decode_8bit_span(
-          sp.subspan(2, ku2_cch), sh.wb.u2_codepage);
-    } else {
-      StrSource src{.sp_stream = sh.sp_stream,
-                    .st_next = sh.cur.st_pos,
-                    .sp_cur = sp,
-                    .st_pos = 2,
-                    .b_unicode = false,
-                    .b_bad = false,
-                    .b_chars = false};
-      const std::vector<std::byte> vec_raw{
-          fn_src_collect(src, ku2_cch)};
-      if (!src.b_bad && vec_raw.size() == ku2_cch) {
-        cell.opt_str =
-            core::decode_8bit_span(vec_raw, sh.wb.u2_codepage);
-        sh.cur.st_pos = src.st_next;
-      }
-    }
-  } else if (sp.size() < 3) {
-    if (ku2_cch == 0) {
-      cell.opt_str = std::string{};
-    }
-  } else {
-    const std::uint8_t ku1_flags{u1_at(sp, 2)};
-    const std::size_t kst_chars{
-        (ku1_flags & 0x01) != 0
-            ? std::size_t{ku2_cch} * 2
-            : std::size_t{ku2_cch}};
-    if (sp.size() >= 3 + kst_chars) {
-      cell.opt_str =
-          (ku1_flags & 0x01) != 0
-              ? core::decode_utf16_span(
-                    sp.subspan(3, kst_chars))
-              : core::decode_latin1_span(
-                    sp.subspan(3, kst_chars));
-    } else {
-      StrSource src{.sp_stream = sh.sp_stream,
-                    .st_next = sh.cur.st_pos,
-                    .sp_cur = sp,
-                    .st_pos = 3,
-                    .b_unicode = (ku1_flags & 0x01) != 0,
-                    .b_bad = false,
-                    .b_chars = true};
-      const std::string str_out{read_xl_string(
-          src, ku2_cch,
-          static_cast<std::uint8_t>(ku1_flags & 0x01))};
-      if (!src.b_bad) {
-        cell.opt_str = str_out;
-        sh.cur.st_pos = src.st_next;
+      sh.cur.st_pos = o_seg->st_next;
+      const auto o_dec{formula::decode_rpn(
+          o_seg->sp_rgce, ku2_r1, ku2_c1, sh.wb.b_biff5, o_seg->sp_arr,
+          sh.wb.u2_codepage)};
+      if (o_dec && !o_dec->str_formula.empty()) {
+        SharedDef def;
+        def.b_shift = b_shift;
+        def.str_template = std::move(o_dec->str_formula);
+        def.vec_rgce.assign(o_seg->sp_rgce.begin(), o_seg->sp_rgce.end());
+        def.vec_tail.assign(o_seg->sp_arr.begin(), o_seg->sp_arr.end());
+        sh.map_shared[fn_shared_key(ku2_r1, ku2_c1)] = std::move(def);
       }
     }
   }
@@ -665,7 +561,8 @@ auto rec_next(RecCursor& cur) -> std::optional<RecView> {
 auto parse_worksheet(const core::Workbook& wb, std::size_t st_idx)
     -> core::Result<core::Worksheet> {
   if (st_idx >= wb.vec_sheets.size()) {
-    return core::fail(core::ErrorCode::kParse, "worksheet index out of range");
+    return core::fail(core::ErrorCode::kInvalid,
+                      "worksheet index out of range");
   }
   if (wb.vec_sheets[st_idx].e_type != core::SheetKind::kWorksheet) {
     return core::fail(core::ErrorCode::kParse, "not a worksheet substream");
@@ -802,7 +699,7 @@ auto parse_worksheet(const core::Workbook& wb, std::size_t st_idx)
           fn_reset(*p);
           p->e_id = core::Record::kLabel;
           p->u2_xf = u2_at(sp, 4);
-          fn_sheet_label_text(sh, sp, *p);
+          fn_sheet_cell_text(sh, sp, 6, 8, *p);
         }
         break;
       }
@@ -829,16 +726,16 @@ auto parse_worksheet(const core::Workbook& wb, std::size_t st_idx)
         fn_sheet_on_formula(sh, sp);
         break;
       case core::Record::kSharedFmla:
-        fn_sheet_on_sharedfmla(sh, sp);
+        fn_sheet_on_shareddef(sh, sp, 10, 8, true);
         break;
       case core::Record::kArray:
-        fn_sheet_on_array(sh, sp);
+        fn_sheet_on_shareddef(sh, sp, 14, 12, false);
         break;
       case core::Record::kString: {
         if (sh.b_pending_string && sp.size() >= 2) {
           core::Cell* p_str{fn_find(sh, sh.u2_pending_row, sh.u2_pending_col)};
           if (p_str != nullptr) {
-            fn_sheet_string_text(sh, sp, *p_str);
+            fn_sheet_cell_text(sh, sp, 0, 2, *p_str);
           }
         }
         sh.b_pending_string = false;

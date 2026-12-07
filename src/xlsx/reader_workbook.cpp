@@ -41,7 +41,7 @@ namespace {
           return std::unexpected{res_in.error()};
         }
         if (*res_in == core::XmlKind::eEnd) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+          return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
             core::xml_depth(cur) <= i_depth) {
@@ -55,7 +55,7 @@ namespace {
           const auto opt_state{core::xml_attr(cur, "state")};
           const auto opt_id{core::xml_attr(cur, "id")};
           if (!opt_id) {
-            return fn_fail(core::ErrorCode::kParse,
+            return core::fail(core::ErrorCode::kParse,
                            "xlsx: sheet missing r:id");
           }
           core::SheetInfo info;
@@ -86,7 +86,7 @@ namespace {
           return std::unexpected{res_bv.error()};
         }
         if (*res_bv == core::XmlKind::eEnd) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+          return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_bv == core::XmlKind::eEndElem &&
             core::xml_depth(cur) <= i_depth) {
@@ -132,7 +132,7 @@ namespace {
         return std::unexpected{res_kind.error()};
       }
       if (*res_kind == core::XmlKind::eEnd) {
-        return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+        return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
       }
       if (*res_kind == core::XmlKind::eEndElem &&
           core::xml_depth(cur) <= i_depth) {
@@ -237,7 +237,7 @@ namespace {
           return std::unexpected{res_in.error()};
         }
         if (*res_in == core::XmlKind::eEnd) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+          return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
             core::xml_depth(cur) <= i_depth) {
@@ -263,7 +263,7 @@ namespace {
           return std::unexpected{res_in.error()};
         }
         if (*res_in == core::XmlKind::eEnd) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+          return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
             core::xml_depth(cur) <= i_depth) {
@@ -294,7 +294,7 @@ namespace {
           return std::unexpected{res_in.error()};
         }
         if (*res_in == core::XmlKind::eEnd) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+          return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
             core::xml_depth(cur) <= i_depth) {
@@ -356,7 +356,7 @@ namespace {
         return std::unexpected{res_in.error()};
       }
       if (*res_in == core::XmlKind::eEnd) {
-        return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+        return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
       }
       if (*res_in == core::XmlKind::eEndElem &&
           core::xml_depth(cur) <= i_depth) {
@@ -401,21 +401,11 @@ namespace {
                                 core::OpenMode e_mode,
                                 std::string_view str_password)
     -> core::Result<core::Workbook> {
-  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
-    return std::unexpected{res_pw.error()};
+  auto res_zip{fn_pkg_to_zip(std::move(vec_data), str_password)};
+  if (!res_zip) {
+    return std::unexpected{res_zip.error()};
   }
-  if (looks_like_zip(vec_data)) {
-    if (!str_password.empty()) {
-      return fn_fail(core::ErrorCode::kUnsupportedEncryption,
-                     "xlsx: file is not encrypted");
-    }
-    return load_xlsx(std::move(vec_data), e_mode);
-  }
-  auto res_plain{xlsx_container_to_zip(std::move(vec_data), str_password)};
-  if (!res_plain) {
-    return std::unexpected{res_plain.error()};
-  }
-  return load_xlsx(std::move(*res_plain), e_mode);
+  return load_xlsx(std::move(*res_zip), e_mode);
 }
 
 auto fn_attach_zip(core::Workbook& wb, ZipFile zf_in,
@@ -521,7 +511,7 @@ auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
     opt_active = *res_active;
   }
   if (wb.vec_sheets.empty()) {
-    return fn_fail(core::ErrorCode::kParse, "xlsx: no sheets");
+    return core::fail(core::ErrorCode::kParse, "xlsx: no sheets");
   }
 
   std::map<std::string, std::string> map_rels;
@@ -544,7 +534,7 @@ auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
   for (const std::string& str_id : vec_ids) {
     const auto it_find{map_rels.find(str_id)};
     if (it_find == map_rels.end()) {
-      return fn_fail(core::ErrorCode::kParse,
+      return core::fail(core::ErrorCode::kParse,
                      "xlsx: sheet relationship missing");
     }
     const auto it_type{map_types.find(it_find->second)};
@@ -601,10 +591,7 @@ auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
 auto open_xlsx_file(const std::filesystem::path& pth_file,
                     core::OpenMode e_mode, std::string_view str_password)
     -> core::Result<core::Workbook> {
-  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
-    return std::unexpected{res_pw.error()};
-  }
-  auto res_data{core::read_file_bytes(pth_file)};
+  auto res_data{fn_read_file_pw(pth_file, str_password)};
   if (!res_data) {
     return std::unexpected{res_data.error()};
   }
@@ -614,6 +601,9 @@ auto open_xlsx_file(const std::filesystem::path& pth_file,
 auto open_xlsx_buffer(std::span<const std::byte> sp_data,
                       core::OpenMode e_mode, std::string_view str_password)
     -> core::Result<core::Workbook> {
+  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
+    return std::unexpected{res_pw.error()};
+  }
   return fn_open_xlsx(std::vector<std::byte>{sp_data.begin(), sp_data.end()},
                       e_mode, str_password);
 }
@@ -621,6 +611,9 @@ auto open_xlsx_buffer(std::span<const std::byte> sp_data,
 auto open_xlsx_owned(std::vector<std::byte> vec_data,
                      core::OpenMode e_mode, std::string_view str_password)
     -> core::Result<core::Workbook> {
+  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
+    return std::unexpected{res_pw.error()};
+  }
   return fn_open_xlsx(std::move(vec_data), e_mode, str_password);
 }
 
@@ -633,12 +626,12 @@ auto xlsx_container_to_zip(std::vector<std::byte> vec_data,
   }
   auto res_info{ole::read_stream(*res_ole, "EncryptionInfo")};
   if (!res_info) {
-    return fn_fail(core::ErrorCode::kParse,
+    return core::fail(core::ErrorCode::kParse,
                    "xlsx: EncryptionInfo stream missing");
   }
   auto res_pkg{ole::read_stream(*res_ole, "EncryptedPackage")};
   if (!res_pkg) {
-    return fn_fail(core::ErrorCode::kParse,
+    return core::fail(core::ErrorCode::kParse,
                    "xlsx: EncryptedPackage stream missing");
   }
   return core::ooxml_decrypt(*res_info, *res_pkg, str_password);

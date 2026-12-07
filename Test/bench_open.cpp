@@ -20,7 +20,7 @@ auto bench_mode(const std::filesystem::path& pth_file,
     const auto res_wb{cppxls::xls::open_workbook_file(pth_file, e_mode)};
     if (!res_wb) {
       std::println("error: {} ({})", res_wb.error().str_message,
-                   cppxls::core::to_string(res_wb.error().u1_code));
+                   cppxls::core::error_text(res_wb.error().u1_code));
       std::exit(1);
     }
     const cppxls::core::Workbook& wb{*res_wb};

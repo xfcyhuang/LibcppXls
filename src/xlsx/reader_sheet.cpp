@@ -108,7 +108,7 @@ struct CellParts {
       return std::unexpected{res_kind.error()};
     }
     if (*res_kind == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+      return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_kind == core::XmlKind::eEndElem &&
         core::xml_depth(cur) <= i_depth) {
@@ -162,7 +162,8 @@ struct CellParts {
     if (res_num.ec != std::errc{} ||
         res_num.ptr != std::to_address(str_v.end()) ||
         u4_idx >= wb.vec_sst.size()) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: sst index out of range");
+      return core::fail(core::ErrorCode::kParse,
+                        "xlsx: sst index out of range");
     }
     cell.e_id = core::Record::kLabelSst;
     cell.u4_sst = u4_idx;
@@ -187,7 +188,7 @@ struct CellParts {
           str_v.data(), std::to_address(str_v.end()), fp_val)};
       if (res_num.ec != std::errc{} ||
           res_num.ptr != std::to_address(str_v.end())) {
-        return fn_fail(core::ErrorCode::kParse, "xlsx: bad numeric value");
+        return core::fail(core::ErrorCode::kParse, "xlsx: bad numeric value");
       }
       cell.e_id = core::Record::kNumber;
       cell.fp8_value = fp_val;
@@ -242,11 +243,11 @@ auto fn_cell_set_xf(core::Cell& cell,
     if (const auto o_ref{fn_parse_a1(*opt_r)}) {
       u4_col = o_ref->u4_col;
     } else {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
+      return core::fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
     }
   }
   if (u4_col > ku4_max_col) {
-    return fn_fail(core::ErrorCode::kParse, "xlsx: column out of range");
+    return core::fail(core::ErrorCode::kParse, "xlsx: column out of range");
   }
   const auto opt_t{core::xml_attr(cur, "t")};
   const auto opt_s{core::xml_attr(cur, "s")};
@@ -283,7 +284,7 @@ auto fn_cell_set_xf(core::Cell& cell,
         u4_val >= 1 && u4_val <= ku4_max_row + 1) {
       u4_row = u4_val - 1;
     } else {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: bad row number");
+      return core::fail(core::ErrorCode::kParse, "xlsx: bad row number");
     }
   }
   if (core::xml_empty(cur)) {
@@ -297,7 +298,7 @@ auto fn_cell_set_xf(core::Cell& cell,
       return std::unexpected{res_kind.error()};
     }
     if (*res_kind == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+      return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_kind == core::XmlKind::eEndElem &&
         core::xml_depth(cur) <= i_depth) {
@@ -339,7 +340,7 @@ struct SheetWalk {
       return std::unexpected{res_row.error()};
     }
     if (*res_row == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+      return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_row == core::XmlKind::eEndElem &&
         core::xml_depth(cur) <= i_depth) {
@@ -372,7 +373,7 @@ struct SheetWalk {
       return std::unexpected{res_mc.error()};
     }
     if (*res_mc == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+      return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_mc == core::XmlKind::eEndElem &&
         core::xml_depth(cur) <= i_depth) {
@@ -420,7 +421,7 @@ struct SheetWalk {
       return std::unexpected{res_col.error()};
     }
     if (*res_col == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+      return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_col == core::XmlKind::eEndElem &&
         core::xml_depth(cur) <= i_depth) {
@@ -676,7 +677,7 @@ auto parse_xlsx_worksheet(const core::Workbook& wb, std::size_t st_idx)
     -> core::Result<core::Worksheet> {
   const XlsxState* p_state{fn_xlsx_state(wb)};
   if (p_state == nullptr || st_idx >= p_state->vec_parts.size()) {
-    return fn_fail(core::ErrorCode::kInvalid, "xlsx: bad sheet index");
+    return core::fail(core::ErrorCode::kInvalid, "xlsx: bad sheet index");
   }
   const auto res_bytes{
       fn_read_part(p_state->zf_cache, p_state->vec_parts[st_idx])};

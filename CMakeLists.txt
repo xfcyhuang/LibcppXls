@@ -256,7 +256,9 @@ foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
     xls_dims_mismatch formula_percent_depth xlsx_write_zip_overflow
     xlsx_write_eol_roundtrip xlsx_seq_part_missing
     formula_deep_syntax_error xlsx_write_xml_char xlsx_workbook_move
-    xls_parse_no_dispatch)
+    xls_parse_no_dispatch
+    xls_worksheet_bad_idx xlsx_empty_part_name
+    xlsx_percent_part xlsx_err_table)
   add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
 endforeach()
 

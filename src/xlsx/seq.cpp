@@ -30,7 +30,7 @@ namespace {
           return std::unexpected{res_in.error()};
         }
         if (*res_in == core::XmlKind::eEnd) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+          return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
             core::xml_depth(cur) <= i_depth) {
@@ -43,7 +43,8 @@ namespace {
         const auto opt_name{core::xml_attr(cur, "name")};
         const auto opt_id{core::xml_attr(cur, "id")};
         if (!opt_id) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: sheet missing r:id");
+          return core::fail(core::ErrorCode::kParse,
+                            "xlsx: sheet missing r:id");
         }
         stream.vec_sheet_names.push_back(
             opt_name ? std::move(*opt_name) : std::string{});
@@ -63,22 +64,6 @@ namespace {
     }
   }
   return {};
-}
-
-[[nodiscard]] auto fn_seq_prepare(std::vector<std::byte> vec_data,
-                                  std::string_view str_password)
-    -> core::Result<std::vector<std::byte>> {
-  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
-    return std::unexpected{res_pw.error()};
-  }
-  if (looks_like_zip(vec_data)) {
-    if (!str_password.empty()) {
-      return fn_fail(core::ErrorCode::kUnsupportedEncryption,
-                     "xlsx: file is not encrypted");
-    }
-    return vec_data;
-  }
-  return xlsx_container_to_zip(std::move(vec_data), str_password);
 }
 
 [[nodiscard]] auto fn_seq_init_parts(SeqStream& stream) -> core::Result<void> {
@@ -127,7 +112,7 @@ namespace {
   for (std::size_t st_i{0}; st_i < vec_ids.size(); ++st_i) {
     const auto it_find{map_rels.find(vec_ids[st_i])};
     if (it_find == map_rels.end()) {
-      return fn_fail(core::ErrorCode::kParse,
+      return core::fail(core::ErrorCode::kParse,
                      "xlsx: sheet relationship missing");
     }
     const auto it_type{map_types.find(it_find->second)};
@@ -175,8 +160,23 @@ namespace {
   return fn_seq_init_parts(stream);
 }
 
+[[nodiscard]] auto fn_seq_open(std::vector<std::byte> vec_data,
+                               std::string_view str_password)
+    -> core::Result<SeqStream> {
+  auto res_zip{fn_pkg_to_zip(std::move(vec_data), str_password)};
+  if (!res_zip) {
+    return std::unexpected{res_zip.error()};
+  }
+  SeqStream stream;
+  stream.vec_zip = std::move(*res_zip);
+  if (const auto res_init{fn_seq_init(stream)}; !res_init) {
+    return std::unexpected{res_init.error()};
+  }
+  return stream;
+}
+
 [[nodiscard]] auto fn_value_bad() -> std::unexpected<core::Error> {
-  return fn_fail(core::ErrorCode::kParse, "xlsx: bad value element");
+  return core::fail(core::ErrorCode::kParse, "xlsx: bad value element");
 }
 
 auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
@@ -235,7 +235,7 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
   if (core::xml_empty(cur)) {
     return fn_fill_dispatch(std::string_view{}, str_type, stream, cell)
                ? core::Result<void>{}
-               : fn_fail(core::ErrorCode::kParse, "xlsx: bad cell value");
+               : core::fail(core::ErrorCode::kParse, "xlsx: bad cell value");
   }
   const int i_depth{core::xml_depth(cur)};
   while (true) {
@@ -250,7 +250,7 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
         core::xml_depth(cur) <= i_depth) {
       return fn_fill_dispatch(std::string_view{}, str_type, stream, cell)
                  ? core::Result<void>{}
-                 : fn_fail(core::ErrorCode::kParse,
+                 : core::fail(core::ErrorCode::kParse,
                            "xlsx: bad cell value");
     }
     if (*res_kind == core::XmlKind::eElem) {
@@ -272,7 +272,7 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
       if (*res_next == core::XmlKind::eEndElem &&
           core::xml_depth(cur) <= i_depth) {
         return b_ok ? core::Result<void>{}
-                    : fn_fail(core::ErrorCode::kParse,
+                    : core::fail(core::ErrorCode::kParse,
                               "xlsx: bad cell value");
       }
       if (*res_next == core::XmlKind::eText ||
@@ -310,7 +310,7 @@ auto fn_seq_on_end_elem(core::XmlCursor& cur, SeqStream& stream) -> bool {
     if (res_num.ec != std::errc{} ||
         res_num.ptr != std::to_address(opt_r->end()) || u4_val < 1 ||
         u4_val > 1048576) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: bad row number");
+      return core::fail(core::ErrorCode::kParse, "xlsx: bad row number");
     }
     stream.u4_next_row = u4_val - 1;
   }
@@ -338,7 +338,7 @@ auto fn_seq_on_end_elem(core::XmlCursor& cur, SeqStream& stream) -> bool {
     }
     if (st_i == 0 || st_i == opt_r->size() || u4_letters == 0 ||
         u4_letters > 18278) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
+      return core::fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
     }
     std::uint32_t u4_digits{0};
     bool b_bad{false};
@@ -355,12 +355,12 @@ auto fn_seq_on_end_elem(core::XmlCursor& cur, SeqStream& stream) -> bool {
       }
     }
     if (b_bad || u4_digits == 0) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
+      return core::fail(core::ErrorCode::kParse, "xlsx: bad cell ref");
     }
     u4_col = u4_letters - 1;
   }
   if (u4_col > 16383) {
-    return fn_fail(core::ErrorCode::kParse, "xlsx: column out of range");
+    return core::fail(core::ErrorCode::kParse, "xlsx: column out of range");
   }
   stream.u4_next_col = u4_col + 1;
   return u4_col;
@@ -378,7 +378,7 @@ auto fn_seq_on_end_elem(core::XmlCursor& cur, SeqStream& stream) -> bool {
       return std::unexpected{res_child.error()};
     }
     if (*res_child == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+      return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_child == core::XmlKind::eEndElem &&
         core::xml_depth(cur) <= i_depth) {
@@ -472,34 +472,28 @@ auto fn_seq_on_end_elem(core::XmlCursor& cur, SeqStream& stream) -> bool {
 
 auto seq_open_file(const std::filesystem::path& pth_file,
                    std::string_view str_password) -> core::Result<SeqStream> {
-  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
-    return std::unexpected{res_pw.error()};
-  }
-  auto res_data{core::read_file_bytes(pth_file)};
+  auto res_data{fn_read_file_pw(pth_file, str_password)};
   if (!res_data) {
     return std::unexpected{res_data.error()};
   }
-  return seq_open_owned(std::move(*res_data), str_password);
+  return fn_seq_open(std::move(*res_data), str_password);
 }
 
 auto seq_open_buffer(std::span<const std::byte> sp_data,
                      std::string_view str_password) -> core::Result<SeqStream> {
-  return seq_open_owned(std::vector<std::byte>{sp_data.begin(), sp_data.end()},
-                        str_password);
+  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
+    return std::unexpected{res_pw.error()};
+  }
+  return fn_seq_open(std::vector<std::byte>{sp_data.begin(), sp_data.end()},
+                     str_password);
 }
 
 auto seq_open_owned(std::vector<std::byte> vec_data,
                     std::string_view str_password) -> core::Result<SeqStream> {
-  auto res_zip{fn_seq_prepare(std::move(vec_data), str_password)};
-  if (!res_zip) {
-    return std::unexpected{res_zip.error()};
+  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
+    return std::unexpected{res_pw.error()};
   }
-  SeqStream stream;
-  stream.vec_zip = std::move(*res_zip);
-  if (const auto res_init{fn_seq_init(stream)}; !res_init) {
-    return std::unexpected{res_init.error()};
-  }
-  return stream;
+  return fn_seq_open(std::move(vec_data), str_password);
 }
 
 auto seq_sheet_next(SeqStream& stream)
@@ -541,7 +535,7 @@ auto seq_cell_next(SeqStream& stream)
     }
     if (*res_kind == core::XmlKind::eEnd) {
       if (core::xml_had_error(cur) || !stream.b_root_closed) {
-        return fn_fail(core::ErrorCode::kParse, "xlsx: truncated sheet xml");
+        return core::fail(core::ErrorCode::kParse, "xlsx: truncated sheet xml");
       }
       stream.b_sheet_done = true;
       return std::optional<SeqCell>{};

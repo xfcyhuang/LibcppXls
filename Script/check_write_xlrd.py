@@ -1,4 +1,3 @@
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -9,12 +8,7 @@ except ImportError:
     print("SKIP: xlrd not installed")
     raise SystemExit(77)
 
-ROOT = Path(__file__).resolve().parents[1]
-
-SPEC = importlib.util.spec_from_file_location(
-    "cross", ROOT / "Script" / "cross_check_xlrd.py")
-CROSS = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(CROSS)
+import cross_check_xlrd as CROSS
 
 DATA_MERGES = [(0, 1, 0, 2), (1, 3, 2, 4)]
 MERGES_SHEET = [(i, i + 1, 0, 2) for i in range(1100)]

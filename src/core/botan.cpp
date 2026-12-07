@@ -54,80 +54,78 @@ auto hash_update(HashCtx& ctx, std::span<const std::byte> sp_data) -> void {
 }
 
 auto hash_final(HashCtx& ctx, HashDigest& dig) -> void {
-  const Botan::secure_vector<std::uint8_t> vec_out{ctx.up->final()};
-  std::ranges::transform(vec_out, dig.arr.begin(),
-                         [](std::uint8_t u1_v) -> std::byte {
-                           return static_cast<std::byte>(u1_v);
-                         });
-  dig.st_size = vec_out.size();
+  dig.st_size = ctx.up->output_length();
+  ctx.up->final(reinterpret_cast<std::uint8_t*>(dig.arr.data()));
 }
 
+struct AesCtx {
+  std::unique_ptr<Botan::BlockCipher> up{};
+};
+
+struct Rc4Ctx {
+  std::unique_ptr<Botan::StreamCipher> up{};
+};
+
+auto AesCtxFree::operator()(AesCtx* p_ctx) const noexcept -> void {
+  delete p_ctx;
 }
 
-namespace cppxls::core::botanc {
-
-namespace {
-
-using StreamPtr = std::unique_ptr<Botan::StreamCipher>;
-using AesPtr = std::unique_ptr<Botan::BlockCipher>;
-
+auto Rc4CtxFree::operator()(Rc4Ctx* p_ctx) const noexcept -> void {
+  delete p_ctx;
 }
 
-void* aes_new(const uint8_t* p_key, size_t st_key_len) {
-  if (st_key_len != 16 && st_key_len != 24 && st_key_len != 32) {
-    return nullptr;
+auto aes_new(std::span<const std::byte> sp_key) -> AesHandle {
+  if (sp_key.size() != 16 && sp_key.size() != 24 && sp_key.size() != 32) {
+    return AesHandle{};
   }
-  AesPtr p_cipher{st_key_len == 16
-                      ? Botan::BlockCipher::create("AES-128")
-                      : (st_key_len == 24
-                             ? Botan::BlockCipher::create("AES-192")
-                             : Botan::BlockCipher::create("AES-256"))};
-  if (p_cipher == nullptr) {
-    return nullptr;
+  AesHandle up_ctx{new AesCtx{
+      sp_key.size() == 16
+          ? Botan::BlockCipher::create("AES-128")
+          : (sp_key.size() == 24 ? Botan::BlockCipher::create("AES-192")
+                                 : Botan::BlockCipher::create("AES-256"))}};
+  if (up_ctx->up == nullptr) {
+    return AesHandle{};
   }
-  p_cipher->set_key(p_key, st_key_len);
-  return new AesPtr{std::move(p_cipher)};
+  up_ctx->up->set_key(reinterpret_cast<const std::uint8_t*>(sp_key.data()),
+                      sp_key.size());
+  return up_ctx;
 }
 
-void aes_free(void* p_ctx) {
-  delete static_cast<AesPtr*>(p_ctx);
+auto aes_ecb_dec(AesCtx& ctx, std::span<const std::byte> sp_in,
+                 std::span<std::byte> sp_out) -> void {
+  ctx.up->decrypt_n(reinterpret_cast<const std::uint8_t*>(sp_in.data()),
+                    reinterpret_cast<std::uint8_t*>(sp_out.data()),
+                    sp_in.size() / 16);
 }
 
-void aes_ecb_dec(void* p_ctx, const uint8_t* p_in, uint8_t* p_out,
-                 size_t st_blocks) {
-  (*static_cast<AesPtr*>(p_ctx))->decrypt_n(p_in, p_out, st_blocks);
+auto aes_ecb_enc(AesCtx& ctx, std::span<const std::byte> sp_in,
+                 std::span<std::byte> sp_out) -> void {
+  ctx.up->encrypt_n(reinterpret_cast<const std::uint8_t*>(sp_in.data()),
+                    reinterpret_cast<std::uint8_t*>(sp_out.data()),
+                    sp_in.size() / 16);
 }
 
-void aes_ecb_enc(void* p_ctx, const uint8_t* p_in, uint8_t* p_out,
-                 size_t st_blocks) {
-  (*static_cast<AesPtr*>(p_ctx))->encrypt_n(p_in, p_out, st_blocks);
+auto rc4_new(std::span<const std::byte> sp_key) -> Rc4Handle {
+  Rc4Handle up_ctx{new Rc4Ctx{Botan::StreamCipher::create_or_throw("RC4")}};
+  up_ctx->up->set_key(reinterpret_cast<const std::uint8_t*>(sp_key.data()),
+                      sp_key.size());
+  return up_ctx;
 }
 
-void* rc4_new(const uint8_t* p_key, size_t st_key_len) {
-  StreamPtr p_cipher{Botan::StreamCipher::create_or_throw("RC4")};
-  p_cipher->set_key(p_key, st_key_len);
-  return new StreamPtr{std::move(p_cipher)};
-}
-
-void rc4_free(void* p_ctx) {
-  delete static_cast<StreamPtr*>(p_ctx);
-}
-
-void rc4_keystream(void* p_ctx, std::span<uint8_t> sp_out) {
-  constexpr size_t kst_chunk{1024};
-  StreamPtr& p_cipher{*static_cast<StreamPtr*>(p_ctx)};
+auto rc4_keystream(Rc4Ctx& ctx, std::span<std::uint8_t> sp_out) -> void {
+  constexpr std::size_t kst_chunk{1024};
   while (!sp_out.empty()) {
-    const size_t st_take{std::min(sp_out.size(), kst_chunk)};
-    const std::span sp_chunk{sp_out.first(st_take)};
+    const std::size_t st_take{std::min(sp_out.size(), kst_chunk)};
+    const std::span<std::uint8_t> sp_chunk{sp_out.first(st_take)};
     std::fill(sp_chunk.begin(), sp_chunk.end(), 0);
-    p_cipher->cipher1(sp_chunk.data(), st_take);
+    ctx.up->cipher1(sp_chunk.data(), st_take);
     sp_out = sp_out.subspan(st_take);
   }
 }
 
-uint8_t rc4_next(void* p_ctx) {
-  uint8_t u1_v{0};
-  (*static_cast<StreamPtr*>(p_ctx))->cipher1(&u1_v, 1);
+auto rc4_next(Rc4Ctx& ctx) -> std::uint8_t {
+  std::uint8_t u1_v{0};
+  ctx.up->cipher1(&u1_v, 1);
   return u1_v;
 }
 

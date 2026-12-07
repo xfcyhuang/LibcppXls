@@ -669,6 +669,18 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
 
 namespace {
 
+[[nodiscard]] auto fn_write_password(std::string_view str_password)
+    -> core::Result<std::u16string> {
+  if (str_password.empty()) {
+    return core::fail(core::ErrorCode::kInvalid, "password must not be empty");
+  }
+  if (!core::utf8_valid(str_password)) {
+    return core::fail(core::ErrorCode::kInvalid,
+                      "password has invalid utf-8");
+  }
+  return core::encode_utf16(str_password);
+}
+
 auto write_file_impl(const std::filesystem::path& pth_file,
                      const WriteWorkbook& wb, SaveMode e_mode,
                      const std::u16string* p_pw) -> core::Result<void> {
@@ -679,31 +691,6 @@ auto write_file_impl(const std::filesystem::path& pth_file,
   return core::write_file_bytes(pth_file, *res_bytes);
 }
 
-}
-
-auto write_workbook_file(const std::filesystem::path& pth_file,
-                         const WriteWorkbook& wb, SaveMode e_mode,
-                         std::string_view str_password)
-    -> core::Result<void> {
-  if (str_password.empty()) {
-    return core::fail(core::ErrorCode::kInvalid, "password must not be empty");
-  }
-  if (!core::utf8_valid(str_password)) {
-    return core::fail(core::ErrorCode::kInvalid,
-                      "password has invalid utf-8");
-  }
-  const std::u16string str16_pw{core::encode_utf16(str_password)};
-  return write_file_impl(pth_file, wb, e_mode, &str16_pw);
-}
-
-auto write_workbook_bytes(const WriteWorkbook& wb)
-    -> core::Result<std::vector<std::byte>> {
-  return write_bytes_impl(wb, SaveMode::eFull, nullptr);
-}
-
-auto write_workbook_file(const std::filesystem::path& pth_file,
-                         const WriteWorkbook& wb) -> core::Result<void> {
-  return write_file_impl(pth_file, wb, SaveMode::eFull, nullptr);
 }
 
 auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode)
@@ -733,15 +720,22 @@ auto write_workbook_file(const std::filesystem::path& pth_file,
 auto write_workbook_bytes(const WriteWorkbook& wb, SaveMode e_mode,
                           std::string_view str_password)
     -> core::Result<std::vector<std::byte>> {
-  if (str_password.empty()) {
-    return core::fail(core::ErrorCode::kInvalid, "password must not be empty");
+  auto res_pw{fn_write_password(str_password)};
+  if (!res_pw) {
+    return std::unexpected{res_pw.error()};
   }
-  if (!core::utf8_valid(str_password)) {
-    return core::fail(core::ErrorCode::kInvalid,
-                      "password has invalid utf-8");
+  return write_bytes_impl(wb, e_mode, &*res_pw);
+}
+
+auto write_workbook_file(const std::filesystem::path& pth_file,
+                         const WriteWorkbook& wb, SaveMode e_mode,
+                         std::string_view str_password)
+    -> core::Result<void> {
+  auto res_pw{fn_write_password(str_password)};
+  if (!res_pw) {
+    return std::unexpected{res_pw.error()};
   }
-  const std::u16string str16_pw{core::encode_utf16(str_password)};
-  return write_bytes_impl(wb, e_mode, &str16_pw);
+  return write_file_impl(pth_file, wb, e_mode, &*res_pw);
 }
 
 }

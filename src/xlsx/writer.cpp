@@ -50,26 +50,12 @@ constexpr std::uint64_t kU8ZipFieldMax{0xFFFFFFFF};
   if (!core::utf8_valid(str)) {
     return true;
   }
-  constexpr std::array<std::uint32_t, 5> karr_lead_mask{
-      0, 0x7F, 0x1F, 0x0F, 0x07};
   std::size_t st_i{0};
   while (st_i < str.size()) {
-    const std::uint8_t ku1_lead{static_cast<std::uint8_t>(str[st_i])};
-    const std::size_t kst_len{ku1_lead < 0x80      ? std::size_t{1}
-                              : ku1_lead < 0xE0 ? std::size_t{2}
-                              : ku1_lead < 0xF0 ? std::size_t{3}
-                                                : std::size_t{4}};
-    std::uint32_t u4_cp{ku1_lead & karr_lead_mask[kst_len]};
-    for (std::size_t st_j{1}; st_j < kst_len; ++st_j) {
-      u4_cp = (u4_cp << 6) |
-              (static_cast<std::uint32_t>(
-                   static_cast<std::uint8_t>(str[st_i + st_j])) &
-               0x3F);
-    }
-    if (!core::xml_char_ok(u4_cp)) {
+    const auto opt_cp{core::utf8_next(str, st_i)};
+    if (!opt_cp || !core::xml_char_ok(*opt_cp)) {
       return true;
     }
-    st_i += kst_len;
   }
   return false;
 }

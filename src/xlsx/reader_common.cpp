@@ -100,11 +100,6 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
 
 }
 
-[[nodiscard]] auto fn_fail(core::ErrorCode e_code, std::string_view str_msg)
-    -> std::unexpected<core::Error> {
-  return core::fail(e_code, str_msg);
-}
-
 [[nodiscard]] auto fn_skip_subtree(core::XmlCursor& cur)
     -> core::Result<void> {
   if (core::xml_empty(cur)) {
@@ -117,7 +112,7 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
       return std::unexpected{res_kind.error()};
     }
     if (*res_kind == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+      return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_kind == core::XmlKind::eEndElem &&
         core::xml_depth(cur) <= i_depth) {
@@ -129,7 +124,7 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
 [[nodiscard]] auto fn_read_text(core::XmlCursor& cur)
     -> core::Result<std::string> {
   if (core::xml_depth(cur) >= core::kiXmlDepthMax) {
-    return fn_fail(core::ErrorCode::kParse, "xlsx: xml nesting too deep");
+    return core::fail(core::ErrorCode::kParse, "xlsx: xml nesting too deep");
   }
   std::string str_out;
   if (core::xml_empty(cur)) {
@@ -142,7 +137,7 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
       return std::unexpected{res_kind.error()};
     }
     if (*res_kind == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+      return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_kind == core::XmlKind::eEndElem &&
         core::xml_depth(cur) <= i_depth) {
@@ -205,7 +200,7 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
     -> core::Result<std::vector<std::byte>> {
   const ZipEntry* p_entry{fn_zip_part(zf, str_name)};
   if (p_entry == nullptr) {
-    return fn_fail(core::ErrorCode::kStreamNotFound,
+    return core::fail(core::ErrorCode::kStreamNotFound,
                    "xlsx: part not found: " + std::string{str_name});
   }
   return zip_read(zf, *p_entry);
@@ -218,7 +213,7 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
       return std::unexpected{res_kind.error()};
     }
     if (*res_kind == core::XmlKind::eEnd) {
-      return fn_fail(core::ErrorCode::kParse, "xlsx: no root element");
+      return core::fail(core::ErrorCode::kParse, "xlsx: no root element");
     }
     if (*res_kind == core::XmlKind::eElem) {
       return {};
@@ -271,7 +266,7 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
     }
     const auto opt_part{core::xml_attr(cur, "PartName")};
     const auto opt_type{core::xml_attr(cur, "ContentType")};
-    if (opt_part && opt_type) {
+    if (opt_part && !opt_part->empty() && opt_type) {
       std::string str_part{std::string_view{*opt_part}.front() == '/'
                                ? std::string{opt_part->substr(1)}
                                : std::string{*opt_part}};
@@ -347,7 +342,7 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
           return std::unexpected{res_in.error()};
         }
         if (*res_in == core::XmlKind::eEnd) {
-          return fn_fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+          return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
             core::xml_depth(cur) <= i_depth) {
@@ -380,8 +375,30 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
   if (str_password.empty() || core::utf8_valid(str_password)) {
     return {};
   }
-  return fn_fail(core::ErrorCode::kInvalid,
+  return core::fail(core::ErrorCode::kInvalid,
                  "xlsx: password has invalid utf-8");
+}
+
+[[nodiscard]] auto fn_read_file_pw(const std::filesystem::path& pth_file,
+                                   std::string_view str_password)
+    -> core::Result<std::vector<std::byte>> {
+  if (const auto res_pw{fn_check_password(str_password)}; !res_pw) {
+    return std::unexpected{res_pw.error()};
+  }
+  return core::read_file_bytes(pth_file);
+}
+
+[[nodiscard]] auto fn_pkg_to_zip(std::vector<std::byte> vec_data,
+                                 std::string_view str_password)
+    -> core::Result<std::vector<std::byte>> {
+  if (looks_like_zip(vec_data)) {
+    if (!str_password.empty()) {
+      return core::fail(core::ErrorCode::kUnsupportedEncryption,
+                        "xlsx: file is not encrypted");
+    }
+    return vec_data;
+  }
+  return xlsx_container_to_zip(std::move(vec_data), str_password);
 }
 
 }

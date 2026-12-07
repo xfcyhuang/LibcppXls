@@ -9,7 +9,7 @@ auto fail(ErrorCode e_code, std::string_view str_msg)
   return std::unexpected<Error>{Error{e_code, std::string{str_msg}}};
 }
 
-auto to_string(ErrorCode e_code) -> std::string_view {
+auto error_text(ErrorCode e_code) -> std::string_view {
   using enum ErrorCode;
   switch (e_code) {
     case kOk: return "no error";

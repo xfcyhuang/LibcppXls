@@ -32,9 +32,6 @@ struct OleFile {
   std::uint64_t u8_root_size{0};
 };
 
-[[nodiscard]] auto open_file(const std::filesystem::path& pth_file)
-    -> core::Result<OleFile>;
-
 [[nodiscard]] auto open_buffer(std::span<const std::byte> sp_data)
     -> core::Result<OleFile>;
 

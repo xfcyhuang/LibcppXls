@@ -31,7 +31,7 @@ using Result = std::expected<T, Error>;
 [[nodiscard]] auto fail(ErrorCode e_code, std::string_view str_msg)
     -> std::unexpected<Error>;
 
-[[nodiscard]] auto to_string(ErrorCode e_code) -> std::string_view;
+[[nodiscard]] auto error_text(ErrorCode e_code) -> std::string_view;
 
 struct MergeRange {
   std::uint32_t u4_r1{0};
@@ -303,6 +303,9 @@ auto encode_utf16_to(std::u16string& str16_out, std::string_view str_in)
 
 [[nodiscard]] auto utf8_valid(std::string_view str_in) -> bool;
 
+[[nodiscard]] auto utf8_next(std::string_view str_in, std::size_t& st_pos)
+    -> std::optional<std::uint32_t>;
+
 auto strip_trailing_nulls(std::string& str_io) -> void;
 
 enum class XmlKind : std::uint8_t {
@@ -476,27 +479,44 @@ struct HashDigest {
 auto hash_update(HashCtx& ctx, std::span<const std::byte> sp_data) -> void;
 
 auto hash_final(HashCtx& ctx, HashDigest& dig) -> void;
-}
 
-export namespace cppxls::core::botanc {
+struct AesCtx;
 
-[[nodiscard]] void* aes_new(const std::uint8_t* p_key, std::size_t st_key_len);
-void aes_free(void* p_ctx);
-void aes_ecb_dec(void* p_ctx, const std::uint8_t* p_in, std::uint8_t* p_out,
-                 std::size_t st_blocks);
-void aes_ecb_enc(void* p_ctx, const std::uint8_t* p_in, std::uint8_t* p_out,
-                 std::size_t st_blocks);
+struct AesCtxFree {
+  auto operator()(AesCtx* p_ctx) const noexcept -> void;
+};
 
-[[nodiscard]] void* rc4_new(const std::uint8_t* p_key, std::size_t st_key_len);
-void rc4_free(void* p_ctx);
-void rc4_keystream(void* p_ctx, std::span<std::uint8_t> sp_out);
-[[nodiscard]] std::uint8_t rc4_next(void* p_ctx);
+using AesHandle = std::unique_ptr<AesCtx, AesCtxFree>;
 
+[[nodiscard]] auto aes_new(std::span<const std::byte> sp_key) -> AesHandle;
+
+auto aes_ecb_dec(AesCtx& ctx, std::span<const std::byte> sp_in,
+                 std::span<std::byte> sp_out) -> void;
+
+auto aes_ecb_enc(AesCtx& ctx, std::span<const std::byte> sp_in,
+                 std::span<std::byte> sp_out) -> void;
+
+struct Rc4Ctx;
+
+struct Rc4CtxFree {
+  auto operator()(Rc4Ctx* p_ctx) const noexcept -> void;
+};
+
+using Rc4Handle = std::unique_ptr<Rc4Ctx, Rc4CtxFree>;
+
+[[nodiscard]] auto rc4_new(std::span<const std::byte> sp_key) -> Rc4Handle;
+
+auto rc4_keystream(Rc4Ctx& ctx, std::span<std::uint8_t> sp_out) -> void;
+
+[[nodiscard]] auto rc4_next(Rc4Ctx& ctx) -> std::uint8_t;
 }
 
 namespace cppxls::core {
 
 [[nodiscard]] auto fn_local_of(const XmlCursor& cur, std::string_view str_raw,
                                bool b_attr) -> std::string_view;
+
+[[nodiscard]] auto fn_pw16_units(std::u16string_view str16_pw)
+    -> std::vector<std::byte>;
 
 }

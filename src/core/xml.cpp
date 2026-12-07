@@ -56,50 +56,6 @@ auto fn_ns_pop(XmlCursor& cur) -> void {
   }
 }
 
-[[nodiscard]] auto fn_utf8_next(std::string_view str_in, std::size_t& st_pos)
-    -> std::optional<std::uint32_t> {
-  const unsigned char ku1_lead{static_cast<unsigned char>(str_in[st_pos])};
-  if (ku1_lead < 0x80) {
-    ++st_pos;
-    return static_cast<std::uint32_t>(ku1_lead);
-  }
-  std::size_t st_len{0};
-  std::uint32_t u4_cp{0};
-  std::uint32_t u4_min{0};
-  if (ku1_lead >= 0xC2 && ku1_lead <= 0xDF) {
-    st_len = 2;
-    u4_cp = ku1_lead & 0x1F;
-    u4_min = 0x80;
-  } else if (ku1_lead >= 0xE0 && ku1_lead <= 0xEF) {
-    st_len = 3;
-    u4_cp = ku1_lead & 0x0F;
-    u4_min = 0x800;
-  } else if (ku1_lead >= 0xF0 && ku1_lead <= 0xF4) {
-    st_len = 4;
-    u4_cp = ku1_lead & 0x07;
-    u4_min = 0x10000;
-  } else {
-    return std::nullopt;
-  }
-  if (st_pos + st_len > str_in.size()) {
-    return std::nullopt;
-  }
-  for (std::size_t st_j{1}; st_j < st_len; ++st_j) {
-    const unsigned char ku1_c{static_cast<unsigned char>(
-        str_in[st_pos + st_j])};
-    if ((ku1_c & 0xC0) != 0x80) {
-      return std::nullopt;
-    }
-    u4_cp = (u4_cp << 6) | (ku1_c & 0x3F);
-  }
-  if (u4_cp < u4_min || u4_cp > 0x10FFFF ||
-      (u4_cp >= 0xD800 && u4_cp <= 0xDFFF)) {
-    return std::nullopt;
-  }
-  st_pos += st_len;
-  return u4_cp;
-}
-
 [[nodiscard]] auto fn_name_start_ok(std::uint32_t u4_cp) -> bool {
   if (u4_cp < 0x80) {
     return (u4_cp >= 'a' && u4_cp <= 'z') ||
@@ -135,12 +91,12 @@ auto fn_name_valid(std::string_view str_raw) -> bool {
     return false;
   }
   std::size_t st_pos{0};
-  const auto opt_first{fn_utf8_next(str_raw, st_pos)};
+  const auto opt_first{utf8_next(str_raw, st_pos)};
   if (!opt_first || !fn_name_start_ok(*opt_first)) {
     return false;
   }
   while (st_pos < str_raw.size()) {
-    const auto opt_cp{fn_utf8_next(str_raw, st_pos)};
+    const auto opt_cp{utf8_next(str_raw, st_pos)};
     if (!opt_cp || !fn_name_char_ok(*opt_cp)) {
       return false;
     }
@@ -152,7 +108,7 @@ auto fn_name_valid(std::string_view str_raw) -> bool {
     -> bool {
   while (st_pos < str_in.size()) {
     const std::size_t kst_at{st_pos};
-    const auto opt_cp{fn_utf8_next(str_in, st_pos)};
+    const auto opt_cp{utf8_next(str_in, st_pos)};
     if (!opt_cp || !xml_char_ok(*opt_cp)) {
       st_pos = kst_at;
       return false;
@@ -164,7 +120,7 @@ auto fn_name_valid(std::string_view str_raw) -> bool {
 auto fn_char_step(std::string_view sp, std::size_t& st_pos) -> bool {
   const unsigned char ku1_c{static_cast<unsigned char>(sp[st_pos])};
   if (ku1_c >= 0x80) {
-    const auto opt_cp{fn_utf8_next(sp, st_pos)};
+    const auto opt_cp{utf8_next(sp, st_pos)};
     return opt_cp && xml_char_ok(*opt_cp);
   }
   if (ku1_c < 0x20 && ku1_c != 0x09 && ku1_c != 0x0A && ku1_c != 0x0D) {
@@ -279,21 +235,7 @@ auto fn_entity(XmlCursor& cur, std::string& str_dec) -> bool {
     return false;
   }
   ++st_pos;
-  if (u4_cp < 0x80) {
-    str_dec.push_back(static_cast<char>(u4_cp));
-  } else if (u4_cp < 0x800) {
-    str_dec.push_back(static_cast<char>(0xC0 | (u4_cp >> 6)));
-    str_dec.push_back(static_cast<char>(0x80 | (u4_cp & 0x3F)));
-  } else if (u4_cp < 0x10000) {
-    str_dec.push_back(static_cast<char>(0xE0 | (u4_cp >> 12)));
-    str_dec.push_back(static_cast<char>(0x80 | ((u4_cp >> 6) & 0x3F)));
-    str_dec.push_back(static_cast<char>(0x80 | (u4_cp & 0x3F)));
-  } else {
-    str_dec.push_back(static_cast<char>(0xF0 | (u4_cp >> 18)));
-    str_dec.push_back(static_cast<char>(0x80 | ((u4_cp >> 12) & 0x3F)));
-    str_dec.push_back(static_cast<char>(0x80 | ((u4_cp >> 6) & 0x3F)));
-    str_dec.push_back(static_cast<char>(0x80 | (u4_cp & 0x3F)));
-  }
+  utf8_push(str_dec, u4_cp);
   return true;
 }
 
@@ -763,6 +705,50 @@ auto fn_scan_start_tag(XmlCursor& cur, std::string_view str_raw,
   return Result<XmlKind>{XmlKind::eElem};
 }
 
+}
+
+[[nodiscard]] auto utf8_next(std::string_view str_in, std::size_t& st_pos)
+    -> std::optional<std::uint32_t> {
+  const unsigned char ku1_lead{static_cast<unsigned char>(str_in[st_pos])};
+  if (ku1_lead < 0x80) {
+    ++st_pos;
+    return static_cast<std::uint32_t>(ku1_lead);
+  }
+  std::size_t st_len{0};
+  std::uint32_t u4_cp{0};
+  std::uint32_t u4_min{0};
+  if (ku1_lead >= 0xC2 && ku1_lead <= 0xDF) {
+    st_len = 2;
+    u4_cp = ku1_lead & 0x1F;
+    u4_min = 0x80;
+  } else if (ku1_lead >= 0xE0 && ku1_lead <= 0xEF) {
+    st_len = 3;
+    u4_cp = ku1_lead & 0x0F;
+    u4_min = 0x800;
+  } else if (ku1_lead >= 0xF0 && ku1_lead <= 0xF4) {
+    st_len = 4;
+    u4_cp = ku1_lead & 0x07;
+    u4_min = 0x10000;
+  } else {
+    return std::nullopt;
+  }
+  if (st_pos + st_len > str_in.size()) {
+    return std::nullopt;
+  }
+  for (std::size_t st_j{1}; st_j < st_len; ++st_j) {
+    const unsigned char ku1_c{static_cast<unsigned char>(
+        str_in[st_pos + st_j])};
+    if ((ku1_c & 0xC0) != 0x80) {
+      return std::nullopt;
+    }
+    u4_cp = (u4_cp << 6) | (ku1_c & 0x3F);
+  }
+  if (u4_cp < u4_min || u4_cp > 0x10FFFF ||
+      (u4_cp >= 0xD800 && u4_cp <= 0xDFFF)) {
+    return std::nullopt;
+  }
+  st_pos += st_len;
+  return u4_cp;
 }
 
 auto xml_char_ok(std::uint32_t u4_cp) -> bool {
