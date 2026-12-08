@@ -169,7 +169,12 @@ target_link_libraries(xls_csv_dump PRIVATE cppxls)
 cppxls_use_std(xls_csv_dump)
 target_link_options(xls_csv_dump PRIVATE ${CPPXLS_LINK_FLAGS})
 
-add_executable(xls_unit Test/unit.cpp)
+file(GLOB CPPXLS_UNIT_CASE_SOURCES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/Test/case_*.cpp")
+add_executable(xls_unit
+  Test/unit.cpp
+  Test/unit_common.cpp
+  ${CPPXLS_UNIT_CASE_SOURCES})
 target_link_libraries(xls_unit PRIVATE cppxls cppxls_test_support)
 cppxls_use_std(xls_unit)
 target_link_options(xls_unit PRIVATE ${CPPXLS_LINK_FLAGS})
@@ -206,68 +211,45 @@ target_link_options(xls_fuzz_xml_trunc PRIVATE ${CPPXLS_LINK_FLAGS})
 
 enable_testing()
 
-foreach(CPPXLS_CASE IN ITEMS label_oob font_oob boundsheet_oob format_oob
-    sst_cont_flag dir_surrogate formula_nan masked_error dims_extent
-    grid_sparse merged_underflow bof_check hostile_fat sst_continue_oob
-    biff5_formula_string datemode sst_richrun_continue sst_phonetic_continue
-    sst_astral merge_fullcol merge_fullrow blank_cell globals_nobof
-    sheet_type_gate sst_flag_only_cont sst_lone_hi_surrogate truncated_record
-    sheet_bof_dt sst_count_mismatch biff5_cp1252 small_stream bool_err_cell
-    rstring_cell biff8_formula_string meta_fields cell_overwrite
-    boundsheet5_empty_name
-    font5_empty_name format5_empty_name
-    fast_open_parity fast_sst_intact fast_truncated
-    biff8_latin1_compressed empty_sheet formula_string_interleave
-    biff5_nocodepage_latin1 formula_string_missing
-    write_merge_roundtrip write_merge_split write_merge_inverted
-    write_validation write_container_paths write_cell_last_wins
-    write_sheet_offsets write_utf16_content write_cfb_minifat_count
-    write_window_records
-    cfb_name_validation cell_descending_row cell_deferred_semantics
-    deferred_string_wins
-    write_fast_parity write_fast_unsorted write_fast_no_validate
-    font_attrs write_font_roundtrip write_font_default
-    write_font_validation write_font_fast_clamp write_font_many
-    formula_rpn_roundtrip formula_encode_invalid formula_read_basic
-    formula_read_shared formula_read_array formula_write_read
-    formula_write_invalid formula_depth_limit formula_mem_token
-    formula_shared_overwrite
-    crypt_vectors crypt_roundtrip crypt_errors
-    xor_even_password rc4_salt_clamp formula_long_chain
-    formula_rel_flags merge_span_coords write_formula_nan
-    label_continue fs_atomic_write
-    zip_eocd_truncated zip_bad_method zip_crc_fail zip_missing_entry
-    xlsx_minimal xlsx_sst_shared xlsx_sst_rich xlsx_inline xlsx_bool_err
-    xlsx_formula_text xlsx_formula_shared xlsx_merge_span xlsx_sparse
-    xlsx_row_1m xlsx_col_xfd xlsx_hidden xlsx_active_tab xlsx_date1904
-    xlsx_fonts xlsx_empty xlsx_bad_xml xlsx_password_unsupported xlsx_relup
-    xlsx_sniff
-    xlsx_agile_kat xlsx_std_kat xlsx_agile_roundtrip xlsx_agile_wrong_pw
-    xlsx_agile_no_pw xlsx_std_roundtrip xlsx_enc_bad_version
-    xlsx_seq_basic xlsx_seq_types xlsx_seq_multisheet xlsx_seq_encrypted
-    xlsx_seq_bad xlsx_dup_lastwins
-    seq_value_long xlsx_agile_bad_fields xlsx_agile_long_secret
-    xlsx_col_width_edge xlsx_worksheet_bad_idx write_fast_long_label xlsx_write_roundtrip xlsx_write_types xlsx_write_structure xlsx_write_invalid xlsx_write_crossfmt xlsx_write_file bench_corpus
-    write_row_limit write_utf8_gates utf8_valid write_sheet_name_case_dup
-    crypt_pw_length_codes write_font_empty_index write_col_limit
-    write_formula_utf8 crypt_read_pw_utf8 xlsx_open_entries
-    xlsx_open_pw_utf8 xml_depth_limit xml_scan_conformance xml_scan_surface
-    xlsx_read_semantics biff5_codepage xls_sst_compressed_batch
-    xls_dims_mismatch formula_percent_depth xlsx_write_zip_overflow
-    xlsx_write_eol_roundtrip xlsx_seq_part_missing
-    formula_deep_syntax_error xlsx_write_xml_char xlsx_workbook_move
-    xls_parse_no_dispatch
-    xls_worksheet_bad_idx xlsx_empty_part_name
-    xlsx_percent_part xlsx_err_table)
-  add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
-endforeach()
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(NOT Python3_Interpreter_FOUND)
+  message(WARNING
+    "Python3 not found: per-case unit tests and cross-check tests skipped")
+endif()
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  Test/unit.cpp Test/unit_cases.hpp Script/gen_unit_cases.py
+  ${CPPXLS_UNIT_CASE_SOURCES})
+if(Python3_Interpreter_FOUND)
+  execute_process(
+    COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/Script/gen_unit_cases.py
+            ${CMAKE_CURRENT_SOURCE_DIR}
+    RESULT_VARIABLE CPPXLS_UNIT_CASES_RC
+    OUTPUT_VARIABLE CPPXLS_UNIT_CASES
+    ERROR_VARIABLE CPPXLS_UNIT_CASES_ERR
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT CPPXLS_UNIT_CASES_RC EQUAL 0)
+    message(FATAL_ERROR
+      "unit case registry rejected:\n${CPPXLS_UNIT_CASES_ERR}")
+  endif()
+  string(REPLACE "\n" ";" CPPXLS_UNIT_CASE_LIST "${CPPXLS_UNIT_CASES}")
+  foreach(CPPXLS_CASE IN LISTS CPPXLS_UNIT_CASE_LIST)
+    add_test(NAME ${CPPXLS_CASE} COMMAND xls_unit ${CPPXLS_CASE})
+  endforeach()
+  add_test(NAME unit_registry
+    COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/Script/check_unit_cases.py
+            $<TARGET_FILE:xls_unit>)
+  set_tests_properties(unit_registry PROPERTIES
+    ENVIRONMENT PYTHONIOENCODING=utf-8)
+endif()
 
 add_test(NAME unit_all COMMAND xls_unit --all)
 
 add_test(NAME fuzz_xml_truncate COMMAND xls_fuzz_xml_trunc)
 set_tests_properties(fuzz_xml_truncate PROPERTIES TIMEOUT 300)
 
-find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME cross_check_xlrd
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Script/cross_check_xlrd.py
@@ -295,6 +277,4 @@ if(Python3_Interpreter_FOUND)
     PROPERTIES
     ENVIRONMENT PYTHONIOENCODING=utf-8
     SKIP_RETURN_CODE 77)
-else()
-  message(WARNING "Python3 not found, cross-check tests skipped")
 endif()

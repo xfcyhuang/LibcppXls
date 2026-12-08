@@ -46,8 +46,8 @@ LibcppXls/
 │   ├── formula/           # 模块 `cppxls.formula`，接口单元 formula.cppm：公式：RPN↔A1 文本编解码（读写共用）
 │   └── third_party/       # 第三方开源库（Botan / zlib 两份 vendored 副本）
 ├── Build/                 # 编译生成目录（CMake 构建输出，不入库）
-├── Test/                  # 测试目录（单元测试与基准；夹具头 `args.hpp`、`xml_fixtures.hpp` 保留头文件形态；手工夹具与基准语料生成器是两个测试模块 `cppxls.test.fixture`、`cppxls.test.corpus`，各由接口单元 `fixture.cppm`、`corpus.cppm` 与同名实现单元 `.cpp` 组成，由静态库 `cppxls_test_support` 承载，实现不放头文件）
-└── Script/                # 脚本及工具目录（Python 交叉对拍；共享模块 `dump_util.py` 放调用被测程序的样板、转储的 CSV 解析与表头、合并区解析，七个脚本共用，顶层不引入第三方库）
+├── Test/                  # 测试目录（单元测试与基准；夹具头 `args.hpp`、`xml_fixtures.hpp` 保留头文件形态；手工夹具与基准语料生成器是两个测试模块 `cppxls.test.fixture`、`cppxls.test.corpus`，各由接口单元 `fixture.cppm`、`corpus.cppm` 与同名实现单元 `.cpp` 组成，由静态库 `cppxls_test_support` 承载，实现不放头文件；单元测试 `xls_unit` 按被测模块分翻译单元：`unit.cpp` 是用例注册表与运行器，`case_<模块>.cpp` 每个文件放一簇用例及其私有助手，全部用例的原型在 `unit_cases.hpp`，跨文件共用的助手在 `unit_common.hpp` 与 `unit_common.cpp`（`inline namespace detail`）；两个头只放声明，`case_<模块>.cpp` 由 `CMakeLists.txt` 以 `file(GLOB ... CONFIGURE_DEPENDS)` 收集，新增用例文件不必改构建脚本）
+└── Script/                # 脚本及工具目录（Python 交叉对拍；共享模块 `dump_util.py` 放调用被测程序的样板、转储的 CSV 解析与表头、合并区解析，七个脚本共用，顶层不引入第三方库；`gen_unit_cases.py` 在 CMake 配置阶段从用例注册表取用例名、生成 CTest 逐例清单并校验注册表，`check_unit_cases.py` 是对应的 ctest 条目 `unit_registry`）
 ```
 
 > 上述 `src/` 模块拆分为初始建议，随开发推进可在本文档同步修订；「`src/` 下按模块建子目录、第三方库进 `src/third_party/`、编译输出进 `Build/`、测试进 `Test/`、脚本工具进 `Script/`」为硬性约定。
@@ -72,6 +72,7 @@ LibcppXls/
 
 - **0 告警 0 错误**：全工程在全部旗级编排（基线 / 消毒器 / 硬化）下编译零 warning、零 error；任何测试失败即不通过。公共告警旗标在 `cpp26.md` 的 `-Wall -Wextra -Wpedantic` 之外另加 `-Wunsafe-buffer-usage`（经编译器支持探测后加入；自有代码零诊断，库侧零抑制；第三方目标以 `-w` 静默编译、`botan_all.h` 以系统包含路径隔离；写法约定见 README 质量基线）
 - 三编排构建：`cmake -B Build`（基线）、`cmake -B build-asan -DCPPXLS_ASAN=ON`、`cmake -B build-hard -DCPPXLS_HARDENED=ON`；各自 `ctest` 全集通过
+- CTest 逐例清单：`xls_unit` 的每个用例是一条 ctest 条目。清单不在 `CMakeLists.txt` 里手写，由 `Script/gen_unit_cases.py` 在配置阶段从 `Test/unit.cpp` 的注册表（函数封装器表）读出；脚本同时核对注册表、`Test/unit_cases.hpp` 的原型与 `Test/case_*.cpp` 里的用例定义，三者在任何一处多出、缺少或名字对不上（重名、行内用例名与函数名不符、定义未登记、登记无定义、原型无定义、定义无原型、表内无法识别的行）即配置失败。注册表、原型头、生成脚本与各用例文件列为 `CMAKE_CONFIGURE_DEPENDS`，改动后直接构建会自动重新配置。逐例条目与 `unit_registry`、七条交叉对拍一样依赖 Python；未找到 Python 时它们一并跳过并打配置告警，`unit_all` 与 `fuzz_xml_truncate` 仍然登记
 - **三方库交叉验证**：与 Python 生态（openpyxl / pandas 等）及其他三方 Excel 读写库对同一批用例文件做读写交叉比对
 - **1:1 完全通过**：读取结果（单元格值、类型、合并单元格区间、公式等）与三方库逐项一致；写出的文件经三方库回读，内容 1:1 一致；任何一项不符即判不通过
 - 上述为合并/发布硬性门槛

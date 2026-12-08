@@ -1019,3 +1019,109 @@ xlsx 有两条互相独立的读路径——完整管线（`load_xlsx` 打开并
 #### 构建
 
 三编排增量构建零告警，ctest 180/180 全绿 ×3（基线 13.14s / ASan 53.29s / 硬化 13.66s），无消毒器输出；最终形态的基线编排另做一次清空重编，129 步零告警，180/180 全绿（13.88s）。
+
+### 单元测试重组（issue #37）
+
+阶段④的最后一张。`Test/unit.cpp` 12615 行（188 个用例、58 个助手函数、18 个常量、10 个结构体、51 条 `using` 声明）按被测模块拆成 16 个翻译单元加两个头；用例注册表由字符串数组加 188 支字符串比较链改成函数封装器表；CTest 的逐例清单不再手写，改由脚本在配置阶段从注册表生成。用例数 188 不变，运行器行为不变，以改前改后同一组输入的输出逐字节比对代替红灯。
+
+#### 改前的事实
+
+- 「手抄四份」是四处：`case_*` 函数名、`karr_cases` 的 188 个字符串、`run_case` 里 188 支 `if (str_case == "...")`、`CMakeLists.txt` 的 `foreach(CPPXLS_CASE IN ITEMS ...)`。
+- CMake 那一份是 171 条对 188 例。缺的 17 条是 `biff5_ptgstr_codepage`、`biff5_ref_tokens`、`crypt_idempotent`、`formula_array_const`、`formula_attr_choose`、`formula_continue_rgce`、`formula_nonfinite`、`formula_ptg_space`、`formula_roundtrip_gaps`、`row_reserved3_flag`、`sheet_name_bad_chars`、`shrfmla_member_shift`、`string_continue`、`write_merge_overlap`、`xls_sst_mixed_ascii`、`xlsx_unsorted_grid`、`xml_scan_gates`，只靠 `unit_all` 兜底。
+
+#### 落脚点
+
+用例按它直接调用的模块归组，文件名跟着库的实现单元走；助手跟着用例走，被两个以上文件用到的进共享层。
+
+| 文件 | 用例 | 行数 | 内容 |
+|---|---|---|---|
+| `unit.cpp` | — | 266 | 注册表 `karr_cases`、`CaseEntry`、`fn_case_find`、`main` |
+| `unit_cases.hpp` | 188 | 209 | 全部用例的原型，按文件分组 |
+| `unit_common.hpp` / `.cpp` | — | 50 / 414 | 两个以上文件共用的助手 |
+| `case_core.cpp` | 2 | 188 | `utf8_valid`、`fs_atomic_write` |
+| `case_crypt.cpp` | 8 | 648 | xls 加密（RC4、XOR、FILEPASS 记录） |
+| `case_xml.cpp` | 4 | 649 | XML 扫描器门用例、XML 1.0 符合性、放行面、嵌套深度上限 |
+| `case_ole.cpp` | 4 | 106 | 直接调 `cppxls::ole::` 的四个 |
+| `case_formula.cpp` | 30 | 1652 | 公式编解码与公式单元格读取 |
+| `case_xls_read.cpp` | 36 | 1594 | 全局与工作表记录、单元格、合并区、快速模式、维度 |
+| `case_xls_string.cpp` | 16 | 1427 | SST、跨 CONTINUE 取串、码页 |
+| `case_xls_write.cpp` | 27 | 1685 | BIFF 写出与校验门 |
+| `case_xlsx_read.cpp` | 31 | 1782 | 完整管线读取与三个打开入口 |
+| `case_xlsx_seq.cpp` | 7 | 400 | 顺序流式 |
+| `case_xlsx_write.cpp` | 9 | 840 | xlsx 写出 |
+| `case_xlsx_crypt.cpp` | 9 | 202 | ECMA-376 Agile 与 Standard 加密 |
+| `case_xlsx_zip.cpp` | 4 | 81 | zip 容器 |
+| `case_corpus.cpp` | 1 | 364 | 基准语料 S、M 两档双格式对拍 |
+
+- 18 个文件共 12557 行。全部用例函数从匿名命名空间提到 `namespace cppxls::test::unit`（外部链接），各文件私有的助手留在该文件嵌套的匿名命名空间里。原文件顶部 51 条 `using cppxls::test::…` 声明随之删除：代码进了 `cppxls::test::unit`，夹具与语料模块的名字从外层命名空间 `cppxls::test` 直接可见，不再需要逐条引入。
+- 共享层对外声明 13 项：常量 `kStPad` 与 12 个函数 `globals_then`、`open_wb`、`sheet_cell`、`open_wb_mode`、`worksheets_equal`、`write_ok`、`open_xlsx_wb`、`fn_xl_hex`、`t_hex`、`t_agile_ole`、`t_std_ole`、`fn_scan_trace_esc`，全部在 `inline namespace detail` 里——它们是跨文件共用的内部助手，`cpp26.md` 第六节给这种实体的位置是匿名命名空间或 `inline namespace detail`；内联命名空间的成员在外层可以直接无限定访问，搬动的函数体因此一行没改。只被共享助手自己用到的 11 项留在 `unit_common.cpp` 的匿名命名空间里（`cells_equal` 与加密包夹具 `t_u32b`、`t_sha`、`t_ecb`、`t_cbc_enc`、`t_b64`、`t_pw16`、`t_spin` 和三个常量）。
+- 各文件的 `import` 与 `#include` 按该文件实际引用的命名空间与名字生成：用到 `cppxls::<模块>::` 的导入对应模块，用到夹具或语料模块导出名的导入对应测试模块，只有用到 `Test/args.hpp`、`Test/xml_fixtures.hpp`、`Test/unit_common.hpp` 里名字的才包含对应头。探针逐个去掉一条再编译：没有缺失的导入，也没有多余的包含；有 18 条导入在去掉后仍能编译，那是因为 `unit_common.hpp` 已经替它导入，显式写出直接依赖更稳，保留。
+
+#### 注册表
+
+```cpp
+struct CaseEntry {
+  std::string_view str_name{};
+  std::function<int()> fn_run{};
+};
+```
+
+- `Test/unit.cpp` 里的 `const CaseEntry karr_cases[]`，一行一个用例：`{"label_oob", [] { return case_label_oob(); }},`。每行是一个无捕获的 lambda，源代码里没有任何函数指针；行序沿用改前 `karr_cases` 的顺序，`xls_unit --list` 的输出因此逐字节不变。名字 24 到 25 个字符的六行在 80 列里放不下，按 clang-format 的形态折成两行。`CaseEntry`、`karr_cases` 与 `fn_case_find` 只被这一个翻译单元使用，都在它的匿名命名空间里，头文件只放用例原型。
+- `run_case` 的 573 行比较链换成 `fn_case_find`（16 行，按名字线性查找，与既有的 `sheet_cell` 同一写法）；`main` 的三种调用形态不变，逐例调用先查表再 `fn_run()`，查不到打印 `unknown case:` 并返回 2。
+- 表不能是 `constexpr`：`std::function` 在这套工具链上不能常量构造，表是静态存储期的 `const` 数组，启动时初始化一次。
+- 改动一处搬动的行：`t_agile_ole` 的定义带默认实参 `kst_secret_units = 32`，原型也带，同一作用域里重复指定默认实参是编译错误——定义处去掉，由原型提供。
+- 用例名字现在出现在三处：函数定义、`unit_cases.hpp` 的原型、注册表的行。三处之间全部由工具链机械核对：原型与定义由脚本核对，注册表的行与定义由脚本核对，行里的调用与原型由注册表所在翻译单元的编译核对。issue #43 另有「手抄多处的用例名集中定义」一项。
+
+#### CTest 清单的生成与校验
+
+- `CMakeLists.txt` 顶部以 `file(GLOB ... CONFIGURE_DEPENDS)` 收集 `Test/case_*.cpp`，结果同时喂给 `add_executable(xls_unit)` 与 `CMAKE_CONFIGURE_DEPENDS`；新增用例文件不必改构建脚本。
+- `Script/gen_unit_cases.py`：读 `Test/unit.cpp` 的注册表、`Test/unit_cases.hpp` 的原型与 `Test/case_*.cpp` 的用例定义，输出用例名每行一个。`CMakeLists.txt` 在配置阶段 `execute_process` 调它，逐个 `add_test`；脚本以非零退出码结束时配置 `FATAL_ERROR`。
+- 脚本拒绝的形态：表内重名；行内用例名与它调用的函数名不符（`{"a", [] { return case_b(); }}`）；`Test/case_*.cpp` 里有定义而注册表里没有行；注册表里有行而没有定义；原型没有定义；定义没有原型；表内无法识别的行（一行既不是合法的注册表行也不是空行，包括缺尾逗号的行）；表没有闭合；文件里找不到表或找到多于一张；空表。最后四条是结构检查：解析器不能悄悄漏读一行。
+- 演练（基线编排，改动后恢复并核对文件字节）：七类脱节逐一注入，配置都以指名道姓的消息失败；完整地加一个用例（定义、原型、注册表行）后不手动配置、直接 `ninja`，CMake 自动重新配置，ctest 条目 199 条、新用例在列且可运行；另建一个新文件 `Test/case_drill.cpp` 同样只跑 `ninja`，glob 重新收集、文件被编译、条目 199 条；两种情形恢复后都回到 198 条。
+- 逐例条目与 `unit_registry` 自此依赖 Python（七条交叉对拍本就如此）。未找到 Python 时配置照常通过并打一条告警，只登记 `unit_all` 与 `fuzz_xml_truncate`；改前没有 Python 时有 171 条逐例条目。票面的「由脚本生成」含着这层依赖，但票面没有明说，记在这里。
+
+#### 测试缝与注册表脚本的契约
+
+`/implement` 经 `/tdd` 要求先定测试缝、向用户确认；确认没有得到回答，按推荐的方案做：缝一是 `xls_unit` 命令行，以改前改后的等价性比对代替；缝二是注册表脚本的契约，新增 ctest 条目 `unit_registry`（`Script/check_unit_cases.py`）——这一条不在票面里，规格轴复核的判断是对验收项「一一对应」的支撑而非蔓延。
+
+- 脚本的契约按七刀红绿写成：合法注册表按行序给出用例名；重名拒绝；行内名字与函数名不符拒绝；定义未登记与登记无定义拒绝；无法识别的行、找不到表、空表拒绝；真实源码树里脚本读出的名单与 `xls_unit --list` 逐行一致；原型与定义互相核对。行形态从 `unit::case_x` 改成不带限定的 `case_x`、两行形态、以及原型核对，都是先改检查看红、再改实现转绿的。
+- `unit_registry` 的断言：脚本读出的名单与 `xls_unit --list` 逐行一致（含顺序）；表内空行与 CRLF 行尾不影响解析；出现两张表拒绝；十二类畸形注册表各自被拒，并且拒绝的理由必须对得上——`rejects` 断言报错信息里含对应的完整短语。
+- 变异检验（临时改坏生成脚本，恢复后核对字节）三轮。第一轮九个变异体里两个幸存——拆掉重名检查、拆掉「无法识别的行」检查后测试仍然绿，原因是那两个样本同时触发了别的防线（被「定义未登记」顺带拦下），测试只断言了「报错」而没有断言「为什么报错」；改成每个样本只触发一道防线并断言理由之后全部被杀。加上原型核对之后的第二轮又有两个幸存：一个是真漏洞——「登记无定义」的理由断言用的是子串 `undefined`，被 `declared but undefined` 蒙混过关，改成完整短语；另一个是假象——检验工具刚写完变异体就起子进程，仓库在网络盘（SMB 共享）上，子进程读到的是上一个变异体的内容，检验工具改为写完后清掉字节码缓存、等到新进程读回的字节与写入一致再跑。最终十二个变异体全部被杀。
+
+#### 文本级搬动的核对
+
+拆分由脚本做（临时工具，不入库）：按顶层块切分旧文件，逐块决定去向，新增的行只有文件头的导入与包含、命名空间括号、原型、注册表行。核对（改前的 `unit.cpp` 对 18 个新文件）：
+
+- 旧文件保留的 11542 行非空行在新文件里一行不少（按多重集比对）；删除的 767 行非空行是 51 条 `using` 与 `karr_cases`（121 行）、`run_case`（573 行）、`main`（27 行）三个块。
+- 新增的非空行 609 条：文件头导入与包含 91、命名空间括号 64、用例原型 188、注册表 195（188 行加六个折行与表头一行）、其余 71 条是 `CaseEntry`、`fn_case_find`、`main` 的新行、共享助手的原型与两处 `inline namespace detail`。新增行没有一行超过 80 列；搬动行里超过 80 列的 49 行是存量（改前 50 行）。
+- 生成器出过三处错，都在提交之前被编译或核对拦下、随即修正：给 `CaseEntry` 开的 `namespace cppxls::test` 没有闭合；`constexpr` 常量 `kStPad` 同时进了头与 `.cpp`（会重复定义）；限定名的嵌套命名空间定义写在自己的父命名空间里面——本机 Clang 23 把 `namespace cppxls::test::unit {` 的首段解析成相对父命名空间的名字，凭空造出 `cppxls::test::cppxls`，此后这个翻译单元里 `cppxls::test` 内部对 `cppxls` 的查找全被它劫持。修法是两层都写在最外层，与各接口单元的写法一致。
+
+#### 两轴复核的处置
+
+标准轴报两条硬违规（同一个根）与两条判断题；规格轴报无缺失、三条未要求的行为与一处缺口。
+
+- **共用助手的链接性**（硬违规，`cpp26.md` 第六节）：已改，见「落脚点」第二条。
+- **用例文件清单三处**（判断题，疑似 Duplicated Code / Shotgun Surgery）：已改，`CMakeLists.txt` 里手抄的 14 行源文件清单删除，glob 上移并带 `CONFIGURE_DEPENDS`。生成脚本里另有一个同样形态的 glob——它独立于 CMake 运行，`unit_registry` 直接调它。
+- **`unit_registry` 没有设 `PYTHONIOENCODING`**（与七条对拍条目不一致）：已补。
+- **孤儿原型能通过配置**（规格轴实测）：已改，脚本核对原型与定义两个方向。
+- **逐例条目依赖 Python**：未要求的行为，已记录，见上。
+- **新增两个首方头文件**（硬违规）：未在本票消除，提请裁定。`cpp26.md` 第二节写「自有代码优先命名模块」，`.hpp` 的许可只给旧存量、过渡期渐退。正形态是做成测试模块 `cppxls.test.unit`：接口单元导出 `CaseEntry`、非导出段放原型与共用声明，16 个翻译单元改成模块实现单元。没有在本票做的原因有二。其一，`case_xml.cpp` 所含的 `xml_fixtures.hpp` 与 `unit.cpp` 所含的 `args.hpp` 自带 `import`，进模块单元只能落在全局模块片段，而 `cpp26.md` 一·六的注记写明这只是一名编译器的宽容、「一律不这么写」——要干净就得把这两个夹具头并进测试模块，连带改动 `cppxls.test.fixture` 的导出面与 `fuzz_xml_truncate` 等用头文件的非模块翻译单元，是另一张票的量。其二，ADR-0006 把「不留首方 `.hpp`」划在 `src` 为界，测试侧现有的 `args.hpp`、`xml_fixtures.hpp` 就是这个边界下留下的，本票的两个头与它们同一类（只放声明，实现在 `.cpp`）。这是与 `cpp26.md` 的出入，不是与 ADR 的矛盾——ADR-0006 的决定不受影响、未改。测试侧是否整体迁模块、何时迁，请裁定。
+
+#### 等价性验证
+
+改前三编排的可执行文件留存于仓库之外，三个编排各自比对。
+
+- `xls_unit --list` 与 `--all` 的输出逐字节相同（188 行名单、`cases 188 failed 0`）。
+- 188 个用例逐个用改前与改后的程序各跑一遍（每次在干净的临时目录里）：标准输出、标准错误、退出码、遗留的临时文件四项全部相同，三编排均如此。运行器的六种调用形态（无参、`--list`、`--all`、不存在的用例名、错误开关、两个实参）输出与退出码相同。
+- 其余七个可执行文件的源码没有动，清空重编之后与改前各差 6 个字节，分两处，都是链接时间戳（PE 头与调试目录各一个字段），代码逐字节相同。
+- 编译耗时（同一组旗标，`-c`，两次取小）：改前的单文件 11.95 秒；改后 16 个翻译单元最慢的 `case_xls_write.cpp` 2.01 秒，串行合计 20.44 秒。改一个用例文件只重编它自己再链接。
+
+#### 构建
+
+三编排各做一次清空重编（基线 162 步、ASan 160 步、硬化 160 步），零告警；ctest 198/198 全绿 ×3（基线 13.52s / ASan 60.27s / 硬化 14.00s），无消毒器输出。ctest 条目 180 → 198：188 条逐例、新增的 `unit_registry`、原有的 `unit_all`、`fuzz_xml_truncate` 与七条交叉对拍。
+
+#### 范围外发现与未尽事项
+
+- 注册表的行序是改前 `karr_cases` 的历史顺序，不是按模块分组。换成按模块分组只需改 `Test/unit.cpp` 一处，`--list` 与 ctest 的顺序随之改变。
+- 仓库在网络盘上。任一 `CMAKE_CONFIGURE_DEPENDS` 文件改动后跑 `ninja`，CMake 会重新配置两轮才稳定（`ninja -d explain`：重新生成的 `build.ninja` 时间戳比触发文件早几十毫秒）；对 `CMakeLists.txt` 本身做同样的实验也是两轮，与本票的接线无关。同理，刚写入的文件新进程未必立刻读到，上面的变异检验因此加了读回核对。
+- 存量的超长行与测试侧的命名风格留给 issue #43。
