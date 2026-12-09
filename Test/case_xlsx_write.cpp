@@ -12,7 +12,7 @@ namespace {
 
 auto write_rejects(const cppxls::xlsx::WriteWorkbook& wb) -> bool {
   const auto res{cppxls::xlsx::write_workbook_bytes(wb)};
-  return !res && res.error().u1_code == cppxls::core::ErrorCode::kInvalid;
+  return !res && res.error().e_code == cppxls::core::ErrorCode::kInvalid;
 }
 
 }
@@ -551,7 +551,7 @@ auto case_xlsx_write_zip_overflow() -> int {
         const auto res{cppxls::xlsx::detail::zip_pack(
             fn_items(st_count, st_size), u8_max)};
         if (res ||
-            res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+            res.error().e_code != cppxls::core::ErrorCode::kInvalid ||
             res.error().str_message != str_msg) {
           std::println("max {}: {} (want {})", u8_max,
                        res ? std::string{"accepted"}

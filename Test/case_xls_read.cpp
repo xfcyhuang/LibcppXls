@@ -355,8 +355,9 @@ auto case_globals_nobof() -> int {
        pad_rec(kStPad)})};
   auto res{cppxls::xls::open_workbook_buffer(
       make_ole(vec_stream, default_spec()))};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
-    std::println("error code {}", res ? 0 : static_cast<int>(res.error().u1_code));
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    std::println("error code {}",
+                 res ? 0 : static_cast<int>(res.error().e_code));
     return 1;
   }
   return 0;
@@ -379,8 +380,9 @@ auto case_sheet_type_gate() -> int {
   }
   const cppxls::core::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
-    std::println("error code {}", res ? 0 : static_cast<int>(res.error().u1_code));
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    std::println("error code {}",
+                 res ? 0 : static_cast<int>(res.error().e_code));
     return 1;
   }
   return 0;
@@ -406,8 +408,8 @@ auto case_truncated_record() -> int {
   }
   const cppxls::core::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
-    std::println("parse rc {}", res ? 0 : static_cast<int>(res.error().u1_code));
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    std::println("parse rc {}", res ? 0 : static_cast<int>(res.error().e_code));
     return 1;
   }
   return 0;
@@ -425,8 +427,8 @@ auto case_sheet_bof_dt() -> int {
   }
   const cppxls::core::Workbook wb{std::move(*res_wb)};
   auto res{cppxls::xls::parse_worksheet(wb, 0)};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
-    std::println("parse rc {}", res ? 0 : static_cast<int>(res.error().u1_code));
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    std::println("parse rc {}", res ? 0 : static_cast<int>(res.error().e_code));
     return 1;
   }
   return 0;
@@ -959,8 +961,8 @@ auto case_fast_truncated() -> int {
   auto res{cppxls::xls::open_workbook_buffer(
       make_ole(vec_stream, default_spec()),
       cppxls::core::OpenMode::eFastRead)};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
-    std::println("open rc {}", res ? 0 : static_cast<int>(res.error().u1_code));
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    std::println("open rc {}", res ? 0 : static_cast<int>(res.error().e_code));
     return 1;
   }
   return 0;
@@ -1317,12 +1319,12 @@ auto case_xls_worksheet_bad_idx() -> int {
   for (const std::size_t kst_idx : std::array<std::size_t, 3>{
            wb.vec_sheets.size(), wb.vec_sheets.size() + 1, 1000000}) {
     const auto res{cppxls::xls::parse_worksheet(wb, kst_idx)};
-    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid ||
         res.error().str_message != "worksheet index out of range") {
       std::println(
           "xls worksheet index {} accepted code {}", kst_idx,
           res ? std::string{"ok"}
-              : std::string{cppxls::core::error_text(res.error().u1_code)});
+              : std::string{cppxls::core::error_text(res.error().e_code)});
       b_ok = false;
     }
   }
@@ -1349,9 +1351,9 @@ auto case_xls_parse_no_dispatch() -> int {
                                  : std::format("{}", p_a1->fp8_value));
     return 1;
   }
-  if (res_xls.error().u1_code != cppxls::core::ErrorCode::kParse) {
+  if (res_xls.error().e_code != cppxls::core::ErrorCode::kParse) {
     std::println("xls entry on an xlsx workbook: {} [{}]",
-                 cppxls::core::error_text(res_xls.error().u1_code),
+                 cppxls::core::error_text(res_xls.error().e_code),
                  res_xls.error().str_message);
     return 1;
   }

@@ -47,8 +47,9 @@ auto case_masked_error() -> int {
     return 1;
   }
   auto res{cppxls::xls::read_workbook_stream(*res_ole)};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
-    std::println("error code {}", res ? 0 : static_cast<int>(res.error().u1_code));
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    std::println("error code {}",
+                 res ? 0 : static_cast<int>(res.error().e_code));
     return 1;
   }
   return 0;
@@ -73,8 +74,9 @@ auto case_hostile_fat() -> int {
   vec_ole[46] = static_cast<std::byte>(ku4_fat >> 16);
   vec_ole[47] = static_cast<std::byte>(ku4_fat >> 24);
   auto res{cppxls::ole::open_buffer(vec_ole)};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
-    std::println("error code {}", res ? 0 : static_cast<int>(res.error().u1_code));
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    std::println("error code {}",
+                 res ? 0 : static_cast<int>(res.error().e_code));
     return 1;
   }
   return 0;

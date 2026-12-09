@@ -195,8 +195,8 @@ auto case_write_merge_inverted() -> int {
     std::println("inverted merge not rejected");
     return 1;
   }
-  if (res_row.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
-      res_col.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+  if (res_row.error().e_code != cppxls::core::ErrorCode::kInvalid ||
+      res_col.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("inverted merge wrong error code");
     return 1;
   }
@@ -211,7 +211,7 @@ auto case_write_validation() -> int {
       std::println("{} accepted", str_what);
       return false;
     }
-    if (res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    if (res.error().e_code != cppxls::core::ErrorCode::kInvalid) {
       std::println("{} wrong code", str_what);
       return false;
     }
@@ -644,7 +644,7 @@ auto case_write_fast_unsorted() -> int {
   const auto res_fast{cppxls::xls::write_workbook_bytes(
       wb, cppxls::xls::SaveMode::eFastWrite)};
   if (res_fast ||
-      res_fast.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_fast.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("unsorted accepted by fast mode");
     return 1;
   }
@@ -815,8 +815,7 @@ auto case_write_font_validation() -> int {
       cppxls::xls::WriteCell{.u4_row = 2, .u4_col = 0, .u2_font = 3,
                                 .fp8_value = 1.0});
   const auto res_idx{cppxls::xls::write_workbook_bytes(wb_bad_idx)};
-  if (res_idx ||
-      res_idx.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+  if (res_idx || res_idx.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("font index out of range not rejected");
     return 1;
   }
@@ -827,7 +826,7 @@ auto case_write_font_validation() -> int {
   wb_bad_name.vec_fonts.push_back(std::move(font_long));
   const auto res_name{cppxls::xls::write_workbook_bytes(wb_bad_name)};
   if (res_name ||
-      res_name.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_name.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("long font name not rejected");
     return 1;
   }
@@ -841,7 +840,7 @@ auto case_write_font_validation() -> int {
   }
   const auto res_count{cppxls::xls::write_workbook_bytes(wb_too_many)};
   if (res_count ||
-      res_count.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_count.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("too many fonts not rejected");
     return 1;
   }
@@ -956,7 +955,7 @@ auto case_write_fast_no_validate() -> int {
   wb.vec_sheets = {sheet};
   const auto res_full{cppxls::xls::write_workbook_bytes(wb)};
   if (res_full ||
-      res_full.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_full.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("full mode accepted inverted merge");
     return 1;
   }
@@ -1060,14 +1059,14 @@ auto case_write_merge_overlap() -> int {
       {cppxls::core::MergeRange{0, 1, 0, 1},
        cppxls::core::MergeRange{1, 2, 0, 1}}))};
   if (res_overlap ||
-      res_overlap.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_overlap.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("overlap merges not rejected");
     return 1;
   }
   const auto res_dup{cppxls::xls::write_workbook_bytes(fn_wb(
       {cppxls::core::MergeRange{0, 1, 0, 1},
        cppxls::core::MergeRange{0, 1, 0, 1}}))};
-  if (res_dup || res_dup.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+  if (res_dup || res_dup.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("duplicate merges not rejected");
     return 1;
   }
@@ -1087,7 +1086,7 @@ auto case_write_merge_overlap() -> int {
   const auto res_many{
       cppxls::xls::write_workbook_bytes(fn_wb(std::move(vec_many)))};
   if (res_many ||
-      res_many.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_many.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("too many merges not rejected");
     return 1;
   }
@@ -1103,14 +1102,14 @@ auto case_write_fast_long_label() -> int {
   wb.vec_sheets = {sheet};
   const auto res_full{cppxls::xls::write_workbook_bytes(wb)};
   if (res_full ||
-      res_full.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_full.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("full mode accepted long label");
     return 1;
   }
   const auto res_fast{cppxls::xls::write_workbook_bytes(
       wb, cppxls::xls::SaveMode::eFastWrite)};
   if (res_fast ||
-      res_fast.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_fast.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("fast mode accepted long label");
     return 1;
   }
@@ -1161,11 +1160,11 @@ auto case_write_row_limit() -> int {
     const auto fn_rejects{[&](const cppxls::xls::WriteWorkbook& wb,
                               std::string_view str_what) -> bool {
       const auto res{cppxls::xls::write_workbook_bytes(wb, e_mode)};
-      if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid) {
         std::println("mode {}: {} accepted (code {})", str_mode, str_what,
                      res ? std::string{"ok"}
                          : std::string{cppxls::core::error_text(
-                               res.error().u1_code)});
+                               res.error().e_code)});
         return false;
       }
       return true;
@@ -1283,12 +1282,12 @@ auto case_write_utf8_gates() -> int {
   const auto fn_bad{
       [](const auto& res, std::string_view str_what, std::size_t st_sample,
          std::string_view str_mode) -> bool {
-    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid) {
       std::println("mode {}: {} sample {} accepted (code {})", str_mode,
                    str_what, st_sample,
                    res ? std::string{"ok"}
                        : std::string{cppxls::core::error_text(
-                             res.error().u1_code)});
+                             res.error().e_code)});
       return false;
     }
     return true;
@@ -1413,12 +1412,12 @@ auto case_write_sheet_name_case_dup() -> int {
   for (const auto& [kstr_a, kstr_b] : karr_dup) {
     const auto res{cppxls::xls::write_workbook_bytes(
         fn_wb(std::string{kstr_a}, std::string{kstr_b}))};
-    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid) {
       std::println("case-duplicate names [{}] [{}] accepted (code {})", kstr_a,
                    kstr_b,
                    res ? std::string{"ok"}
                        : std::string{cppxls::core::error_text(
-                             res.error().u1_code)});
+                             res.error().e_code)});
       return 1;
     }
   }
@@ -1470,11 +1469,11 @@ auto case_write_font_empty_index() -> int {
   for (const std::uint16_t ku2_font :
        {std::uint16_t{1}, std::uint16_t{7}, std::uint16_t{4095}}) {
     const auto res{cppxls::xls::write_workbook_bytes(fn_wb(ku2_font))};
-    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid) {
       std::println("empty font table accepted index {} (code {})", ku2_font,
                    res ? std::string{"ok"}
                        : std::string{cppxls::core::error_text(
-                             res.error().u1_code)});
+                             res.error().e_code)});
       return 1;
     }
   }
@@ -1532,7 +1531,7 @@ auto case_write_font_empty_index() -> int {
   const auto res_past{
       cppxls::xls::write_workbook_bytes(wb_past, cppxls::xls::SaveMode::eFull)};
   if (res_past ||
-      res_past.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_past.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("non-empty font table accepted index past end");
     return 1;
   }
@@ -1583,11 +1582,11 @@ auto case_write_col_limit() -> int {
     const auto fn_rejects{[&](const cppxls::xls::WriteWorkbook& wb,
                               std::string_view str_what) -> bool {
       const auto res{cppxls::xls::write_workbook_bytes(wb, e_mode)};
-      if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid) {
         std::println("mode {}: {} accepted (code {})", str_mode, str_what,
                      res ? std::string{"ok"}
                          : std::string{cppxls::core::error_text(
-                               res.error().u1_code)});
+                               res.error().e_code)});
         return false;
       }
       return true;

@@ -49,14 +49,14 @@ auto rec(std::uint16_t u2_id, std::vector<std::byte> vec_body)
   core::u2_put(out, u2_id);
   core::u2_put(out, static_cast<std::uint16_t>(vec_body.size()));
   core::bytes_put(out, vec_body);
-  return std::move(out.vec);
+  return std::move(out.vec_bytes);
 }
 
 auto bof_rec(std::uint16_t u2_substream) -> std::vector<std::byte> {
   OutBytes body;
   core::u2_put(body, 0x0600);
   core::u2_put(body, u2_substream);
-  return rec(ku2_rec_bof, std::move(body.vec));
+  return rec(ku2_rec_bof, std::move(body.vec_bytes));
 }
 
 auto same_coords(const WriteCell* p_a, const WriteCell* p_b) -> bool {
@@ -90,7 +90,7 @@ auto font_rec(const WriteFont& font) -> core::Result<std::vector<std::byte>> {
   core::u1_put(body, static_cast<std::uint8_t>(str16.size()));
   core::u1_put(body, 0x01);
   core::u16s_put(body, str16);
-  return rec(ku2_rec_font, std::move(body.vec));
+  return rec(ku2_rec_font, std::move(body.vec_bytes));
 }
 
 auto font_rec_size(const WriteFont& font) -> std::size_t {
@@ -481,7 +481,7 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
   core::u2_put(win, 0);
   core::u2_put(win, 1);
   core::u2_put(win, 0x0258);
-  core::bytes_put(out, rec(ku2_rec_window1, std::move(win.vec)));
+  core::bytes_put(out, rec(ku2_rec_window1, std::move(win.vec_bytes)));
 
   if (wb.vec_fonts.empty()) {
     auto res_font{font_rec(default_font())};
@@ -507,8 +507,8 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
                          kst_fonts == 0 ? 0 : std::min(st_x, kst_fonts - 1)));
     core::u2_put(xf, 0);
     core::u2_put(xf, 0x0001);
-    xf.vec.resize(20);
-    core::bytes_put(out, rec(ku2_rec_xf, std::move(xf.vec)));
+    xf.vec_bytes.resize(20);
+    core::bytes_put(out, rec(ku2_rec_xf, std::move(xf.vec_bytes)));
   }
 
   for (std::size_t st_s{0}; st_s < vec_names.size(); ++st_s) {
@@ -520,11 +520,11 @@ auto serialize_globals(const std::vector<std::u16string>& vec_names,
     core::u1_put(bs, static_cast<std::uint8_t>(vec_names[st_s].size()));
     core::u1_put(bs, 0x01);
     core::u16s_put(bs, vec_names[st_s]);
-    core::bytes_put(out, rec(ku2_rec_boundsheet, std::move(bs.vec)));
+    core::bytes_put(out, rec(ku2_rec_boundsheet, std::move(bs.vec_bytes)));
   }
 
   core::bytes_put(out, rec(ku2_rec_eof, {}));
-  return std::move(out.vec);
+  return std::move(out.vec_bytes);
 }
 
 }
@@ -630,16 +630,17 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
   const std::size_t kst_globals{
       globals_size(vec_names, wb, vec_file_pass.size())};
   OutBytes stream;
-  stream.vec.reserve(st_est);
-  stream.vec.resize(kst_globals);
+  stream.vec_bytes.reserve(st_est);
+  stream.vec_bytes.resize(kst_globals);
   std::vector<std::uint32_t> vec_positions;
   vec_positions.reserve(wb.vec_sheets.size());
   for (const WriteSheet& ws : wb.vec_sheets) {
-    if (stream.vec.size() > kst_plypos_max) {
+    if (stream.vec_bytes.size() > kst_plypos_max) {
       return core::fail(core::ErrorCode::kInvalid,
                         "workbook stream too large");
     }
-    vec_positions.push_back(static_cast<std::uint32_t>(stream.vec.size()));
+    vec_positions.push_back(
+        static_cast<std::uint32_t>(stream.vec_bytes.size()));
     auto res_sheet{serialize_sheet(stream, ws, e_mode, wb.vec_fonts.size())};
     if (!res_sheet) {
       return std::unexpected{res_sheet.error()};
@@ -655,14 +656,14 @@ auto write_bytes_impl(const WriteWorkbook& wb, SaveMode e_mode,
     return core::fail(core::ErrorCode::kInvalid,
                       "globals size invariant broken");
   }
-  std::ranges::copy(*res_globals, stream.vec.begin());
+  std::ranges::copy(*res_globals, stream.vec_bytes.begin());
   if (p_pw != nullptr) {
-    auto res_crypt{core::encrypt_workbook_stream(stream.vec, *p_pw)};
+    auto res_crypt{core::encrypt_workbook_stream(stream.vec_bytes, *p_pw)};
     if (!res_crypt) {
       return std::unexpected{res_crypt.error()};
     }
   }
-  return ole::build_cfb("Workbook", std::move(stream.vec));
+  return ole::build_cfb("Workbook", std::move(stream.vec_bytes));
 }
 
 }

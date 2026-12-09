@@ -6,28 +6,28 @@ namespace cppxls::core {
 
 namespace {
 
-constexpr std::size_t kst_block = 1024;
-constexpr std::uint16_t ku2_rec_eof = 0x000A;
-constexpr std::uint16_t ku2_rec_file_pass = 0x002F;
-constexpr std::uint16_t ku2_rec_interface_hdr = 0x00E1;
-constexpr std::uint16_t ku2_rec_rrd_head = 0x0138;
-constexpr std::uint16_t ku2_rec_usr_excl = 0x0194;
-constexpr std::uint16_t ku2_rec_file_lock = 0x0195;
-constexpr std::uint16_t ku2_rec_rrd_info = 0x0196;
-constexpr std::uint16_t ku2_rec_boundsheet = 0x0085;
-constexpr std::uint16_t ku2_rec_bof = 0x0809;
-constexpr std::size_t kst_pw_units_max = 255;
-constexpr std::size_t kst_xor_pw_units_max = 15;
+constexpr std::size_t kStRc4Block = 1024;
+constexpr std::uint16_t kU2RecEof = 0x000A;
+constexpr std::uint16_t kU2RecFilePass = 0x002F;
+constexpr std::uint16_t kU2RecInterfaceHdr = 0x00E1;
+constexpr std::uint16_t kU2RecRrdHead = 0x0138;
+constexpr std::uint16_t kU2RecUsrExcl = 0x0194;
+constexpr std::uint16_t kU2RecFileLock = 0x0195;
+constexpr std::uint16_t kU2RecRrdInfo = 0x0196;
+constexpr std::uint16_t kU2RecBoundsheet = 0x0085;
+constexpr std::uint16_t kU2RecBof = 0x0809;
+constexpr std::size_t kStPwUnitsMax = 255;
+constexpr std::size_t kStXorPwUnitsMax = 15;
 
-constexpr std::array<std::uint8_t, 15> karr_xor_pad{
+constexpr std::array<std::uint8_t, 15> kArrXorPad{
     0xBB, 0xFF, 0xFF, 0xBA, 0xFF, 0xFF, 0xB9, 0x80, 0x00, 0xBE, 0x0F,
     0x00, 0xBF, 0x0F, 0x00};
 
-constexpr std::array<std::uint16_t, 15> karr_xor_initial{
+constexpr std::array<std::uint16_t, 15> kArrXorInitial{
     0xE1F0, 0x1D0F, 0xCC9C, 0x84C0, 0x110C, 0x0E10, 0xF1CE, 0x313E, 0x1872,
     0xE139, 0xD40F, 0x84F9, 0x280C, 0xA96A, 0x4EC3};
 
-constexpr std::array<std::uint16_t, 105> karr_xor_matrix{
+constexpr std::array<std::uint16_t, 105> kArrXorMatrix{
     0xAEFC, 0x4DD9, 0x9BB2, 0x2745, 0x4E8A, 0x9D14, 0x2A09, 0x7B61, 0xF6C2,
     0xFDA5, 0xEB6B, 0xC6F7, 0x9DCF, 0x2BBF, 0x4563, 0x8AC6, 0x05AD, 0x0B5A,
     0x16B4, 0x2D68, 0x5AD0, 0x0375, 0x06EA, 0x0DD4, 0x1BA8, 0x3750, 0x6EA0,
@@ -50,11 +50,11 @@ auto md5_span(std::span<const std::byte> sp_a, std::span<const std::byte> sp_b,
       hash_update(*up_ctx, sp_part);
     }
   }
-  HashDigest kd{};
-  hash_final(*up_ctx, kd);
+  HashDigest dig_md5{};
+  hash_final(*up_ctx, dig_md5);
   std::array<std::byte, 16> arr_out{};
   std::ranges::copy(
-      std::span<const std::byte>{kd.arr}.first(arr_out.size()),
+      std::span<const std::byte>{dig_md5.arr_bytes}.first(arr_out.size()),
       arr_out.begin());
   return arr_out;
 }
@@ -67,11 +67,11 @@ auto sha1_span(std::span<const std::byte> sp_a, std::span<const std::byte> sp_b)
       hash_update(*up_ctx, sp_part);
     }
   }
-  HashDigest kd{};
-  hash_final(*up_ctx, kd);
+  HashDigest dig_sha1{};
+  hash_final(*up_ctx, dig_sha1);
   std::array<std::byte, 20> arr_out{};
   std::ranges::copy(
-      std::span<const std::byte>{kd.arr}.first(arr_out.size()),
+      std::span<const std::byte>{dig_sha1.arr_bytes}.first(arr_out.size()),
       arr_out.begin());
   return arr_out;
 }
@@ -90,28 +90,29 @@ auto capi_block_key(std::span<const std::byte> sp_pw16,
 }
 
 struct Rc4Key {
-  std::array<std::byte, 20> arr{};
+  std::array<std::byte, 20> arr_bytes{};
   std::size_t st_len{0};
 };
 
-[[nodiscard]] auto fn_rc4_key(const CryptInfo& info,
+[[nodiscard]] auto fn_rc4_key(const CryptInfo& crypt_source,
                               std::span<const std::byte> sp_pw,
                               std::uint32_t u4_block) -> Rc4Key {
-  Rc4Key key{};
-  if (info.e_kind == CryptKind::eRc4) {
-    const std::array<std::byte, 16> karr_key16{
-        rc4_block_key(sp_pw, info.arr_salt, u4_block)};
-    std::copy(karr_key16.begin(), karr_key16.end(), key.arr.begin());
-    key.st_len = 16;
+  Rc4Key key_out{};
+  if (crypt_source.e_kind == CryptKind::eRc4) {
+    const std::array<std::byte, 16> arr_key16{
+        rc4_block_key(sp_pw, crypt_source.arr_salt, u4_block)};
+    std::copy(arr_key16.begin(), arr_key16.end(), key_out.arr_bytes.begin());
+    key_out.st_len = 16;
   } else {
-    key.arr = capi_block_key(sp_pw, info.arr_salt, u4_block);
-    key.st_len = info.u4_key_bits / 8;
-    if (info.u4_key_bits == 40) {
-      key.st_len = 16;
-      std::ranges::fill(std::span<std::byte>{key.arr}.subspan(5), std::byte{0});
+    key_out.arr_bytes = capi_block_key(sp_pw, crypt_source.arr_salt, u4_block);
+    key_out.st_len = crypt_source.u4_key_bits / 8;
+    if (crypt_source.u4_key_bits == 40) {
+      key_out.st_len = 16;
+      std::ranges::fill(std::span<std::byte>{key_out.arr_bytes}.subspan(5),
+                        std::byte{0});
     }
   }
-  return key;
+  return key_out;
 }
 
 struct CipherRun {
@@ -120,15 +121,15 @@ struct CipherRun {
   bool b_tail{false};
 };
 
-auto is_plain_record(std::uint16_t ku2_id) -> bool {
-  switch (ku2_id) {
-    case ku2_rec_bof:
-    case ku2_rec_file_pass:
-    case ku2_rec_interface_hdr:
-    case ku2_rec_rrd_head:
-    case ku2_rec_usr_excl:
-    case ku2_rec_file_lock:
-    case ku2_rec_rrd_info:
+auto is_plain_record(std::uint16_t u2_id) -> bool {
+  switch (u2_id) {
+    case kU2RecBof:
+    case kU2RecFilePass:
+    case kU2RecInterfaceHdr:
+    case kU2RecRrdHead:
+    case kU2RecUsrExcl:
+    case kU2RecFileLock:
+    case kU2RecRrdInfo:
       return true;
     default:
       return false;
@@ -137,58 +138,59 @@ auto is_plain_record(std::uint16_t ku2_id) -> bool {
 
 auto collect_runs(const std::vector<std::byte>& vec_stream)
     -> std::vector<CipherRun> {
-  std::vector<CipherRun> vec_runs;
+  std::vector<CipherRun> vec_runs{};
   std::size_t st_pos{0};
-  const std::size_t kst_size{vec_stream.size()};
-  while (st_pos + 4 <= kst_size) {
-    const std::uint16_t ku2_id{u2_at(vec_stream, st_pos)};
-    const std::uint16_t ku2_len{u2_at(vec_stream, st_pos + 2)};
-    const std::size_t kst_body{st_pos + 4};
-    if (kst_body + ku2_len > kst_size) {
+  const std::size_t st_size{vec_stream.size()};
+  while (st_pos + 4 <= st_size) {
+    const std::uint16_t u2_id{u2_at(vec_stream, st_pos)};
+    const std::uint16_t u2_len{u2_at(vec_stream, st_pos + 2)};
+    const std::size_t st_body{st_pos + 4};
+    if (st_body + u2_len > st_size) {
       break;
     }
-    if (is_plain_record(ku2_id)) {
-      st_pos = kst_body + ku2_len;
+    if (is_plain_record(u2_id)) {
+      st_pos = st_body + u2_len;
       continue;
     }
-    if (ku2_id == ku2_rec_boundsheet && ku2_len >= 4) {
+    if (u2_id == kU2RecBoundsheet && u2_len >= 4) {
       vec_runs.push_back(
-          CipherRun{kst_body + 4, static_cast<std::size_t>(ku2_len) - 4,
-                    true});
+          CipherRun{st_body + 4, static_cast<std::size_t>(u2_len) - 4, true});
     } else {
-      vec_runs.push_back(CipherRun{kst_body, ku2_len, false});
+      vec_runs.push_back(CipherRun{st_body, u2_len, false});
     }
-    st_pos = kst_body + ku2_len;
+    st_pos = st_body + u2_len;
   }
   return vec_runs;
 }
 
-auto apply_rc4(std::vector<std::byte>& vec_stream, const CryptInfo& info,
-               std::u16string_view str16_pw) -> void {
+auto apply_rc4(std::vector<std::byte>& vec_stream,
+               const CryptInfo& crypt_source, std::u16string_view str16_pw)
+    -> void {
   const std::vector<std::byte> vec_pw{fn_pw16_units(str16_pw)};
   std::vector<std::uint8_t> vec_mask(vec_stream.size(), 0);
-  for (const CipherRun& run : collect_runs(vec_stream)) {
-    std::fill(vec_mask.begin() + static_cast<std::ptrdiff_t>(run.st_off),
-              vec_mask.begin() + static_cast<std::ptrdiff_t>(run.st_off +
-                                                             run.st_len),
-              1);
+  for (const CipherRun& crun_cipher : collect_runs(vec_stream)) {
+    std::fill(
+        vec_mask.begin() + static_cast<std::ptrdiff_t>(crun_cipher.st_off),
+        vec_mask.begin() + static_cast<std::ptrdiff_t>(crun_cipher.st_off +
+                                                       crun_cipher.st_len),
+        1);
   }
-  const std::size_t kst_size{vec_stream.size()};
-  for (std::size_t st_block{0}; st_block * kst_block < kst_size; ++st_block) {
-    const Rc4Key key{
-        fn_rc4_key(info, vec_pw, static_cast<std::uint32_t>(st_block))};
-    const std::size_t kst_end{
-        std::min((st_block + 1) * kst_block, kst_size)};
-    const std::size_t kst_take{kst_end - st_block * kst_block};
-    std::array<std::uint8_t, kst_block> arr_ks{};
+  const std::size_t st_size{vec_stream.size()};
+  for (std::size_t st_block{0}; st_block * kStRc4Block < st_size; ++st_block) {
+    const Rc4Key key_block{
+        fn_rc4_key(crypt_source, vec_pw, static_cast<std::uint32_t>(st_block))};
+    const std::size_t st_end{std::min((st_block + 1) * kStRc4Block, st_size)};
+    const std::size_t st_take{st_end - st_block * kStRc4Block};
+    std::array<std::uint8_t, kStRc4Block> arr_ks{};
     Rc4Handle up_rc4{
-        rc4_new(std::span<const std::byte>{key.arr}.first(key.st_len))};
-    rc4_keystream(*up_rc4, std::span<std::uint8_t>{arr_ks}.first(kst_take));
-    for (std::size_t st_o{st_block * kst_block}; st_o < kst_end; ++st_o) {
+        rc4_new(std::span<const std::byte>{key_block.arr_bytes}.first(
+            key_block.st_len))};
+    rc4_keystream(*up_rc4, std::span<std::uint8_t>{arr_ks}.first(st_take));
+    for (std::size_t st_o{st_block * kStRc4Block}; st_o < st_end; ++st_o) {
       if (vec_mask[st_o] != 0) {
         vec_stream[st_o] =
             vec_stream[st_o] ^
-            static_cast<std::byte>(arr_ks[st_o - st_block * kst_block]);
+            static_cast<std::byte>(arr_ks[st_o - st_block * kStRc4Block]);
       }
     }
   }
@@ -200,14 +202,13 @@ auto ror5(std::uint8_t u1_v) -> std::uint8_t {
 
 auto xor_key_method1(std::u16string_view str16_pw) -> std::uint16_t {
   const std::size_t st_len{str16_pw.empty() ? 1 : str16_pw.size()};
-  std::uint16_t u2_key{karr_xor_initial.at(st_len - 1)};
+  std::uint16_t u2_key{kArrXorInitial.at(st_len - 1)};
   std::size_t st_elem{0x68};
   for (std::size_t st_c{str16_pw.size()}; st_c-- > 0;) {
     std::uint32_t u4_ch{str16_pw[st_c]};
-    for (int i{0}; i < 7; ++i) {
+    for (int i4_bit{0}; i4_bit < 7; ++i4_bit) {
       if ((u4_ch & 0x40) != 0) {
-        u2_key = static_cast<std::uint16_t>(
-            u2_key ^ karr_xor_matrix.at(st_elem));
+        u2_key = static_cast<std::uint16_t>(u2_key ^ kArrXorMatrix.at(st_elem));
       }
       u4_ch = (u4_ch << 1) & 0xFF;
       st_elem -= 1;
@@ -218,33 +219,33 @@ auto xor_key_method1(std::u16string_view str16_pw) -> std::uint16_t {
 
 auto xor_array_method1(std::u16string_view str16_pw)
     -> std::array<std::uint8_t, 16> {
-  const std::uint16_t ku2_key{xor_key_method1(str16_pw)};
-  const std::uint8_t ku1_key_hi{static_cast<std::uint8_t>(ku2_key >> 8)};
-  const std::uint8_t ku1_key_lo{static_cast<std::uint8_t>(ku2_key & 0xFF)};
+  const std::uint16_t u2_key{xor_key_method1(str16_pw)};
+  const std::uint8_t u1_key_hi{static_cast<std::uint8_t>(u2_key >> 8)};
+  const std::uint8_t u1_key_lo{static_cast<std::uint8_t>(u2_key & 0xFF)};
   std::array<std::uint8_t, 16> arr_out{};
   std::size_t st_index{str16_pw.size()};
   const auto fn_ror{[](std::uint32_t u4_a, std::uint8_t u1_b) -> std::uint8_t {
-    const std::uint32_t ku4_x{u4_a ^ u1_b};
-    return static_cast<std::uint8_t>(((ku4_x >> 1) | (ku4_x << 7)) & 0xFF);
+    const std::uint32_t u4_x{u4_a ^ u1_b};
+    return static_cast<std::uint8_t>(((u4_x >> 1) | (u4_x << 7)) & 0xFF);
   }};
   if (st_index % 2 == 1) {
-    arr_out[st_index] = fn_ror(karr_xor_pad[0], ku1_key_hi);
+    arr_out[st_index] = fn_ror(kArrXorPad[0], u1_key_hi);
     st_index -= 1;
-    arr_out[st_index] = fn_ror(str16_pw[st_index], ku1_key_lo);
+    arr_out[st_index] = fn_ror(str16_pw[st_index], u1_key_lo);
   }
   while (st_index > 0) {
     st_index -= 1;
-    arr_out[st_index] = fn_ror(str16_pw[st_index], ku1_key_hi);
+    arr_out[st_index] = fn_ror(str16_pw[st_index], u1_key_hi);
     st_index -= 1;
-    arr_out[st_index] = fn_ror(str16_pw[st_index], ku1_key_lo);
+    arr_out[st_index] = fn_ror(str16_pw[st_index], u1_key_lo);
   }
   std::size_t st_pad{15 - str16_pw.size()};
   std::size_t st_out{15};
   while (st_pad > 0) {
-    arr_out[st_out] = fn_ror(karr_xor_pad[st_pad], ku1_key_hi);
+    arr_out[st_out] = fn_ror(kArrXorPad[st_pad], u1_key_hi);
     st_out -= 1;
     st_pad -= 1;
-    arr_out[st_out] = fn_ror(karr_xor_pad[st_pad], ku1_key_lo);
+    arr_out[st_out] = fn_ror(kArrXorPad[st_pad], u1_key_lo);
     st_out -= 1;
     if (st_pad == 0) {
       break;
@@ -256,15 +257,17 @@ auto xor_array_method1(std::u16string_view str16_pw)
 
 auto apply_xor(std::vector<std::byte>& vec_stream,
                std::u16string_view str16_pw) -> void {
-  const std::array<std::uint8_t, 16> karr_pad{xor_array_method1(str16_pw)};
-  for (const CipherRun& run : collect_runs(vec_stream)) {
-    std::size_t st_idx{(run.st_off + run.st_len +
-                        (run.b_tail ? std::size_t{4} : std::size_t{0})) %
-                       16};
-    for (std::size_t st_o{run.st_off}; st_o < run.st_off + run.st_len; ++st_o) {
-      const std::uint8_t ku1_v{static_cast<std::uint8_t>(
-          vec_stream[st_o] ^ static_cast<std::byte>(karr_pad[st_idx]))};
-      vec_stream[st_o] = static_cast<std::byte>(ror5(ku1_v));
+  const std::array<std::uint8_t, 16> arr_pad{xor_array_method1(str16_pw)};
+  for (const CipherRun& crun_cipher : collect_runs(vec_stream)) {
+    std::size_t st_idx{
+        (crun_cipher.st_off + crun_cipher.st_len +
+         (crun_cipher.b_tail ? std::size_t{4} : std::size_t{0})) %
+        16};
+    for (std::size_t st_o{crun_cipher.st_off};
+         st_o < crun_cipher.st_off + crun_cipher.st_len; ++st_o) {
+      const std::uint8_t u1_v{static_cast<std::uint8_t>(
+          vec_stream[st_o] ^ static_cast<std::byte>(arr_pad[st_idx]))};
+      vec_stream[st_o] = static_cast<std::byte>(ror5(u1_v));
       st_idx = (st_idx + 1) % 16;
     }
   }
@@ -275,20 +278,20 @@ auto find_file_pass(const std::vector<std::byte>& vec_stream,
     -> bool {
   std::size_t st_pos{0};
   while (st_pos + 4 <= vec_stream.size()) {
-    const std::uint16_t ku2_id{u2_at(vec_stream, st_pos)};
-    const std::uint16_t ku2_len{u2_at(vec_stream, st_pos + 2)};
-    if (st_pos + 4 + static_cast<std::size_t>(ku2_len) > vec_stream.size()) {
+    const std::uint16_t u2_id{u2_at(vec_stream, st_pos)};
+    const std::uint16_t u2_len{u2_at(vec_stream, st_pos + 2)};
+    if (st_pos + 4 + static_cast<std::size_t>(u2_len) > vec_stream.size()) {
       return false;
     }
-    if (ku2_id == ku2_rec_file_pass) {
+    if (u2_id == kU2RecFilePass) {
       st_body_off = st_pos + 4;
-      st_body_len = ku2_len;
+      st_body_len = u2_len;
       return true;
     }
-    if (ku2_id == ku2_rec_eof) {
+    if (u2_id == kU2RecEof) {
       return false;
     }
-    st_pos = st_pos + 4 + ku2_len;
+    st_pos = st_pos + 4 + u2_len;
   }
   return false;
 }
@@ -300,9 +303,9 @@ auto find_file_pass(const std::vector<std::byte>& vec_stream,
   if (!find_file_pass(vec_stream, st_body_off, st_body_len)) {
     return std::optional<CryptInfo>{};
   }
-  const std::span<const std::byte> ksp_body{
+  const std::span<const std::byte> sp_body{
       std::span<const std::byte>{vec_stream}.subspan(st_body_off, st_body_len)};
-  auto res_info{parse_file_pass(ksp_body)};
+  auto res_info{parse_file_pass(sp_body)};
   if (!res_info) {
     return std::unexpected{res_info.error()};
   }
@@ -311,9 +314,9 @@ auto find_file_pass(const std::vector<std::byte>& vec_stream,
 
 auto random_bytes(std::size_t st_len) -> std::vector<std::byte> {
   std::vector<std::byte> vec_out(st_len);
-  std::random_device rnd;
+  std::random_device rnd_entropy{};
   for (std::byte& byte_v : vec_out) {
-    byte_v = static_cast<std::byte>(rnd());
+    byte_v = static_cast<std::byte>(rnd_entropy());
   }
   return vec_out;
 }
@@ -326,11 +329,11 @@ auto copy_to_arr(std::array<std::byte, 16>& arr_dst,
 }
 
 auto fn_pw16_units(std::u16string_view str16_pw) -> std::vector<std::byte> {
-  std::vector<std::byte> vec_out;
+  std::vector<std::byte> vec_out{};
   vec_out.reserve(str16_pw.size() * 2);
-  for (const char16_t ch16 : str16_pw) {
-    vec_out.push_back(static_cast<std::byte>(ch16 & 0xFF));
-    vec_out.push_back(static_cast<std::byte>(ch16 >> 8));
+  for (const char16_t ch_unit : str16_pw) {
+    vec_out.push_back(static_cast<std::byte>(ch_unit & 0xFF));
+    vec_out.push_back(static_cast<std::byte>(ch_unit >> 8));
   }
   return vec_out;
 }
@@ -338,44 +341,44 @@ auto fn_pw16_units(std::u16string_view str16_pw) -> std::vector<std::byte> {
 auto rc4_block_key(std::span<const std::byte> sp_pw16,
                    std::span<const std::byte> sp_salt, std::uint32_t u4_block)
     -> std::array<std::byte, 16> {
-  const std::span<const std::byte> ksp_salt{
+  const std::span<const std::byte> sp_salt16{
       sp_salt.first(std::min<std::size_t>(sp_salt.size(), 16))};
-  const std::array<std::byte, 16> karr_h0{
+  const std::array<std::byte, 16> arr_h0{
       md5_span(sp_pw16, std::span<const std::byte>{})};
-  std::array<std::byte, 16> karr_out{};
-  std::ranges::copy(std::span<const std::byte>{karr_h0}.first(5),
-                    karr_out.begin());
-  std::array<std::byte, 336> karr_buf{};
-  const std::span<std::byte> sp_buf{karr_buf};
-  const std::span<const std::byte> ksp_out{karr_out};
+  std::array<std::byte, 16> arr_out{};
+  std::ranges::copy(std::span<const std::byte>{arr_h0}.first(5),
+                    arr_out.begin());
+  std::array<std::byte, 336> arr_buf{};
+  const std::span<std::byte> sp_buf{arr_buf};
+  const std::span<const std::byte> sp_out{arr_out};
   for (std::size_t st_i{0}; st_i < 16; ++st_i) {
-    const std::size_t kst_off{st_i * 21};
-    std::ranges::copy(ksp_out.first(5), sp_buf.subspan(kst_off).begin());
-    std::ranges::copy(ksp_salt, sp_buf.subspan(kst_off + 5).begin());
+    const std::size_t st_off{st_i * 21};
+    std::ranges::copy(sp_out.first(5), sp_buf.subspan(st_off).begin());
+    std::ranges::copy(sp_salt16, sp_buf.subspan(st_off + 5).begin());
   }
-  const std::array<std::byte, 16> karr_h1{
-      md5_span(std::span<const std::byte>{karr_buf.data(), karr_buf.size()},
+  const std::array<std::byte, 16> arr_h1{
+      md5_span(std::span<const std::byte>{arr_buf.data(), arr_buf.size()},
                std::span<const std::byte>{})};
-  std::array<std::byte, 5 + 4> karr_final_in{};
-  std::ranges::copy(std::span<const std::byte>{karr_h1}.first(5),
-                    karr_final_in.begin());
-  karr_final_in[5] = static_cast<std::byte>(u4_block & 0xFF);
-  karr_final_in[6] = static_cast<std::byte>((u4_block >> 8) & 0xFF);
-  karr_final_in[7] = static_cast<std::byte>((u4_block >> 16) & 0xFF);
-  karr_final_in[8] = static_cast<std::byte>((u4_block >> 24) & 0xFF);
+  std::array<std::byte, 5 + 4> arr_final_in{};
+  std::ranges::copy(std::span<const std::byte>{arr_h1}.first(5),
+                    arr_final_in.begin());
+  arr_final_in[5] = static_cast<std::byte>(u4_block & 0xFF);
+  arr_final_in[6] = static_cast<std::byte>((u4_block >> 8) & 0xFF);
+  arr_final_in[7] = static_cast<std::byte>((u4_block >> 16) & 0xFF);
+  arr_final_in[8] = static_cast<std::byte>((u4_block >> 24) & 0xFF);
   return md5_span(
-      std::span<const std::byte>{karr_final_in.data(), karr_final_in.size()},
+      std::span<const std::byte>{arr_final_in.data(), arr_final_in.size()},
       std::span<const std::byte>{});
 }
 
 auto xor_verify_word(std::u16string_view str16_pw) -> std::uint16_t {
   std::uint16_t u2_verifier{0};
   const auto fn_step{[&](std::uint16_t u2_byte) {
-    const std::uint16_t ku2_i1{static_cast<std::uint16_t>(
-        (u2_verifier & 0x4000) != 0 ? 1 : 0)};
-    const std::uint16_t ku2_i2{static_cast<std::uint16_t>(
+    const std::uint16_t u2_i1{
+        static_cast<std::uint16_t>((u2_verifier & 0x4000) != 0 ? 1 : 0)};
+    const std::uint16_t u2_i2{static_cast<std::uint16_t>(
         (static_cast<std::uint32_t>(u2_verifier) * 2) & 0x7FFF)};
-    u2_verifier = static_cast<std::uint16_t>(ku2_i1 ^ ku2_i2 ^ u2_byte);
+    u2_verifier = static_cast<std::uint16_t>(u2_i1 ^ u2_i2 ^ u2_byte);
   }};
   for (std::size_t st_i{str16_pw.size()}; st_i-- > 0;) {
     fn_step(static_cast<std::uint16_t>(str16_pw[st_i]));
@@ -385,111 +388,112 @@ auto xor_verify_word(std::u16string_view str16_pw) -> std::uint16_t {
 }
 
 auto parse_file_pass(std::span<const std::byte> sp_body) -> Result<CryptInfo> {
-  CryptInfo info;
+  CryptInfo crypt_out{};
   if (sp_body.size() < 2) {
     return fail(ErrorCode::kParse, "FILEPASS: record body truncated");
   }
-  const std::uint16_t ku2_type{u2_at(sp_body, 0)};
-  if (ku2_type == 0x0000) {
+  const std::uint16_t u2_type{u2_at(sp_body, 0)};
+  if (u2_type == 0x0000) {
     if (sp_body.size() < 6) {
       return fail(ErrorCode::kParse, "FILEPASS: xor body truncated");
     }
-    info.e_kind = CryptKind::eXor;
-    info.u2_xor_verify = u2_at(sp_body, 4);
-    return info;
+    crypt_out.e_kind = CryptKind::eXor;
+    crypt_out.u2_xor_verify = u2_at(sp_body, 4);
+    return crypt_out;
   }
-  if (ku2_type != 0x0001) {
+  if (u2_type != 0x0001) {
     return fail(ErrorCode::kUnsupportedEncryption,
                 "FILEPASS: unsupported encryption type");
   }
   if (sp_body.size() < 6) {
     return fail(ErrorCode::kParse, "FILEPASS: rc4 body truncated");
   }
-  const std::uint16_t ku2_major{u2_at(sp_body, 2)};
-  const std::uint16_t ku2_minor{u2_at(sp_body, 4)};
-  if (ku2_major == 0x0001 && ku2_minor == 0x0001) {
+  const std::uint16_t u2_major{u2_at(sp_body, 2)};
+  const std::uint16_t u2_minor{u2_at(sp_body, 4)};
+  if (u2_major == 0x0001 && u2_minor == 0x0001) {
     if (sp_body.size() < 54) {
       return fail(ErrorCode::kParse, "FILEPASS: rc4 body truncated");
     }
-    info.e_kind = CryptKind::eRc4;
-    copy_to_arr(info.arr_salt, sp_body.subspan(6, 16));
-    copy_to_arr(info.arr_enc_verifier, sp_body.subspan(22, 16));
+    crypt_out.e_kind = CryptKind::eRc4;
+    copy_to_arr(crypt_out.arr_salt, sp_body.subspan(6, 16));
+    copy_to_arr(crypt_out.arr_enc_verifier, sp_body.subspan(22, 16));
     std::copy(sp_body.begin() + 38, sp_body.begin() + 54,
-              info.arr_enc_verifier_hash.begin());
-    return info;
+              crypt_out.arr_enc_verifier_hash.begin());
+    return crypt_out;
   }
-  if ((ku2_major == 0x0002 || ku2_major == 0x0003 || ku2_major == 0x0004) &&
-      ku2_minor == 0x0002) {
+  if ((u2_major == 0x0002 || u2_major == 0x0003 || u2_major == 0x0004) &&
+      u2_minor == 0x0002) {
     if (sp_body.size() < 14) {
       return fail(ErrorCode::kParse, "FILEPASS: cryptoapi body truncated");
     }
-    const std::uint32_t ku4_header_size{u4_at(sp_body, 10)};
-    const std::size_t kst_header{14};
-    if (ku4_header_size < 32 ||
-        kst_header + static_cast<std::size_t>(ku4_header_size) + 60 >
+    const std::uint32_t u4_header_size{u4_at(sp_body, 10)};
+    const std::size_t st_header{14};
+    if (u4_header_size < 32 ||
+        st_header + static_cast<std::size_t>(u4_header_size) + 60 >
             sp_body.size()) {
       return fail(ErrorCode::kParse, "FILEPASS: cryptoapi header truncated");
     }
     const std::span<const std::byte> sp_header{
-        sp_body.subspan(kst_header, ku4_header_size)};
-    const std::uint32_t ku4_alg{u4_at(sp_header, 8)};
-    const std::uint32_t ku4_alg_hash{u4_at(sp_header, 12)};
-    const std::uint32_t ku4_key{u4_at(sp_header, 16)};
-    if (ku4_alg != 0x00006801 || ku4_alg_hash != 0x00008004) {
+        sp_body.subspan(st_header, u4_header_size)};
+    const std::uint32_t u4_alg{u4_at(sp_header, 8)};
+    const std::uint32_t u4_alg_hash{u4_at(sp_header, 12)};
+    const std::uint32_t u4_key{u4_at(sp_header, 16)};
+    if (u4_alg != 0x00006801 || u4_alg_hash != 0x00008004) {
       return fail(ErrorCode::kUnsupportedEncryption,
                   "FILEPASS: only rc4+sha1 cryptoapi supported");
     }
-    std::uint32_t u4_bits{ku4_key == 0 ? 40 : ku4_key};
+    std::uint32_t u4_bits{u4_key == 0 ? 40 : u4_key};
     if (u4_bits != 40 && u4_bits != 128) {
       return fail(ErrorCode::kUnsupportedEncryption,
                   "FILEPASS: unsupported cryptoapi key size");
     }
     const std::span<const std::byte> sp_verifier{
-        sp_body.subspan(kst_header + static_cast<std::size_t>(ku4_header_size))};
-    info.e_kind = CryptKind::eRc4CryptoApi;
-    info.u4_key_bits = u4_bits;
-    copy_to_arr(info.arr_salt, sp_verifier.subspan(4, 16));
-    copy_to_arr(info.arr_enc_verifier, sp_verifier.subspan(20, 16));
+        sp_body.subspan(st_header + static_cast<std::size_t>(u4_header_size))};
+    crypt_out.e_kind = CryptKind::eRc4CryptoApi;
+    crypt_out.u4_key_bits = u4_bits;
+    copy_to_arr(crypt_out.arr_salt, sp_verifier.subspan(4, 16));
+    copy_to_arr(crypt_out.arr_enc_verifier, sp_verifier.subspan(20, 16));
     std::copy(sp_verifier.begin() + 40, sp_verifier.begin() + 60,
-              info.arr_enc_verifier_hash.begin());
-    return info;
+              crypt_out.arr_enc_verifier_hash.begin());
+    return crypt_out;
   }
   return fail(ErrorCode::kUnsupportedEncryption,
               "FILEPASS: unsupported encryption version");
 }
 
-auto verify_password(const CryptInfo& info, std::u16string_view str16_pw)
+auto verify_password(const CryptInfo& crypt_source,
+                     std::u16string_view str16_pw)
     -> bool {
-  switch (info.e_kind) {
+  switch (crypt_source.e_kind) {
     case CryptKind::eXor:
-      return (xor_verify_word(str16_pw) ^ 0xCE4B) == info.u2_xor_verify;
+      return (xor_verify_word(str16_pw) ^ 0xCE4B) == crypt_source.u2_xor_verify;
     case CryptKind::eRc4:
     case CryptKind::eRc4CryptoApi: {
       const std::vector<std::byte> vec_pw{fn_pw16_units(str16_pw)};
-      const Rc4Key key{fn_rc4_key(info, vec_pw, 0)};
+      const Rc4Key key_first{fn_rc4_key(crypt_source, vec_pw, 0)};
       Rc4Handle up_rc4{
-          rc4_new(std::span<const std::byte>{key.arr}.first(key.st_len))};
+          rc4_new(std::span<const std::byte>{key_first.arr_bytes}.first(
+              key_first.st_len))};
       std::array<std::byte, 16> arr_verifier{};
       std::array<std::byte, 20> arr_hash{};
       for (std::size_t st_i{0}; st_i < 16; ++st_i) {
-        arr_verifier[st_i] =
-            info.arr_enc_verifier[st_i] ^
-            static_cast<std::byte>(rc4_next(*up_rc4));
+        arr_verifier[st_i] = crypt_source.arr_enc_verifier[st_i] ^
+                             static_cast<std::byte>(rc4_next(*up_rc4));
       }
       for (std::size_t st_i{0}; st_i < 20; ++st_i) {
-        arr_hash[st_i] = info.arr_enc_verifier_hash[st_i] ^
+        arr_hash[st_i] = crypt_source.arr_enc_verifier_hash[st_i] ^
                          static_cast<std::byte>(rc4_next(*up_rc4));
       }
-      if (info.e_kind == CryptKind::eRc4) {
-        const std::array<std::byte, 16> karr_md5{md5_span(
-            std::span<const std::byte>{arr_verifier},
-            std::span<const std::byte>{})};
-        return std::equal(karr_md5.begin(), karr_md5.end(), arr_hash.begin());
+      if (crypt_source.e_kind == CryptKind::eRc4) {
+        const std::array<std::byte, 16> arr_md5{
+            md5_span(std::span<const std::byte>{arr_verifier},
+                     std::span<const std::byte>{})};
+        return std::equal(arr_md5.begin(), arr_md5.end(), arr_hash.begin());
       }
-      const std::array<std::byte, 20> karr_sha{sha1_span(
-          std::span<const std::byte>{arr_verifier},
-          std::span<const std::byte>{})};
-      return std::equal(karr_sha.begin(), karr_sha.end(), arr_hash.begin());
+      const std::array<std::byte, 20> arr_sha{
+          sha1_span(std::span<const std::byte>{arr_verifier},
+                    std::span<const std::byte>{})};
+      return std::equal(arr_sha.begin(), arr_sha.end(), arr_hash.begin());
     }
     default:
       return false;
@@ -508,27 +512,27 @@ auto decrypt_workbook_stream(std::vector<std::byte>& vec_stream,
   if (!*res_info) {
     return {};
   }
-  const CryptInfo& info{**res_info};
+  const CryptInfo& crypt_source{**res_info};
   if (!opt_pw) {
     return fail(ErrorCode::kUnsupportedEncryption,
                 "FILEPASS: encrypted workbook requires password");
   }
-  const std::u16string_view kstr16_pw{*opt_pw};
-  if (info.e_kind == CryptKind::eXor &&
-      (kstr16_pw.empty() || kstr16_pw.size() > kst_xor_pw_units_max)) {
+  const std::u16string_view str16_pw{*opt_pw};
+  if (crypt_source.e_kind == CryptKind::eXor &&
+      (str16_pw.empty() || str16_pw.size() > kStXorPwUnitsMax)) {
     return fail(ErrorCode::kInvalid,
                 "FILEPASS: xor password length out of range");
   }
-  if (kstr16_pw.size() > kst_pw_units_max) {
+  if (str16_pw.size() > kStPwUnitsMax) {
     return fail(ErrorCode::kInvalid, "FILEPASS: password too long");
   }
-  if (!verify_password(info, kstr16_pw)) {
+  if (!verify_password(crypt_source, str16_pw)) {
     return fail(ErrorCode::kWrongPassword, "FILEPASS: wrong password");
   }
-  if (info.e_kind == CryptKind::eXor) {
-    apply_xor(vec_stream, kstr16_pw);
+  if (crypt_source.e_kind == CryptKind::eXor) {
+    apply_xor(vec_stream, str16_pw);
   } else {
-    apply_rc4(vec_stream, info, kstr16_pw);
+    apply_rc4(vec_stream, crypt_source, str16_pw);
   }
   vec_stream[st_body_off - 4] = std::byte{0};
   vec_stream[st_body_off - 3] = std::byte{0};
@@ -541,7 +545,7 @@ auto decrypt_workbook_stream(std::vector<std::byte>& vec_stream,
 
 auto encrypt_workbook_stream(std::vector<std::byte>& vec_stream,
                              std::u16string_view str16_pw) -> Result<void> {
-  if (str16_pw.empty() || str16_pw.size() > kst_pw_units_max) {
+  if (str16_pw.empty() || str16_pw.size() > kStPwUnitsMax) {
     return fail(ErrorCode::kInvalid, "password length out of range");
   }
   std::size_t st_body_off{0};
@@ -553,54 +557,55 @@ auto encrypt_workbook_stream(std::vector<std::byte>& vec_stream,
   if (!*res_info) {
     return fail(ErrorCode::kInvalid, "FILEPASS record missing before encrypt");
   }
-  const CryptInfo& info{**res_info};
-  if (info.e_kind == CryptKind::eXor) {
+  const CryptInfo& crypt_source{**res_info};
+  if (crypt_source.e_kind == CryptKind::eXor) {
     return fail(ErrorCode::kUnsupportedEncryption,
                 "FILEPASS: xor save not supported");
   }
-  if (!verify_password(info, str16_pw)) {
+  if (!verify_password(crypt_source, str16_pw)) {
     return fail(ErrorCode::kInvalid, "FILEPASS does not match password");
   }
-  apply_rc4(vec_stream, info, str16_pw);
+  apply_rc4(vec_stream, crypt_source, str16_pw);
   return {};
 }
 
 auto make_file_pass_record(std::u16string_view str16_pw)
     -> Result<std::vector<std::byte>> {
-  if (str16_pw.empty() || str16_pw.size() > kst_pw_units_max) {
+  if (str16_pw.empty() || str16_pw.size() > kStPwUnitsMax) {
     return fail(ErrorCode::kInvalid, "password length out of range");
   }
   const std::vector<std::byte> vec_salt{random_bytes(16)};
   const std::vector<std::byte> vec_verifier{random_bytes(16)};
-  const std::array<std::byte, 16> karr_hash{
+  const std::array<std::byte, 16> arr_hash{
       md5_span(vec_verifier, std::span<const std::byte>{})};
-  CryptInfo info;
-  info.e_kind = CryptKind::eRc4;
-  std::copy(vec_salt.begin(), vec_salt.end(), info.arr_salt.begin());
+  CryptInfo crypt_out{};
+  crypt_out.e_kind = CryptKind::eRc4;
+  std::copy(vec_salt.begin(), vec_salt.end(), crypt_out.arr_salt.begin());
   const std::vector<std::byte> vec_pw{fn_pw16_units(str16_pw)};
-  const std::array<std::byte, 16> karr_key{rc4_block_key(vec_pw, vec_salt, 0)};
-  Rc4Handle up_rc4{rc4_new(karr_key)};
+  const std::array<std::byte, 16> arr_key{rc4_block_key(vec_pw, vec_salt, 0)};
+  Rc4Handle up_rc4{rc4_new(arr_key)};
   for (std::size_t st_i{0}; st_i < 16; ++st_i) {
-    info.arr_enc_verifier[st_i] =
+    crypt_out.arr_enc_verifier[st_i] =
         vec_verifier[st_i] ^ static_cast<std::byte>(rc4_next(*up_rc4));
   }
   for (std::size_t st_i{0}; st_i < 16; ++st_i) {
-    info.arr_enc_verifier_hash[st_i] =
-        karr_hash[st_i] ^ static_cast<std::byte>(rc4_next(*up_rc4));
+    crypt_out.arr_enc_verifier_hash[st_i] =
+        arr_hash[st_i] ^ static_cast<std::byte>(rc4_next(*up_rc4));
   }
-  OutBytes body;
-  u2_put(body, 0x0001);
-  u2_put(body, 0x0001);
-  u2_put(body, 0x0001);
-  bytes_put(body, info.arr_salt);
-  bytes_put(body, info.arr_enc_verifier);
+  OutBytes ob_body{};
+  u2_put(ob_body, 0x0001);
+  u2_put(ob_body, 0x0001);
+  u2_put(ob_body, 0x0001);
+  bytes_put(ob_body, crypt_out.arr_salt);
+  bytes_put(ob_body, crypt_out.arr_enc_verifier);
   bytes_put(
-      body, std::span<const std::byte>{info.arr_enc_verifier_hash}.first(16));
-  OutBytes out;
-  u2_put(out, ku2_rec_file_pass);
-  u2_put(out, 54);
-  bytes_put(out, std::span<const std::byte>{body.vec});
-  return std::move(out.vec);
+      ob_body,
+      std::span<const std::byte>{crypt_out.arr_enc_verifier_hash}.first(16));
+  OutBytes ob_out{};
+  u2_put(ob_out, kU2RecFilePass);
+  u2_put(ob_out, 54);
+  bytes_put(ob_out, std::span<const std::byte>{ob_body.vec_bytes});
+  return std::move(ob_out.vec_bytes);
 }
 
 }

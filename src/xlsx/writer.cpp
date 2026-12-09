@@ -423,7 +423,7 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
     if (item.str_data.size() > u8_field_max) {
       return fn_zip_fail("zip entry too large");
     }
-    if (out.vec.size() > u8_field_max) {
+    if (out.vec_bytes.size() > u8_field_max) {
       return fn_zip_fail("zip entry offset too large");
     }
     std::vector<std::byte> vec_deflated;
@@ -433,7 +433,7 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
     if (b_deflated) {
       sp_payload = vec_deflated;
     }
-    vec_meta.push_back(ZipMeta{out.vec.size(),
+    vec_meta.push_back(ZipMeta{out.vec_bytes.size(),
                                b_deflated ? ZipMethod::kDeflate
                                           : ZipMethod::kStore,
                                fn_crc(item.str_data),
@@ -453,7 +453,7 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
     core::raw_put(out, item.str_name);
     core::bytes_put(out, sp_payload);
   }
-  const std::size_t st_central_off{out.vec.size()};
+  const std::size_t st_central_off{out.vec_bytes.size()};
   if (st_central_off > u8_field_max) {
     return fn_zip_fail("zip directory too large");
   }
@@ -479,7 +479,7 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
     core::u4_put(out, static_cast<std::uint32_t>(meta.st_off));
     core::raw_put(out, item.str_name);
   }
-  const std::size_t st_central_size{out.vec.size() - st_central_off};
+  const std::size_t st_central_size{out.vec_bytes.size() - st_central_off};
   if (st_central_size > u8_field_max) {
     return fn_zip_fail("zip directory too large");
   }
@@ -491,7 +491,7 @@ auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
   core::u4_put(out, static_cast<std::uint32_t>(st_central_size));
   core::u4_put(out, static_cast<std::uint32_t>(st_central_off));
   core::u2_put(out, 0);
-  return std::move(out.vec);
+  return std::move(out.vec_bytes);
 }
 
 }

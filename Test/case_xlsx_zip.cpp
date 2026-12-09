@@ -14,7 +14,7 @@ auto case_zip_eocd_truncated() -> int {
     std::println("expected failure");
     return 1;
   }
-  return res.error().u1_code == cppxls::core::ErrorCode::kParse ? 0 : 1;
+  return res.error().e_code == cppxls::core::ErrorCode::kParse ? 0 : 1;
 }
 
 auto case_zip_bad_method() -> int {
@@ -43,7 +43,7 @@ auto case_zip_bad_method() -> int {
              : (res_read ? (std::println("method 99 accepted"), 1)
                          : (std::println("read err {}",
                                          res_read.error().str_message),
-                            res_read.error().u1_code ==
+                            res_read.error().e_code ==
                                     cppxls::core::ErrorCode::kParse
                                 ? 0
                                 : 1));
@@ -58,7 +58,7 @@ auto case_zip_crc_fail() -> int {
     return 1;
   }
   const auto res_read{cppxls::xlsx::zip_read_named(*res, "a.txt")};
-  return !res_read && res_read.error().u1_code == cppxls::core::ErrorCode::kParse
+  return !res_read && res_read.error().e_code == cppxls::core::ErrorCode::kParse
              ? 0
              : 1;
 }
@@ -71,9 +71,8 @@ auto case_zip_missing_entry() -> int {
     return 1;
   }
   const auto res_read{cppxls::xlsx::zip_read_named(*res, "nope.xml")};
-  return !res_read &&
-                 res_read.error().u1_code ==
-                     cppxls::core::ErrorCode::kStreamNotFound
+  return !res_read && res_read.error().e_code ==
+                          cppxls::core::ErrorCode::kStreamNotFound
              ? 0
              : 1;
 }

@@ -292,7 +292,7 @@ auto case_formula_encode_invalid() -> int {
        {"SUM(", "1+", "FOO(1)", "A1:B", "IW1", "B2:A1", "", "=", "\"abc",
         "SUM(1,2))", "3..5", "A1 5"}) {
     const auto res{cppxls::formula::encode_rpn(kstr_bad)};
-    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid) {
       std::println("accepted invalid: {}", kstr_bad);
       return 1;
     }
@@ -316,12 +316,15 @@ auto case_formula_encode_invalid() -> int {
 auto case_formula_depth_limit() -> int {
   const auto res_deep{cppxls::formula::encode_rpn(std::string(200, '(') +
                                                   "1" + std::string(200, ')'))};
-  if (res_deep || res_deep.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+  if (res_deep ||
+      res_deep.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("accepted deep parens");
     return 1;
   }
-  const auto res_unary{cppxls::formula::encode_rpn(std::string(300, '-') + "1")};
-  if (res_unary || res_unary.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+  const auto res_unary{
+      cppxls::formula::encode_rpn(std::string(300, '-') + "1")};
+  if (res_unary ||
+      res_unary.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("accepted deep unary");
     return 1;
   }
@@ -879,13 +882,13 @@ auto case_formula_write_invalid() -> int {
   wb.vec_sheets = {std::move(sheet)};
   const auto res_both{cppxls::xls::write_workbook_bytes(wb)};
   if (res_both ||
-      res_both.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_both.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("accepted string+formula cell");
     return 1;
   }
   wb.vec_sheets[0].vec_cells[0].opt_str.reset();
   const auto res_fn{cppxls::xls::write_workbook_bytes(wb)};
-  if (res_fn || res_fn.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+  if (res_fn || res_fn.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("accepted unknown function");
     return 1;
   }
@@ -905,7 +908,8 @@ auto case_formula_long_chain() -> int {
   }
   str_deep += "1";
   const auto res_deep{cppxls::formula::encode_rpn(str_deep)};
-  if (res_deep || res_deep.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+  if (res_deep ||
+      res_deep.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("accepted overlong chain (ok={})", res_deep.has_value());
     return 1;
   }
@@ -915,7 +919,8 @@ auto case_formula_long_chain() -> int {
   }
   str_wide += "1";
   const auto res_wide{cppxls::formula::encode_rpn(str_wide)};
-  if (res_wide || res_wide.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+  if (res_wide ||
+      res_wide.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("accepted oversized rgce (ok={})", res_wide.has_value());
     return 1;
   }
@@ -952,8 +957,7 @@ auto case_formula_long_chain() -> int {
     }
     str_f += kstr_tail;
     const auto res{cppxls::formula::encode_rpn(str_f)};
-    if (res ||
-        res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid ||
         res.error().str_message != "formula rgce too long") {
       std::println("{} chain ({} terms): {}", kstr_name, kst_count + 1,
                    res ? std::string{"accepted"} : res.error().str_message);
@@ -977,7 +981,7 @@ auto case_formula_percent_depth() -> int {
   const auto fn_reject{
       [](std::string_view str_tag, std::string_view str_f) -> bool {
         const auto res{cppxls::formula::encode_rpn(str_f)};
-        if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+        if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid ||
             res.error().str_message != "formula nesting too deep") {
           std::println("{}: percent chain not stopped by depth guard ({})",
                        str_tag,
@@ -1084,7 +1088,7 @@ auto case_formula_percent_depth() -> int {
   }
   const auto res_deepest{cppxls::formula::encode_rpn(str_deepest)};
   if (res_deepest ||
-      res_deepest.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+      res_deepest.error().e_code != cppxls::core::ErrorCode::kInvalid ||
       res_deepest.error().str_message != "formula rgce too long") {
     std::println("deepest legal chain: {}",
                  res_deepest ? std::string{"accepted"}
@@ -1124,7 +1128,7 @@ auto case_formula_percent_depth() -> int {
     const auto res_over{cppxls::xls::write_workbook_bytes(
         fn_wb("=1" + fn_pct(127)), e_mode)};
     if (res_over ||
-        res_over.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+        res_over.error().e_code != cppxls::core::ErrorCode::kInvalid ||
         res_over.error().str_message != "formula nesting too deep") {
       std::println("mode {}: over-limit percent chain not stopped ({})",
                    str_mode,
@@ -1178,7 +1182,7 @@ auto case_formula_deep_syntax_error() -> int {
       [](std::string_view str_tag, std::string_view str_f,
          std::string_view str_msg) -> bool {
     const auto res{cppxls::formula::encode_rpn(str_f)};
-    if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid ||
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid ||
         res.error().str_message != str_msg) {
       std::println("{} (len {}): {} (want {})", str_tag, str_f.size(),
                    res ? std::string{"accepted"} : res.error().str_message,
@@ -1603,12 +1607,12 @@ auto case_write_formula_utf8() -> int {
       const std::string_view str_mode{karr_mode_names[st_m]};
       const auto res{cppxls::xls::write_workbook_bytes(
           fn_wb(std::string{karr_bad[st_bad]}), e_mode)};
-      if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid) {
         std::println("mode {}: formula sample {} accepted (code {})", str_mode,
                      st_bad,
                      res ? std::string{"ok"}
                          : std::string{cppxls::core::error_text(
-                               res.error().u1_code)});
+                               res.error().e_code)});
         return 1;
       }
     }

@@ -26,7 +26,7 @@ auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
   std::vector<Frame> vec_stack;
   vec_stack.push_back(Frame{u4_root, 0});
   while (!vec_stack.empty()) {
-    if (out.vec.size() > 8204) {
+    if (out.vec_bytes.size() > 8204) {
       return core::fail(core::ErrorCode::kInvalid, "formula rgce too long");
     }
     const Ast& ast_node{vec_nodes[vec_stack.back().u4_node]};
@@ -188,10 +188,10 @@ auto encode_rpn(std::string_view str_formula)
   if (!res_emit) {
     return std::unexpected{res_emit.error()};
   }
-  if (out.vec.size() > 8204) {
+  if (out.vec_bytes.size() > 8204) {
     return core::fail(core::ErrorCode::kInvalid, "formula rgce too long");
   }
-  return std::move(out.vec);
+  return std::move(out.vec_bytes);
 }
 
 }

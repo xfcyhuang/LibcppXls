@@ -123,7 +123,7 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
 
 [[nodiscard]] auto fn_read_text(core::XmlCursor& cur)
     -> core::Result<std::string> {
-  if (core::xml_depth(cur) >= core::kiXmlDepthMax) {
+  if (core::xml_depth(cur) >= core::kI4XmlDepthMax) {
     return core::fail(core::ErrorCode::kParse, "xlsx: xml nesting too deep");
   }
   std::string str_out;

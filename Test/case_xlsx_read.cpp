@@ -171,7 +171,7 @@ auto fn_xlsx_open_samples_remove(const XlsxOpenSamples& samples) -> void {
 
 [[nodiscard]] auto fn_xlsx_open_code(const auto& res)
     -> cppxls::core::ErrorCode {
-  return res ? cppxls::core::ErrorCode::kOk : res.error().u1_code;
+  return res ? cppxls::core::ErrorCode::kOk : res.error().e_code;
 }
 
 [[nodiscard]] auto fn_xlsx_open_code_is(std::string_view str_what,
@@ -832,17 +832,16 @@ auto case_xlsx_bad_xml() -> int {
       std::println("bad xml parsed");
       return 1;
     }
-    return res_ws.error().u1_code == cppxls::core::ErrorCode::kParse ? 0 : 1;
+    return res_ws.error().e_code == cppxls::core::ErrorCode::kParse ? 0 : 1;
   }
-  return res.error().u1_code == cppxls::core::ErrorCode::kParse ? 0 : 1;
+  return res.error().e_code == cppxls::core::ErrorCode::kParse ? 0 : 1;
 }
 
 auto case_xlsx_password_unsupported() -> int {
   XlsxSpec spec;
   const auto res{cppxls::xlsx::open_xlsx_owned(
       make_xlsx(spec), cppxls::core::OpenMode::eFull, "pw")};
-  return !res &&
-                 res.error().u1_code ==
+  return !res && res.error().e_code ==
                      cppxls::core::ErrorCode::kUnsupportedEncryption
              ? 0
              : 1;
@@ -948,7 +947,7 @@ auto case_xlsx_worksheet_bad_idx() -> int {
   }
   const cppxls::core::Workbook wb{std::move(*res_wb)};
   const auto res{cppxls::xlsx::parse_xlsx_worksheet(wb, 5)};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("bad sheet index accepted");
     return 1;
   }
@@ -1327,7 +1326,7 @@ auto case_xlsx_workbook_move() -> int {
   }
   const auto res_none{cppxls::xlsx::parse_xlsx_worksheet(wb_default, 0)};
   if (res_none ||
-      res_none.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_none.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("workbook without attachment accepted");
     return 1;
   }
@@ -1758,20 +1757,20 @@ auto case_xlsx_read_semantics() -> int {
       const std::string_view kstr_mode{
           e_mode == cppxls::core::OpenMode::eFull ? "full" : "fast"};
       auto res{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec), e_mode)};
-      if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+      if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
         const std::string_view kstr_code{
             res ? std::string_view{"no error"}
-                : cppxls::core::error_text(res.error().u1_code)};
+                : cppxls::core::error_text(res.error().e_code)};
         std::println(std::cerr, "full mode {} unclosed rPh: code {}", kstr_mode,
                      kstr_code);
         b_ok = false;
       }
     }
     auto res{cppxls::xlsx::seq_open_owned(make_xlsx(spec), {})};
-    if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
       const std::string_view kstr_code{
           res ? std::string_view{"no error"}
-              : cppxls::core::error_text(res.error().u1_code)};
+              : cppxls::core::error_text(res.error().e_code)};
       std::println(std::cerr, "seq unclosed rPh: code {}", kstr_code);
       b_ok = false;
     }

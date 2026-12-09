@@ -73,7 +73,7 @@ auto main(int argc, char** argv) -> int {
   auto res_data{cppxls::core::read_file_bytes(str_path)};
   if (!res_data) {
     std::println("error: {} ({})", res_data.error().str_message,
-                 cppxls::core::error_text(res_data.error().u1_code));
+                 cppxls::core::error_text(res_data.error().e_code));
     return 1;
   }
   const auto res_wb{
@@ -84,7 +84,7 @@ auto main(int argc, char** argv) -> int {
                                              str_password)};
   if (!res_wb) {
     std::println("error: {} ({})", res_wb.error().str_message,
-                 cppxls::core::error_text(res_wb.error().u1_code));
+                 cppxls::core::error_text(res_wb.error().e_code));
     return 1;
   }
   const cppxls::core::Workbook& wb{*res_wb};

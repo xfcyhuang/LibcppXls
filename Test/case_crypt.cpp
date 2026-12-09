@@ -212,9 +212,8 @@ auto case_crypt_errors() -> int {
     return 1;
   }
   const auto res_no_pw{cppxls::xls::open_workbook_buffer(*res_enc)};
-  if (res_no_pw ||
-      res_no_pw.error().u1_code !=
-          cppxls::core::ErrorCode::kUnsupportedEncryption) {
+  if (res_no_pw || res_no_pw.error().e_code !=
+                       cppxls::core::ErrorCode::kUnsupportedEncryption) {
     std::println("missing password not rejected");
     return 1;
   }
@@ -222,25 +221,25 @@ auto case_crypt_errors() -> int {
       cppxls::xls::open_workbook_buffer(*res_enc, cppxls::core::OpenMode::eFull,
                                         "wrong")};
   if (res_bad_pw ||
-      res_bad_pw.error().u1_code != cppxls::core::ErrorCode::kWrongPassword) {
+      res_bad_pw.error().e_code != cppxls::core::ErrorCode::kWrongPassword) {
     std::println("wrong password not rejected");
     return 1;
   }
   auto res_empty_pw{cppxls::xls::write_workbook_bytes(wb, "")};
   if (res_empty_pw ||
-      res_empty_pw.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_empty_pw.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("empty write password not rejected (ok={} code={})",
                  res_empty_pw.has_value(),
                  res_empty_pw.has_value()
                      ? std::string{"?"}
                      : std::string{cppxls::core::error_text(
-                           res_empty_pw.error().u1_code)});
+                           res_empty_pw.error().e_code)});
     return 1;
   }
   const std::string str_long(256, 'x');
   auto res_long_pw{cppxls::xls::write_workbook_bytes(wb, str_long)};
   if (res_long_pw ||
-      res_long_pw.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_long_pw.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("overlong write password not rejected");
     return 1;
   }
@@ -273,7 +272,7 @@ auto case_crypt_errors() -> int {
   const auto res_xor_empty{cppxls::core::decrypt_workbook_stream(
       vec_xor, std::optional<std::u16string_view>{std::u16string_view{}})};
   if (res_xor_empty ||
-      res_xor_empty.error().u1_code != cppxls::core::ErrorCode::kInvalid) {
+      res_xor_empty.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("empty xor password not rejected as invalid (ok={})",
                  res_xor_empty.has_value());
     return 1;
@@ -281,7 +280,7 @@ auto case_crypt_errors() -> int {
   const auto res_xor_save{cppxls::core::encrypt_workbook_stream(
       vec_xor, u"pw")};
   if (res_xor_save ||
-      res_xor_save.error().u1_code !=
+      res_xor_save.error().e_code !=
           cppxls::core::ErrorCode::kUnsupportedEncryption) {
     std::println("xor save not rejected (ok={})", res_xor_save.has_value());
     return 1;
@@ -395,7 +394,7 @@ auto case_crypt_pw_length_codes() -> int {
                                              .fp8_value = 1.0}};
   wb.vec_sheets = {std::move(sheet)};
   const auto fn_code{[](const auto& res) -> cppxls::core::ErrorCode {
-    return res ? cppxls::core::ErrorCode::kOk : res.error().u1_code;
+    return res ? cppxls::core::ErrorCode::kOk : res.error().e_code;
   }};
   const auto res_enc{cppxls::xls::write_workbook_bytes(wb, "secret")};
   if (!res_enc) {
@@ -528,7 +527,7 @@ auto case_crypt_read_pw_utf8() -> int {
                                              .fp8_value = 1.0}};
   wb.vec_sheets = {std::move(sheet)};
   const auto fn_code{[](const auto& res) -> cppxls::core::ErrorCode {
-    return res ? cppxls::core::ErrorCode::kOk : res.error().u1_code;
+    return res ? cppxls::core::ErrorCode::kOk : res.error().e_code;
   }};
   const auto fn_want{[](std::string_view str_what,
                         cppxls::core::ErrorCode e_got,

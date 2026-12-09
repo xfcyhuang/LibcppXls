@@ -69,7 +69,7 @@ struct ScanOutcome {
   ScanOutcome out;
   auto res_cur{cppxls::core::xml_open(sp_cut)};
   if (!res_cur) {
-    out.e_code = res_cur.error().u1_code;
+    out.e_code = res_cur.error().e_code;
     return out;
   }
   XmlCursor& cur{*res_cur};
@@ -77,7 +77,7 @@ struct ScanOutcome {
   while (true) {
     const auto res_kind{cppxls::core::xml_next(cur)};
     if (!res_kind) {
-      out.e_code = res_kind.error().u1_code;
+      out.e_code = res_kind.error().e_code;
       return out;
     }
     if (*res_kind == XmlKind::eEnd) {

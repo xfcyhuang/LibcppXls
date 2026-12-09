@@ -43,7 +43,7 @@ auto t_sha(cppxls::core::HashKind e_kind, std::span<const std::byte> sp_a,
   cppxls::core::HashDigest kd{};
   cppxls::core::hash_final(*up_h, kd);
   const std::span<const std::byte> sp_out{
-      std::span<const std::byte>{kd.arr}.first(kd.st_size)};
+      std::span<const std::byte>{kd.arr_bytes}.first(kd.st_size)};
   return {sp_out.begin(), sp_out.end()};
 }
 

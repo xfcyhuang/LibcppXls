@@ -392,7 +392,7 @@ auto read_workbook_stream(const ole::OleFile& ole_file)
   if (res_main) {
     return res_main;
   }
-  if (res_main.error().u1_code != core::ErrorCode::kStreamNotFound) {
+  if (res_main.error().e_code != core::ErrorCode::kStreamNotFound) {
     return std::unexpected{res_main.error()};
   }
   return ole::read_stream(ole_file, "Book");

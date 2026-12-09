@@ -11,15 +11,15 @@ auto read_file_bytes(const std::filesystem::path& pth_file)
     return fail(ErrorCode::kOpen, "unable to open file");
   }
   fs_in.seekg(0, std::ios::end);
-  const std::streamoff kst_len{fs_in.tellg()};
+  const std::streamoff st_len{fs_in.tellg()};
   fs_in.seekg(0, std::ios::beg);
-  if (kst_len < 0) {
+  if (st_len < 0) {
     return fail(ErrorCode::kRead, "unable to stat file");
   }
-  std::vector<std::byte> vec_data(static_cast<std::size_t>(kst_len));
-  if (kst_len > 0) {
-    fs_in.read(reinterpret_cast<char*>(vec_data.data()), kst_len);
-    if (fs_in.gcount() != kst_len) {
+  std::vector<std::byte> vec_data(static_cast<std::size_t>(st_len));
+  if (st_len > 0) {
+    fs_in.read(reinterpret_cast<char*>(vec_data.data()), st_len);
+    if (fs_in.gcount() != st_len) {
       return fail(ErrorCode::kRead, "short read");
     }
   }
@@ -29,13 +29,12 @@ auto read_file_bytes(const std::filesystem::path& pth_file)
 namespace {
 
 auto temp_suffix() -> std::string {
-  std::random_device rnd{};
+  std::random_device rnd_entropy{};
   std::array<char, 32> arr_buf{};
-  std::string str_out;
-  for (int i{0}; i < 2; ++i) {
-    const auto res_hex{std::to_chars(arr_buf.data(),
-                                     std::to_address(arr_buf.end()),
-                                     rnd(), 16)};
+  std::string str_out{};
+  for (int i4_part{0}; i4_part < 2; ++i4_part) {
+    const auto res_hex{std::to_chars(
+        arr_buf.data(), std::to_address(arr_buf.end()), rnd_entropy(), 16)};
     str_out.append(arr_buf.data(),
                    static_cast<std::size_t>(res_hex.ptr - arr_buf.data()));
   }
@@ -59,7 +58,7 @@ auto write_file_bytes(const std::filesystem::path& pth_file,
     }
     fs_out.close();
     if (!fs_out) {
-      std::error_code ec_cleanup;
+      std::error_code ec_cleanup{};
       std::filesystem::remove(pth_tmp, ec_cleanup);
       return fail(ErrorCode::kWrite, "short write");
     }
@@ -67,7 +66,7 @@ auto write_file_bytes(const std::filesystem::path& pth_file,
   std::error_code ec_rename{};
   std::filesystem::rename(pth_tmp, pth_file, ec_rename);
   if (ec_rename) {
-    std::error_code ec_cleanup;
+    std::error_code ec_cleanup{};
     std::filesystem::remove(pth_tmp, ec_cleanup);
     return fail(ErrorCode::kWrite, "unable to replace file");
   }

@@ -425,8 +425,8 @@ auto case_sst_count_mismatch() -> int {
        rec(0x00FC, fn_bb_take(sst)), eof_rec()})};
   auto res{cppxls::xls::open_workbook_buffer(
       make_ole(vec_stream, default_spec()))};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
-    std::println("open rc {}", res ? 0 : static_cast<int>(res.error().u1_code));
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    std::println("open rc {}", res ? 0 : static_cast<int>(res.error().e_code));
     return 1;
   }
   return 0;

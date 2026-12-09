@@ -173,7 +173,7 @@ auto case_xlsx_seq_encrypted() -> int {
   auto res_bad{cppxls::xlsx::seq_open_owned(
       std::vector<std::byte>{vec_ole}, "WRONG")};
   return !res_bad &&
-                 res_bad.error().u1_code ==
+                 res_bad.error().e_code ==
                      cppxls::core::ErrorCode::kWrongPassword
              ? 0
              : 1;
@@ -189,16 +189,14 @@ auto case_xlsx_seq_bad() -> int {
   cppxls::xlsx::SeqStream& stream{*res};
   const auto res_sheet{cppxls::xlsx::seq_sheet_next(stream)};
   if (!res_sheet) {
-    return res_sheet.error().u1_code == cppxls::core::ErrorCode::kParse ? 0
-                                                                        : 1;
+    return res_sheet.error().e_code == cppxls::core::ErrorCode::kParse ? 0 : 1;
   }
   const auto res_cell{cppxls::xlsx::seq_cell_next(stream)};
   if (res_cell && !res_cell->has_value()) {
     std::println("truncated xml drained cleanly");
     return 1;
   }
-  return !res_cell &&
-                 res_cell.error().u1_code == cppxls::core::ErrorCode::kParse
+  return !res_cell && res_cell.error().e_code == cppxls::core::ErrorCode::kParse
              ? 0
              : 1;
 }
@@ -273,7 +271,7 @@ auto case_xlsx_seq_part_missing() -> int {
       return {true, std::string{}};
     }
     return {false,
-            std::string{cppxls::core::error_text(res_in.error().u1_code)} +
+            std::string{cppxls::core::error_text(res_in.error().e_code)} +
                 " " + res_in.error().str_message};
   }};
   const std::string str_code{

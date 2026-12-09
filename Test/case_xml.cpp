@@ -72,13 +72,13 @@ constexpr std::size_t kStNestingDeep{4096};
   }
   auto res_cur{cppxls::core::xml_open(vec_part)};
   if (!res_cur) {
-    probe.e_code = res_cur.error().u1_code;
+    probe.e_code = res_cur.error().e_code;
     return probe;
   }
   while (true) {
     const auto res_kind{cppxls::core::xml_next(*res_cur)};
     if (!res_kind) {
-      probe.e_code = res_kind.error().u1_code;
+      probe.e_code = res_kind.error().e_code;
       return probe;
     }
     if (*res_kind == cppxls::core::XmlKind::eEnd) {
@@ -96,12 +96,12 @@ constexpr std::size_t kStNestingDeep{4096};
   NestingProbe probe{};
   auto res{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec), e_mode)};
   if (!res) {
-    probe.e_code = res.error().u1_code;
+    probe.e_code = res.error().e_code;
     return probe;
   }
   const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(*res, 0)};
   if (!res_ws) {
-    probe.e_code = res_ws.error().u1_code;
+    probe.e_code = res_ws.error().e_code;
     return probe;
   }
   const cppxls::core::Cell* p_a1{sheet_cell(*res_ws, 0, 0)};
@@ -116,18 +116,18 @@ constexpr std::size_t kStNestingDeep{4096};
   NestingProbe probe{};
   auto res{cppxls::xlsx::seq_open_owned(make_xlsx(spec), {})};
   if (!res) {
-    probe.e_code = res.error().u1_code;
+    probe.e_code = res.error().e_code;
     return probe;
   }
   const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res)};
   if (!res_sheet) {
-    probe.e_code = res_sheet.error().u1_code;
+    probe.e_code = res_sheet.error().e_code;
     return probe;
   }
   if (*res_sheet) {
     const auto res_cell{cppxls::xlsx::seq_cell_next(*res)};
     if (!res_cell) {
-      probe.e_code = res_cell.error().u1_code;
+      probe.e_code = res_cell.error().e_code;
       return probe;
     }
     if (*res_cell) {
@@ -167,13 +167,13 @@ struct ScanTrace {
   ScanTrace trace;
   auto res_cur{cppxls::core::xml_open(vec_part)};
   if (!res_cur) {
-    trace.e_code = res_cur.error().u1_code;
+    trace.e_code = res_cur.error().e_code;
     return trace;
   }
   while (true) {
     const auto res_kind{cppxls::core::xml_next(*res_cur)};
     if (!res_kind) {
-      trace.e_code = res_kind.error().u1_code;
+      trace.e_code = res_kind.error().e_code;
       return trace;
     }
     if (*res_kind == cppxls::core::XmlKind::eEnd) {

@@ -21,8 +21,8 @@ enum class ErrorCode : std::uint8_t {
 };
 
 struct Error {
-  ErrorCode u1_code{ErrorCode::kOk};
-  std::string str_message;
+  ErrorCode e_code{ErrorCode::kOk};
+  std::string str_message{};
 };
 
 template <typename T>
@@ -88,7 +88,7 @@ enum class SheetVisibility : std::uint8_t {
 };
 
 struct SheetInfo {
-  std::string str_name;
+  std::string str_name{};
   std::uint32_t u4_filepos{0};
   SheetKind e_type{SheetKind::kWorksheet};
   SheetVisibility e_visibility{SheetVisibility::kVisible};
@@ -120,7 +120,7 @@ enum class FontEscapement : std::uint16_t {
 };
 
 struct FontInfo {
-  std::string str_name;
+  std::string str_name{};
   std::uint16_t u2_height{0};
   FontAttr e_attr{FontAttr::kNone};
   std::uint16_t u2_color{0};
@@ -133,7 +133,7 @@ struct FontInfo {
 
 struct FormatInfo {
   std::uint16_t u2_index{0};
-  std::string str_value;
+  std::string str_value{};
 };
 
 struct XfInfo {
@@ -158,8 +158,8 @@ struct Cell {
   std::uint32_t u4_row{0};
   std::uint32_t u4_col{0};
   std::uint16_t u2_xf{0};
-  std::optional<std::string> opt_str;
-  std::optional<std::string> opt_formula;
+  std::optional<std::string> opt_str{};
+  std::optional<std::string> opt_formula{};
   std::uint32_t u4_sst{kU4SstNone};
   double fp8_value{0.0};
   std::uint32_t u4_colspan{0};
@@ -171,7 +171,7 @@ struct Cell {
 
 struct RowData {
   std::uint32_t u4_index{0};
-  std::vector<Cell> vec_cells;
+  std::vector<Cell> vec_cells{};
 };
 
 enum class ColFlags : std::uint16_t {
@@ -195,9 +195,9 @@ struct ColInfoRec {
 };
 
 struct Worksheet {
-  std::vector<RowData> vec_rows;
-  std::vector<ColInfoRec> vec_colinfo;
-  std::vector<MergeRange> vec_merges;
+  std::vector<RowData> vec_rows{};
+  std::vector<ColInfoRec> vec_colinfo{};
+  std::vector<MergeRange> vec_merges{};
   std::uint16_t u2_defcolwidth{0};
   std::uint32_t u4_maxcol{0};
   bool b_empty{true};
@@ -207,12 +207,12 @@ using FormatAttachment =
     std::unique_ptr<void, std::function<void(void*)>>;
 
 struct Workbook {
-  std::vector<std::byte> vec_stream;
-  std::vector<SheetInfo> vec_sheets;
-  std::vector<std::string> vec_sst;
-  std::vector<FontInfo> vec_fonts;
-  std::vector<FormatInfo> vec_formats;
-  std::vector<XfInfo> vec_xfs;
+  std::vector<std::byte> vec_stream{};
+  std::vector<SheetInfo> vec_sheets{};
+  std::vector<std::string> vec_sst{};
+  std::vector<FontInfo> vec_fonts{};
+  std::vector<FormatInfo> vec_formats{};
+  std::vector<XfInfo> vec_xfs{};
   FormatAttachment up_attachment{};
   std::uint16_t u2_active_sheet{0};
   std::uint16_t u2_codepage{0};
@@ -222,7 +222,7 @@ struct Workbook {
 };
 
 struct CellText {
-  std::string str_value;
+  std::string str_value{};
   bool b_quoted{false};
 };
 
@@ -231,56 +231,60 @@ enum class OpenMode : std::uint8_t {
   eFastRead,
 };
 
-auto workbook_set_attachment(Workbook& wb, void* p_state,
-                            std::function<void(void*)> fn_release) -> void;
+auto workbook_set_attachment(Workbook& wb_target, void* p_state,
+                             std::function<void(void*)> fn_release) -> void;
 
-[[nodiscard]] auto workbook_attachment(const Workbook& wb) -> void*;
+[[nodiscard]] auto workbook_attachment(const Workbook& wb_source) -> void*;
 
-[[nodiscard]] auto worksheet_row_count(const Worksheet& ws) -> std::size_t;
+[[nodiscard]] auto worksheet_row_count(const Worksheet& ws_source)
+    -> std::size_t;
 
-[[nodiscard]] auto worksheet_col_count(const Worksheet& ws) -> std::size_t;
+[[nodiscard]] auto worksheet_col_count(const Worksheet& ws_source)
+    -> std::size_t;
 
-[[nodiscard]] auto cell_text(const Workbook& wb, const Cell& cell) -> CellText;
+[[nodiscard]] auto cell_text(const Workbook& wb_source, const Cell& cell_source)
+    -> CellText;
 
-[[nodiscard]] auto cell_font(const Workbook& wb, const Cell& cell)
+[[nodiscard]] auto cell_font(const Workbook& wb_source, const Cell& cell_source)
     -> const FontInfo*;
 
-[[nodiscard]] auto u1_at(std::span<const std::byte> sp,
+[[nodiscard]] auto u1_at(std::span<const std::byte> sp_source,
                          std::size_t st_off) -> std::uint8_t;
 
-[[nodiscard]] auto u2_at(std::span<const std::byte> sp,
+[[nodiscard]] auto u2_at(std::span<const std::byte> sp_source,
                          std::size_t st_off) -> std::uint16_t;
 
-[[nodiscard]] auto u4_at(std::span<const std::byte> sp,
+[[nodiscard]] auto u4_at(std::span<const std::byte> sp_source,
                          std::size_t st_off) -> std::uint32_t;
 
-[[nodiscard]] auto u8_at(std::span<const std::byte> sp,
+[[nodiscard]] auto u8_at(std::span<const std::byte> sp_source,
                          std::size_t st_off) -> std::uint64_t;
 
-[[nodiscard]] auto f8_at(std::span<const std::byte> sp,
+[[nodiscard]] auto f8_at(std::span<const std::byte> sp_source,
                          std::size_t st_off) -> double;
 
 struct OutBytes {
-  std::vector<std::byte> vec;
+  std::vector<std::byte> vec_bytes{};
 };
 
-auto u1_put(OutBytes& ob, std::uint8_t u1_v) -> void;
+auto u1_put(OutBytes& ob_target, std::uint8_t u1_v) -> void;
 
-auto u2_put(OutBytes& ob, std::uint16_t u2_v) -> void;
+auto u2_put(OutBytes& ob_target, std::uint16_t u2_v) -> void;
 
-auto u4_put(OutBytes& ob, std::uint32_t u4_v) -> void;
+auto u4_put(OutBytes& ob_target, std::uint32_t u4_v) -> void;
 
-auto u8_put(OutBytes& ob, std::uint64_t u8_v) -> void;
+auto u8_put(OutBytes& ob_target, std::uint64_t u8_v) -> void;
 
-auto f8_put(OutBytes& ob, double fp8_v) -> void;
+auto f8_put(OutBytes& ob_target, double fp8_v) -> void;
 
-auto raw_put(OutBytes& ob, std::string_view str_v) -> void;
+auto raw_put(OutBytes& ob_target, std::string_view str_v) -> void;
 
-auto u16s_put(OutBytes& ob, std::u16string_view str16_v) -> void;
+auto u16s_put(OutBytes& ob_target, std::u16string_view str16_v) -> void;
 
-auto bytes_put(OutBytes& ob, std::span<const std::byte> sp) -> void;
+auto bytes_put(OutBytes& ob_target, std::span<const std::byte> sp_source)
+    -> void;
 
-auto pad_to(OutBytes& ob, std::size_t st_len) -> void;
+auto pad_to(OutBytes& ob_target, std::size_t st_len) -> void;
 
 auto utf8_push(std::string& str_out, std::uint32_t u4_cp) -> void;
 
@@ -323,17 +327,17 @@ struct XmlCursor {
   XmlCursor(XmlCursor&&) = default;
   auto operator=(XmlCursor&&) -> XmlCursor& = default;
 
-  std::vector<std::byte> vec_data;
-  std::string_view sp{};
+  std::vector<std::byte> vec_data{};
+  std::string_view str_rest{};
   std::string_view str_name{};
   std::string_view str_value{};
-  std::string str_text;
+  std::string str_text{};
   std::vector<std::pair<std::string_view, std::string>> vec_attrs{};
   std::vector<std::string_view> vec_open{};
   std::vector<std::pair<std::string_view, int>> vec_ns{};
   std::size_t st_pos{0};
-  int i_depth{0};
-  int i_depth_event{0};
+  int i4_depth{0};
+  int i4_depth_event{0};
   bool b_bad{false};
   bool b_saw_root{false};
   bool b_root_closed{false};
@@ -343,26 +347,28 @@ struct XmlCursor {
 [[nodiscard]] auto xml_open(std::span<const std::byte> sp_xml)
     -> Result<XmlCursor>;
 
-[[nodiscard]] auto xml_next(XmlCursor& cur) -> Result<XmlKind>;
+[[nodiscard]] auto xml_next(XmlCursor& cur_scan) -> Result<XmlKind>;
 
-[[nodiscard]] auto xml_local_name(const XmlCursor& cur) -> std::string_view;
+[[nodiscard]] auto xml_local_name(const XmlCursor& cur_scan)
+    -> std::string_view;
 
-[[nodiscard]] auto xml_value(const XmlCursor& cur) -> std::string_view;
+[[nodiscard]] auto xml_value(const XmlCursor& cur_scan) -> std::string_view;
 
-[[nodiscard]] auto xml_attr(const XmlCursor& cur, std::string_view str_name)
+[[nodiscard]] auto xml_attr(const XmlCursor& cur_scan,
+                            std::string_view str_name)
     -> std::optional<std::string>;
 
-[[nodiscard]] auto xml_attr_view(const XmlCursor& cur,
+[[nodiscard]] auto xml_attr_view(const XmlCursor& cur_scan,
                                  std::string_view str_name)
     -> std::optional<std::string_view>;
 
-inline constexpr int kiXmlDepthMax{256};
+inline constexpr int kI4XmlDepthMax{256};
 
-[[nodiscard]] auto xml_depth(const XmlCursor& cur) -> int;
+[[nodiscard]] auto xml_depth(const XmlCursor& cur_scan) -> int;
 
-[[nodiscard]] auto xml_empty(const XmlCursor& cur) -> bool;
+[[nodiscard]] auto xml_empty(const XmlCursor& cur_scan) -> bool;
 
-[[nodiscard]] auto xml_had_error(const XmlCursor& cur) -> bool;
+[[nodiscard]] auto xml_had_error(const XmlCursor& cur_scan) -> bool;
 
 [[nodiscard]] auto xml_char_ok(std::uint32_t u4_cp) -> bool;
 
@@ -372,7 +378,8 @@ struct XmlPick3 {
   std::optional<std::string_view> opt_c{};
 };
 
-[[nodiscard]] auto xml_attr_pick3(const XmlCursor& cur, std::string_view str_a,
+[[nodiscard]] auto xml_attr_pick3(const XmlCursor& cur_scan,
+                                  std::string_view str_a,
                                   std::string_view str_b,
                                   std::string_view str_c) -> XmlPick3;
 
@@ -402,7 +409,7 @@ struct CryptInfo {
 [[nodiscard]] auto parse_file_pass(std::span<const std::byte> sp_body)
     -> Result<CryptInfo>;
 
-[[nodiscard]] auto verify_password(const CryptInfo& info,
+[[nodiscard]] auto verify_password(const CryptInfo& crypt_source,
                                    std::u16string_view str16_pw) -> bool;
 
 [[nodiscard]] auto decrypt_workbook_stream(
@@ -468,7 +475,7 @@ struct HashCtxFree {
 using HashHandle = std::unique_ptr<HashCtx, HashCtxFree>;
 
 struct HashDigest {
-  std::array<std::byte, kStHashDigestMax> arr{};
+  std::array<std::byte, kStHashDigestMax> arr_bytes{};
   std::size_t st_size{0};
 };
 
@@ -476,9 +483,9 @@ struct HashDigest {
 
 [[nodiscard]] auto hash_new(HashKind e_kind) -> HashHandle;
 
-auto hash_update(HashCtx& ctx, std::span<const std::byte> sp_data) -> void;
+auto hash_update(HashCtx& hash_ctx, std::span<const std::byte> sp_data) -> void;
 
-auto hash_final(HashCtx& ctx, HashDigest& dig) -> void;
+auto hash_final(HashCtx& hash_ctx, HashDigest& dig_out) -> void;
 
 struct AesCtx;
 
@@ -490,10 +497,10 @@ using AesHandle = std::unique_ptr<AesCtx, AesCtxFree>;
 
 [[nodiscard]] auto aes_new(std::span<const std::byte> sp_key) -> AesHandle;
 
-auto aes_ecb_dec(AesCtx& ctx, std::span<const std::byte> sp_in,
+auto aes_ecb_dec(AesCtx& aes_ctx, std::span<const std::byte> sp_in,
                  std::span<std::byte> sp_out) -> void;
 
-auto aes_ecb_enc(AesCtx& ctx, std::span<const std::byte> sp_in,
+auto aes_ecb_enc(AesCtx& aes_ctx, std::span<const std::byte> sp_in,
                  std::span<std::byte> sp_out) -> void;
 
 struct Rc4Ctx;
@@ -506,15 +513,16 @@ using Rc4Handle = std::unique_ptr<Rc4Ctx, Rc4CtxFree>;
 
 [[nodiscard]] auto rc4_new(std::span<const std::byte> sp_key) -> Rc4Handle;
 
-auto rc4_keystream(Rc4Ctx& ctx, std::span<std::uint8_t> sp_out) -> void;
+auto rc4_keystream(Rc4Ctx& rc4_ctx, std::span<std::uint8_t> sp_out) -> void;
 
-[[nodiscard]] auto rc4_next(Rc4Ctx& ctx) -> std::uint8_t;
+[[nodiscard]] auto rc4_next(Rc4Ctx& rc4_ctx) -> std::uint8_t;
 }
 
 namespace cppxls::core {
 
-[[nodiscard]] auto fn_local_of(const XmlCursor& cur, std::string_view str_raw,
-                               bool b_attr) -> std::string_view;
+[[nodiscard]] auto fn_local_of(const XmlCursor& cur_scan,
+                               std::string_view str_raw, bool b_attr)
+    -> std::string_view;
 
 [[nodiscard]] auto fn_pw16_units(std::u16string_view str16_pw)
     -> std::vector<std::byte>;

@@ -70,7 +70,7 @@ auto case_xlsx_agile_wrong_pw() -> int {
   const std::vector<std::byte> vec_ole{t_agile_ole(make_xlsx(spec), "pw1", 64)};
   const auto res{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "nope")};
-  return !res && res.error().u1_code == cppxls::core::ErrorCode::kWrongPassword
+  return !res && res.error().e_code == cppxls::core::ErrorCode::kWrongPassword
              ? 0
              : 1;
 }
@@ -80,8 +80,7 @@ auto case_xlsx_agile_no_pw() -> int {
   const std::vector<std::byte> vec_ole{t_agile_ole(make_xlsx(spec), "pw1", 64)};
   const auto res{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "")};
-  return !res &&
-                 res.error().u1_code ==
+  return !res && res.error().e_code ==
                      cppxls::core::ErrorCode::kUnsupportedEncryption
              ? 0
              : 1;
@@ -123,8 +122,7 @@ auto case_xlsx_enc_bad_version() -> int {
       "EncryptionInfo", vec_info, "EncryptedPackage", vec_pkg)};
   const auto res{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw")};
-  return !res &&
-                 res.error().u1_code ==
+  return !res && res.error().e_code ==
                      cppxls::core::ErrorCode::kUnsupportedEncryption
              ? 0
              : 1;
@@ -170,7 +168,7 @@ auto case_xlsx_agile_bad_fields() -> int {
   {
     const auto res{cppxls::core::ooxml_decrypt(
         fn_info("SHA512", "AAAAAAAAAAAA"), vec_pkg, "pw")};
-    if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
       std::println("9-byte verifier accepted");
       return 1;
     }
@@ -178,7 +176,7 @@ auto case_xlsx_agile_bad_fields() -> int {
   {
     const auto res{cppxls::core::ooxml_decrypt(
         fn_info("SHA1", "AAAAAAAAAAAAAAAAAAAAAA=="), vec_pkg, "pw")};
-    if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+    if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
       std::println("SHA1+256 accepted");
       return 1;
     }
@@ -192,7 +190,7 @@ auto case_xlsx_agile_long_secret() -> int {
       t_agile_ole(make_xlsx(spec), "pw1", 64, 48)};
   const auto res{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw1")};
-  if (res || res.error().u1_code != cppxls::core::ErrorCode::kParse) {
+  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
     std::println("48-byte secret accepted");
     return 1;
   }
