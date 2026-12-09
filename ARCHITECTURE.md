@@ -60,6 +60,142 @@ LibcppXls/
 
 本项目无附加、无豁免。标准库回退策略产生的每项回退决策记录于 `docs/adr/`。
 
+### 命名前缀扩展
+
+`cpp26.md` 的「命名」条款只列出常用类型前缀并注明「可按项目扩展」。本小节是本项目依该条款做的扩展，属于规范授权的项目细化，不构成对规范的附加或豁免，与第七节「本文档只维护项目自身的架构事实与决策」相容。它是存量改名与代码评审的依据，适用于 `src` 与 `Test` 下的 C++ 代码：分模块改名的票是 issue #39–#43，枚举值的切换是 issue #44。`Script/` 下的 Python 脚本不适用类型前缀，脚本侧的约定见 issue #28（文件读写显式指定 UTF-8、显式检查代替 `assert`、缺命令行参数时打印用法并返回 2、路径由 CTest 注入、第三方库缺失时按退出码 77 跳过）。
+
+**类型前缀表**
+
+变量名格式是「类型前缀_助记符」，与 `cpp26.md` 一致。表是完整的，规范已列出的几项也照录进来以便查表；与规范重复的几项以规范为准。
+
+| 类型 | 前缀 | 说明 |
+|------|------|------|
+| 无符号整型 | `u1_`、`u2_`、`u4_`、`u8_` | 按字节宽度；规范示例写作 `uint4`，本项目沿用存量写法 |
+| 有符号整型 | `i1_`、`i2_`、`i4_`、`i8_` | 按字节宽度，`int` 是 32 位，用 `i4_`；规范示例写作 `int4` |
+| `std::size_t` | `st_` | |
+| 浮点 | `fp4_`、`fp8_` | `float` 与 `double` |
+| `bool` | `b_` | |
+| 枚举 | `e_` | 不为各个枚举类型另设缩写 |
+| 字符与码元 | `ch_` | `char`、`char8_t`、`char16_t`、`char32_t`、`wchar_t` 不分宽度 |
+| `std::byte` | `byte_` | |
+| `std::string`、`std::string_view` | `str_` | |
+| `std::u16string`、`std::u16string_view` | `str16_` | UTF-16 串 |
+| `std::optional` | `opt_` | |
+| `std::span` | `sp_` | 不再用于 `string_view` |
+| `std::unique_ptr` | `up_` | 含 `using` 出来的句柄别名 |
+| 裸指针 | `p_` | 非拥有 |
+| 迭代器 | `it_` | |
+| lambda 与内部函数 | `fn_` | 模块内跨实现单元共享的内部函数同此 |
+| 顺序容器 | `vec_` | `std::vector`、`std::inplace_vector` 等 |
+| 关联容器 | `map_`、`set_` | map 系与 unordered map 系用 `map_`，set 系与 unordered set 系用 `set_` |
+| 自定义类型 | 「类型缩写_助记符」 | 缩写见下面的自定义类型表 |
+
+**写法约定**
+
+- `const` 局部变量按类型前缀命名，不加 `k`；函数内的 `constexpr` 局部同样处理。
+- 文件作用域与命名空间作用域的具名常量用 `kCamelCase`，形态如 `kStSector`、`kU4RowMax`。枚举值也统一为 `kCamelCase`（`OpenMode::eFull` → `kFull`），全库一次切换由 issue #44 完成，README、GLOSSARY 与本文档里的引用一并同步。
+- 成员变量同样带类型前缀（`Workbook::u2_active_sheet`），与局部变量、参数一致。
+- 库内不调用 `memcpy`、`memset` 这类 libc 缓冲函数：`-Wunsafe-buffer-usage` 连带的 libc 调用检查会告警，而库侧零抑制是基线。拷贝与清零用 `std::ranges::copy`、`std::ranges::fill`，按位重解释用 `std::bit_cast`；告警抑制全仓只有 `Test/args.hpp` 读 `argv` 一处，基线与其余写法约定见 README 质量基线与第六节。
+
+**自定义类型的缩写**
+
+缩写全库唯一：两个类型不用同一个缩写，也不与上表的前缀相同。存量代码里已经普遍在用的缩写照先例，其余取类型名里有区分度的一段（两到四个字符，或一个完整的词）。枚举类型不设缩写（变量用 `e_`）；三个删除器 `HashCtxFree`、`AesCtxFree`、`Rc4CtxFree` 没有变量，四个 `unique_ptr` 别名 `HashHandle`、`AesHandle`、`Rc4Handle`、`FormatAttachment` 的变量用 `up_`，这七个类型不设缩写。`WriteCell`、`WriteSheet`、`WriteWorkbook`、`SharedPend` 在 xls 与 xlsx 两个命名空间各有一份，缩写相同。
+
+| 类型 | 缩写 | 类型 | 缩写 |
+|------|------|------|------|
+| **`core`** | | | |
+| `AesCtx` | `aes` | `AgilePlan` | `aplan` |
+| `Cell` | `cell` | `CellText` | `ctext` |
+| `CipherRun` | `crun` | `ColInfoRec` | `col` |
+| `CryptInfo` | `crypt` | `Error` | `err` |
+| `FontInfo` | `font` | `FormatInfo` | `format` |
+| `HashCtx` | `hash` | `HashDigest` | `dig` |
+| `HashSpec` | `hspec` | `MergeRange` | `range` |
+| `OutBytes` | `ob` | `Rc4Ctx` | `rc4` |
+| `Rc4Key` | `key` | `Result` | `res` |
+| `RowData` | `row` | `SheetInfo` | `sinfo` |
+| `StdPlan` | `splan` | `Workbook` | `wb` |
+| `Worksheet` | `ws` | `XfInfo` | `xf` |
+| `XmlCursor` | `cur` | `XmlPick3` | `pick` |
+| **`formula`** | | | |
+| `Ast` | `ast` | `DepthScope` | `scope` |
+| `Frame` | `frame` | `FuncDef` | `def` |
+| `Node` | `node` | `Parser` | `ps` |
+| `RefField` | `ref` | `RpnReader` | `rd` |
+| `RpnText` | `rtext` | `Tok` | `tok` |
+| **`ole`** | | | |
+| `CfbLayout` | `layout` | `OleEntry` | `oentry` |
+| `OleFile` | `ole` | | |
+| **`xls`** | | | |
+| `GlobalsState` | `gl` | `PendCell` | `pcell` |
+| `RecCursor` | `rcur` | `RecView` | `view` |
+| `RgceSegment` | `seg` | `SharedDef` | `sdef` |
+| `SharedPend` | `pend` | `SheetDims` | `dims` |
+| `SheetState` | `sh` | `StrSource` | `src` |
+| `WriteCell` | `wcell` | `WriteFont` | `wfont` |
+| `WriteSheet` | `sheet` | `WriteWorkbook` | `wwb` |
+| **`xlsx`** | | | |
+| `A1Ref` | `a1` | `CellParts` | `parts` |
+| `SeqCell` | `scell` | `SeqStream` | `stream` |
+| `SharedMaster` | `master` | `SheetCells` | `cells` |
+| `SheetWalk` | `walk` | `XlsxState` | `state` |
+| `ZipEntry` | `entry` | `ZipFile` | `zf` |
+| `ZipItem` | `item` | `ZipMeta` | `meta` |
+| **第三方** | | | |
+| `z_stream`（zlib） | `stm` | `CPINFO`（Win32） | `cpinfo` |
+
+Botan 的类型只作为 `std::unique_ptr` 的模板实参出现，没有变量，不列。
+
+仅测试用的类型（只在 `Test` 下出现）：
+
+| 类型 | 缩写 | 类型 | 缩写 |
+|------|------|------|------|
+| `ByteBuilder` | `bb` | `CaseEntry` | `centry` |
+| `ChainForm` | `chain` | `CopyPool` | `pool` |
+| `CorpusCell` | `ccell` | `CorpusParams` | `params` |
+| `DimsCell` | `dcell` | `FuzzInput` | `input` |
+| `NestingProbe` | `probe` | `OleSpec` | `ospec` |
+| `PctPartRow` | `pctrow` | `ReadSemColRow` | `semcol` |
+| `ReadSemRstRow` | `semrow` | `ScanLookup` | `lookup` |
+| `ScanNameCp` | `namecp` | `ScanOutcome` | `outcome` |
+| `ScanRow` | `srow` | `ScanTrace` | `trace` |
+| `WantCol` | `wantcol` | `XlEntry` | `xlentry` |
+| `XlSeg` | `xlseg` | `XlsTimes` | `xls` |
+| `XlsxOpenCase` | `ocase` | `XlsxOpenSample` | `sample` |
+| `XlsxOpenSamples` | `samples` | `XlsxSpec` | `spec` |
+| `XlsxTimes` | `xlsx` | `ZipSpec` | `zspec` |
+
+**表外类型的最小补齐**
+
+`cpp26.md` 的常用前缀没有覆盖、项目代码里用到的标准库与第三方类型，按存量多数用法补齐：
+
+| 类型 | 前缀 | 说明 |
+|------|------|------|
+| `std::array` | `arr_` | |
+| `std::error_code` | `ec_` | |
+| `std::filesystem::path` | `pth_` | |
+| `std::from_chars_result`、`std::to_chars_result` | `res_` | 与自定义类型 `Result` 同前缀，是存量的统一写法 |
+| `std::function` | `fn_` | 与 lambda 同前缀 |
+| `std::initializer_list` | `vec_` | |
+| `std::ifstream`、`std::ofstream` | `fs_` | |
+| `std::pair` | `pair_` | |
+| `std::random_device` | `rnd_` | |
+| `std::streamoff` | `st_` | |
+| zlib 的 `uLong`、`uLongf` | `u8_` | 按存量多数用法（3 处里 2 处）；`unsigned long` 在 Windows 上是 4 字节，这个前缀不表示宽度 |
+
+`std::shared_ptr` 首方代码里不用（ADR-0004：库内清零；`src/third_party` 下 Botan 副本里的几处不在此列），不设前缀。
+
+**与存量写法的差异**
+
+给改名票用的提示，只列事实：
+
+- `const` 局部带 `k`（`ku2_id`、`kst_off`、`karr_pad`）：去掉 `k`。
+- `int` 写成 `i_` 或 `int4_` 的改 `i4_`；`double` 写成 `fp_` 的改 `fp8_`；`char` 写成 `chr_` 的改 `ch_`；`std::optional` 写成 `o_` 的改 `opt_`。
+- `std::string_view` 叫 `sp` 的改 `str_`（含成员 `XmlCursor::sp`）。
+- 具名常量的 `ku4_std_spin`、`karr_xor_pad` 这类下划线写法，以及 `kSt_block`、`kArr_funcs` 这类夹下划线的写法，改 `kCamelCase`。
+- 只有缩写、没有助记符的名字（`Workbook& wb`、`XmlCursor& cur`、成员 `OutBytes::vec`）按「类型前缀_助记符」补全。
+- 存量里一个名字指几个类型的，按上面的表拆开：`wb`、`cell`、`cur`、`entry`、`ctx`、`info`、`plan`、`pend`、`spec`、`row`、`font`、`def`。
+
 ## 五、构建工具链
 
 - **编译链（定版）**：llvm-mingw **Clang 23**（UCRT 运行时），链接器 ld.lld；构建系统 **CMake**
