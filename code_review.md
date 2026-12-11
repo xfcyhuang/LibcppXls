@@ -1275,3 +1275,48 @@ struct CaseEntry {
 - 改名工具的两处缺陷在本票暴露并已在 `work\t30\tools` 的副本里改掉：花括号初始化的工具跳过循环体里的局部变量（已改）；AST 索引不记成员访问（issue #40 已补），也仍不记指名设计符（只能靠 clangd）。后面两张改名票用这一份。
 - clang-format 在 `if` 条件的指针声明上不保持左对齐，`fmt_sync.py` 的「去掉空白后 token 相同」条件拦不住它；issue #39 与 issue #40 改过的文件里没有这种形态。
 - issue #37、#38、#39 的提交都已落盘，issue 仍未关闭、也没有关闭评论。
+
+### xlsx 存量风格（issue #42）
+
+阶段⑤的第四张。`src/xlsx` 七个文件的存量变量名按 `ARCHITECTURE.md`「命名前缀扩展」的前缀表与缩写表改名，命名空间作用域的具名常量统一为 `kCamelCase`，`const` 局部去掉 `k`，类类型变量补花括号初始化。行为不变，以改前改后的等价性比对与函数级反汇编对比代替红灯。同 issue #40、#41，没有开子代理，两个轴的检查在主上下文里做。
+
+#### 改前的事实
+
+- 模块七个文件 833 处声明：合规 491，不适用 137（具名常量 27、数据成员 84、无名形参 16、lambda 的无名形参 7、结构化绑定的分解声明 3），要改 204——只有缩写没有助记符 150（形参 102、局部 29、for-range 18、lambda 形参 1）、名字借用的是别的类型的缩写 14、前缀写错 28（`i_`、`fp_`、`o_`、`ksp_`，以及 zlib 的 `uLongf` 写成 `st_`）、没有前缀 11；`const` 局部带 `k` 只有 1 处。另有模板形参类型 `T` 的变量 `v` 一处（`fn_value_push`），前缀表没有规则，同 issue #39 未动。
+- 命名空间作用域的具名常量 27 个里 12 个不是 `kCamelCase`：`reader_common.cpp` 2 个、`reader_sheet.cpp` 2 个、`zip.cpp` 8 个；`writer.cpp` 的 15 个已经是。
+- 数据成员 84 个，3 个不符合前缀表：`SheetWalk::cur`、`SheetWalk::wb`、`SheetWalk::cells`。
+- 类类型变量没有初始化式的：局部 53 处、成员 18 处（`ZipFile` 与 `SeqStream` 的 `std::vector`、`std::string`、`std::map`、`std::optional` 成员）。
+
+#### 做法
+
+- 顺序同前两张：先改常量（12 个，引用全在模块内），重导 AST，七个文件并成一份计划一次落盘。`xlsx.cppm` 是接口单元，导出函数与非导出段的内部函数的形参随同一次写入改掉。共 207 处声明（变量 204 加成员 3）、1022 个 token：`reader_sheet.cpp` 70 处 345 个、`seq.cpp` 34 处 187 个、`reader_workbook.cpp` 26 处 162 个、`writer.cpp` 23 处 143 个、`zip.cpp` 17 处 96 个、`reader_common.cpp` 16 处 68 个、`xlsx.cppm` 21 处 21 个。
+- 干跑：AST 1018 个 token、clangd 1022 个，AST 索引不记指名设计符，多出的 4 个是 `SheetWalk walk_state{.cur_scan = cur_scan, .wb_source = wb_source}` 里的两个指名设计符，以及 zlib 的函数式宏 `deflateInit2`、`inflateInit2` 的实参 `&stm_deflate`、`&stm_inflate`（AST 把宏实参里名字的位置记在展开处，索引对不上）；两处都是 clangd 改对了；七个文件 clangd 报错 0 → 0。
+- 人工定名 170 处，另加 3 个成员，机械建议保留 34 处。XML 游标一律 `cur_scan`（与 core 一致，不分可变性）。按可变性：`const core::Workbook& wb` 叫 `wb_source`、`core::Workbook& wb` 叫 `wb_target`，写出侧的 `const WriteWorkbook& wb` 叫 `wwb_source`；被写入的 `SheetCells&`、`CellParts&`、`core::Worksheet&`、`core::FontInfo&`、`SharedMaster&`、`SeqCell&` 依次叫 `cells_target`、`parts_target`、`ws_target`、`font_target`、`master_target`、`scell_target`。按用途：只读的 `ZipFile`、`ZipEntry`、`ZipItem`、`ZipMeta` 叫 `zf_source`、`entry_source`、`item_source`、`meta_source`，正在建的叫 `zf_out`、`entry_out`、`wb_out`、`ws_out`、`parts_out`、`scell_out`、`sinfo_out`、`font_out`、`format_out`、`xf_out`、`col_out`；遍历条目的循环变量叫 `entry_cur`，`fn_touch` 刚建出的单元格引用叫 `cell_new`；状态体 `SheetWalk`、`SeqStream` 叫 `walk_state`、`stream_state`（`SeqStream` 正在建的局部叫 `stream_out`）；`XmlPick3` 取到的属性叫 `pick_attr`，包镜像的字节叫 `sp_pkg`，zlib 的 `z_stream` 按用途叫 `stm_deflate`、`stm_inflate`。成员：`SheetWalk::cur` 叫 `cur_scan`，`SheetWalk::wb` 叫 `wb_source`，`SheetWalk::cells` 叫 `cells_out`。
+- 分诊终态：833 处声明里 695 处合规，不适用 137 处，待改的只剩模板形参 `T` 的 `v`；84 个数据成员逐个判过，全部合规；命名空间作用域的名字全部是 `kCamelCase`。
+- 花括号初始化 71 处：局部 53、成员 18。成员这次先逐个判过再列清单，没有漏；局部的清单来自改过分类过滤的工具（issue #41 的教训），另用直接扫 AST 的 VarDecl 核对过。
+- 折行。改名后超过 80 列的行由 4 行变成 64 行，`fmt_sync.py` 采纳 67 块，剩下 9 处（都是函数签名）手工折，最终七个文件没有超过 80 列的行；没有出现 issue #41 那种指针写法的偏差。`seq.cpp` 在工作区是 LF 行尾（其余六个文件是 CRLF），各自保持不变。
+
+#### 自查
+
+- token 端到端比对（同 issue #40）：差异只有标识符替换 1054 个 token、共 74 对（改名 1022 个加常量 32 个），每一对都在计划里，计划里的 52 个旧名字全部出现；`{}` 插入 71 处。没有别的差异。
+- 格式。新增行没有注释、没有非 ASCII 字节、没有行尾空白；没有右对齐或在星号后断行的指针声明。
+- 规格轴对照验收项：「模块内变量名符合前缀表」「常量命名统一」「三编排零告警，ctest 全绿」逐条成立；「类类型变量均用花括号初始化」成立——模块里的类类型变量都带初始化式（引用成员由聚合初始化的指名设计符绑定）；「行为不变」见下一小节。
+- `ARCHITECTURE.md` 差异提示里随本票消失的例子（`kSt_eocd_fixed`、`kSt_max_scan`、`pend`）换成或删成改完后仍然存在的名字。
+
+#### 等价性验证
+
+- 行为对拍，三编排各 34 项共 102 项，99 项逐字节相同，不同的是三个编排各自的 `bench_save`，只有耗时数字不同。七条交叉对拍脚本配改前与改后的程序各跑一遍：退出码与输出相同。
+- 函数级反汇编对比。`xls_unit` 基线编排 3035 个函数里 3029 个逐指令相同，硬化 3062 个里 3056 个，ASan 4162 个里 4158 个。指令级有差异的只有 `fn_seq_open`（基线 1635 → 1631 条）、`load_xlsx`（基线 1625 → 1631 条）、`fn_walk_styles`（基线 1106 → 1109 条）、`zip_open_owned`（基线 577 → 577 条）、`parse_xlsx_worksheet`（基线 266 → 265 条）、`fn_walk_sheet`（基线 3596 → 3596 条），都是花括号初始化对聚合「先清零、再默认构造」引起的变化。前五个每个工作簿或每个工作表走一次；`fn_walk_sheet` 在完整管线的工作表解析路径上，指令数不变，只有一条 `dec %eax` 挪了位置。`fn_walk_sst`、`fn_read_text`、`fn_walk_row` 等完整管线的内层函数与顺序流式的 `seq_cell_next`、`fn_seq_read_cell` 等逐指令相同。基线编排的其余可执行文件：`xls_bench` 683 里 683 个相同；`xls_bench_xlsx` 976 里 970 个相同；`xls_csv_dump` 920 里 915 个相同；`xls_write_demo` 657 里 657 个相同；`xls_xlsx_write_demo` 365 里 365 个相同；`xls_bench_save` 620 里 620 个相同。
+- 基准。接口单元变了，基准程序的代码布局跟着变：`xls_bench_xlsx` 里 `parse_file_pass`、`seq_cell_next`、`fn_walk_sheet` 等函数的地址比改前前移 48 字节（`xml_next` 不变）。按「多峰格与测量方法」的约定测：绑定性能核，改前、改后、改前的第二份副本三方交错，拉丁方轮换先后，24 轮（逐轮读数在仓库之外的 `work\t31\bench1`）。单峰格里没有一格改后比两份改前标签的中位数都慢 5% 以上。xlsx 各单峰格（dense、rich、sparse、sst 的 open、sheets、seq）改后对两份改前在 −2.8% 到 +1.7% 之间，其中 sst 两档的 seq 一致偏慢 1.0% 到 1.7%；`rich M`、`sparse M` 的工作表解析只有 1.2 到 1.8 毫秒，打印粒度 0.1 毫秒，改后的中位数落在两份改前标签之间。没有改动的代码也偏慢：KDF 段的均值一致慢 4.3% 到 4.5%，而它的函数逐指令相同；xls 的 `dense L` 工作表解析慢 1.1% 到 1.4%，而本票没有动 xls。这与地址平移 48 字节相符，是 issue #35、issue #36 记录过的布局效应，不是改名或花括号初始化引起的。多峰格（xls 的 `dense M`、`sst M` 的工作表解析）的逐轮读数在快慢两峰之间跳：`dense M` 的中位数 A、B、C 是 4.1、4.1、3.05 毫秒，均值是 3.99、4.00、3.29 毫秒；`sst M` 是 1.7、1.9、1.75 与 1.76、1.88、1.77 毫秒。按约定只看最小值与更大语料的同路径格子：`dense M` 的最小值 2.1、2.6、2.4 毫秒（快峰在 2.4 毫秒上下），对应的单峰格 `dense L` 是 18.25、18.5、18.3 毫秒（改后 +1.4%、+1.1%）；`sst M` 的最小值 1.6、1.7、1.6 毫秒，对应的 `sst L` 是 28.7、28.15、28.85 毫秒（改后 −1.9%、−2.4%）。判定：没有回退。
+
+#### 构建
+
+最终形态三编排各做一次清空重编（基线 162 步、ASan 162 步、硬化 162 步），零告警；ctest 198/198 全绿 ×3（基线 10.91s / ASan 40.68s / 硬化 12.00s），无消毒器输出。ctest 条目数不变。
+
+#### 范围外发现与未尽事项
+
+- 导出函数的形参名随本票变了（`parse_xlsx_worksheet` 的 `wb_source`、`write_workbook_*` 的 `wwb_source`、`seq_*` 的 `stream_state` 等），调用点按位置传参，不受影响。
+- 模板形参类型 `T` 的变量没有前缀规则，`fn_value_push` 的 `v` 未动，同 issue #39 提请裁定的一处。
+- `seq.cpp` 在工作区是 LF 行尾、其余源文件是 CRLF（`core.autocrlf` 只在检出时转换，后来由脚本写入的文件保持写入时的行尾）；仓库里的 blob 都是 LF，`git diff` 不受影响。
+- AST 索引仍不记指名设计符，聚合初始化里的设计符只能靠 clangd 改；后面一张改名票（issue #43）同样会有这几个 token 的差额。
+- issue #37、#38、#39 的提交都已落盘，issue 仍未关闭、也没有关闭评论。

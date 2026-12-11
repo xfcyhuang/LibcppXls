@@ -11,7 +11,7 @@ enum class ZipMethod : std::uint16_t {
 };
 
 struct ZipEntry {
-  std::string str_name;
+  std::string str_name{};
   ZipMethod e_method{ZipMethod::kStore};
   std::uint32_t u4_crc{0};
   std::uint32_t u4_size_comp{0};
@@ -20,21 +20,23 @@ struct ZipEntry {
 };
 
 struct ZipFile {
-  std::vector<std::byte> vec_data;
-  std::vector<ZipEntry> vec_entries;
-  std::vector<std::string> vec_lower;
+  std::vector<std::byte> vec_data{};
+  std::vector<ZipEntry> vec_entries{};
+  std::vector<std::string> vec_lower{};
 };
 
 [[nodiscard]] auto zip_open_owned(std::vector<std::byte> vec_data)
     -> core::Result<ZipFile>;
 
-[[nodiscard]] auto zip_find(const ZipFile& zf, std::string_view str_name)
+[[nodiscard]] auto zip_find(const ZipFile& zf_source, std::string_view str_name)
     -> const ZipEntry*;
 
-[[nodiscard]] auto zip_read(const ZipFile& zf, const ZipEntry& entry)
+[[nodiscard]] auto zip_read(const ZipFile& zf_source,
+                            const ZipEntry& entry_source)
     -> core::Result<std::vector<std::byte>>;
 
-[[nodiscard]] auto zip_read_named(const ZipFile& zf, std::string_view str_name)
+[[nodiscard]] auto zip_read_named(const ZipFile& zf_source,
+                                  std::string_view str_name)
     -> core::Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto looks_like_zip(std::span<const std::byte> sp_data) -> bool;
@@ -60,12 +62,12 @@ struct ZipFile {
     core::OpenMode e_mode = core::OpenMode::eFull,
     std::string_view str_password = {}) -> core::Result<core::Workbook>;
 
-[[nodiscard]] auto parse_xlsx_worksheet(const core::Workbook& wb,
+[[nodiscard]] auto parse_xlsx_worksheet(const core::Workbook& wb_source,
                                         std::size_t st_idx)
     -> core::Result<core::Worksheet>;
 
 [[nodiscard]] auto load_styles_numfmt(
-    const ZipFile& zf, std::string_view str_part,
+    const ZipFile& zf_source, std::string_view str_part,
     std::vector<core::FormatInfo>& vec_formats,
     std::vector<core::XfInfo>& vec_xfs) -> core::Result<void>;
 
@@ -88,17 +90,17 @@ struct SeqCell {
 };
 
 struct SeqStream {
-  std::vector<std::byte> vec_zip;
-  std::vector<std::byte> vec_part;
-  std::vector<std::string> vec_sst;
-  std::vector<std::string> vec_sheet_names;
-  std::vector<std::string> vec_sheet_parts;
-  std::vector<core::FormatInfo> vec_formats;
-  std::vector<core::XfInfo> vec_xfs;
+  std::vector<std::byte> vec_zip{};
+  std::vector<std::byte> vec_part{};
+  std::vector<std::string> vec_sst{};
+  std::vector<std::string> vec_sheet_names{};
+  std::vector<std::string> vec_sheet_parts{};
+  std::vector<core::FormatInfo> vec_formats{};
+  std::vector<core::XfInfo> vec_xfs{};
   std::optional<ZipFile> opt_zf{};
-  std::optional<core::XmlCursor> opt_cur;
-  std::string str_scratch;
-  std::string str_scratch_f;
+  std::optional<core::XmlCursor> opt_cur{};
+  std::string str_scratch{};
+  std::string str_scratch_f{};
   std::size_t st_sheet{0};
   std::uint32_t u4_row_cur{0};
   std::uint32_t u4_next_row{0};
@@ -121,10 +123,10 @@ struct SeqStream {
                                   std::string_view str_password = {})
     -> core::Result<SeqStream>;
 
-[[nodiscard]] auto seq_sheet_next(SeqStream& stream)
+[[nodiscard]] auto seq_sheet_next(SeqStream& stream_state)
     -> core::Result<std::optional<std::string_view>>;
 
-[[nodiscard]] auto seq_cell_next(SeqStream& stream)
+[[nodiscard]] auto seq_cell_next(SeqStream& stream_state)
     -> core::Result<std::optional<SeqCell>>;
 
 enum class WriteKind : std::uint8_t {
@@ -154,11 +156,11 @@ struct WriteWorkbook {
   bool b_1904{false};
 };
 
-[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb)
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wwb_source)
     -> core::Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
-                                       const WriteWorkbook& wb)
+                                       const WriteWorkbook& wwb_source)
     -> core::Result<void>;
 
 namespace detail {
@@ -177,40 +179,42 @@ struct ZipItem {
 
 namespace cppxls::xlsx {
 
-[[nodiscard]] auto fn_skip_subtree(core::XmlCursor& cur)
+[[nodiscard]] auto fn_skip_subtree(core::XmlCursor& cur_scan)
     -> core::Result<void>;
 
-[[nodiscard]] auto fn_read_text(core::XmlCursor& cur)
+[[nodiscard]] auto fn_read_text(core::XmlCursor& cur_scan)
     -> core::Result<std::string>;
 
-auto fn_attr_u32(const core::XmlCursor& cur, std::string_view str_name,
+auto fn_attr_u32(const core::XmlCursor& cur_scan, std::string_view str_name,
                  std::optional<std::uint32_t>& opt_out) -> void;
 
-auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
+auto fn_attr_fp(const core::XmlCursor& cur_scan, std::string_view str_name,
                 std::optional<double>& opt_out) -> void;
 
-[[nodiscard]] auto fn_read_part(const ZipFile& zf, std::string_view str_name)
+[[nodiscard]] auto fn_read_part(const ZipFile& zf_source,
+                                std::string_view str_name)
     -> core::Result<std::vector<std::byte>>;
 
-[[nodiscard]] auto fn_root(core::XmlCursor& cur) -> core::Result<void>;
+[[nodiscard]] auto fn_root(core::XmlCursor& cur_scan) -> core::Result<void>;
 
 [[nodiscard]] auto fn_err_code(std::string_view str_err) -> core::CellErr;
 
 [[nodiscard]] auto fn_err_text(core::CellErr e_code) -> const char*;
 
-[[nodiscard]] auto fn_xml_open_part(const ZipFile& zf,
+[[nodiscard]] auto fn_xml_open_part(const ZipFile& zf_source,
                                     std::string_view str_part)
     -> core::Result<core::XmlCursor>;
 
-[[nodiscard]] auto fn_walk_content_types(
-    core::XmlCursor& cur, std::map<std::string, std::string>& map_types)
+[[nodiscard]] auto
+fn_walk_content_types(core::XmlCursor& cur_scan,
+                      std::map<std::string, std::string>& map_types)
     -> core::Result<void>;
 
-[[nodiscard]] auto fn_walk_rels(core::XmlCursor& cur,
+[[nodiscard]] auto fn_walk_rels(core::XmlCursor& cur_scan,
                                 std::map<std::string, std::string>& map_rels)
     -> core::Result<void>;
 
-[[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur,
+[[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur_scan,
                                std::vector<std::string>& vec_sst)
     -> core::Result<void>;
 
@@ -230,7 +234,7 @@ struct XlsxState {
   std::vector<std::string> vec_parts{};
 };
 
-[[nodiscard]] auto fn_xlsx_state(const core::Workbook& wb)
+[[nodiscard]] auto fn_xlsx_state(const core::Workbook& wb_source)
     -> const XlsxState*;
 
 }

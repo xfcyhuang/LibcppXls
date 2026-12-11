@@ -36,23 +36,23 @@ constexpr std::uint16_t kU2DosTime{0};
 constexpr std::uint16_t kU2DosDate{0x2821};
 constexpr std::uint64_t kU8ZipFieldMax{0xFFFFFFFF};
 
-[[nodiscard]] auto fn_utf8_chars(std::string_view str) -> std::size_t {
+[[nodiscard]] auto fn_utf8_chars(std::string_view str_source) -> std::size_t {
   std::size_t st_chars{0};
-  for (const char ch : str) {
-    if ((static_cast<std::byte>(ch) & std::byte{0xC0}) != std::byte{0x80}) {
+  for (const char ch_in : str_source) {
+    if ((static_cast<std::byte>(ch_in) & std::byte{0xC0}) != std::byte{0x80}) {
       ++st_chars;
     }
   }
   return st_chars;
 }
 
-[[nodiscard]] auto fn_text_bad(std::string_view str) -> bool {
-  if (!core::utf8_valid(str)) {
+[[nodiscard]] auto fn_text_bad(std::string_view str_source) -> bool {
+  if (!core::utf8_valid(str_source)) {
     return true;
   }
   std::size_t st_i{0};
-  while (st_i < str.size()) {
-    const auto opt_cp{core::utf8_next(str, st_i)};
+  while (st_i < str_source.size()) {
+    const auto opt_cp{core::utf8_next(str_source, st_i)};
     if (!opt_cp || !core::xml_char_ok(*opt_cp)) {
       return true;
     }
@@ -66,9 +66,10 @@ constexpr std::uint64_t kU8ZipFieldMax{0xFFFFFFFF};
       fn_text_bad(str_name)) {
     return true;
   }
-  for (const char ch : str_name) {
-    if (ch == ':' || ch == '\\' || ch == '/' || ch == '?' || ch == '*' ||
-        ch == '[' || ch == ']' || static_cast<unsigned char>(ch) < 0x20) {
+  for (const char ch_in : str_name) {
+    if (ch_in == ':' || ch_in == '\\' || ch_in == '/' || ch_in == '?' ||
+        ch_in == '*' || ch_in == '[' || ch_in == ']' ||
+        static_cast<unsigned char>(ch_in) < 0x20) {
       return true;
     }
   }
@@ -76,8 +77,8 @@ constexpr std::uint64_t kU8ZipFieldMax{0xFFFFFFFF};
 }
 
 auto fn_escape_push(std::string& str_out, std::string_view str_in) -> void {
-  for (const char ch : str_in) {
-    switch (ch) {
+  for (const char ch_in : str_in) {
+    switch (ch_in) {
     case '&':
       str_out += "&amp;";
       break;
@@ -97,7 +98,7 @@ auto fn_escape_push(std::string& str_out, std::string_view str_in) -> void {
       str_out += "&#13;";
       break;
     default:
-      str_out += ch;
+      str_out += ch_in;
       break;
     }
   }
@@ -106,10 +107,10 @@ auto fn_escape_push(std::string& str_out, std::string_view str_in) -> void {
 template <typename T>
 auto fn_value_push(std::string& str_out, T v) -> void {
   std::array<char, 40> arr_buf{};
-  const auto res{
+  const auto res_num{
       std::to_chars(arr_buf.data(), std::to_address(arr_buf.end()), v)};
   str_out.append(arr_buf.data(),
-                 static_cast<std::size_t>(res.ptr - arr_buf.data()));
+                 static_cast<std::size_t>(res_num.ptr - arr_buf.data()));
 }
 
 auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
@@ -128,26 +129,28 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
   }
 }
 
-[[nodiscard]] auto fn_validate(const WriteWorkbook& wb) -> core::Result<void> {
-  if (wb.vec_sheets.empty()) {
+[[nodiscard]] auto fn_validate(const WriteWorkbook& wwb_source)
+    -> core::Result<void> {
+  if (wwb_source.vec_sheets.empty()) {
     return core::fail(core::ErrorCode::kInvalid, "empty workbook");
   }
-  if (wb.vec_sheets.size() > kStSheetsMax) {
+  if (wwb_source.vec_sheets.size() > kStSheetsMax) {
     return core::fail(core::ErrorCode::kInvalid, "too many sheets");
   }
-  std::vector<std::string> vec_lower;
-  vec_lower.reserve(wb.vec_sheets.size());
-  for (const WriteSheet& sheet : wb.vec_sheets) {
-    if (fn_name_bad(sheet.str_name)) {
+  std::vector<std::string> vec_lower{};
+  vec_lower.reserve(wwb_source.vec_sheets.size());
+  for (const WriteSheet& sheet_source : wwb_source.vec_sheets) {
+    if (fn_name_bad(sheet_source.str_name)) {
       return core::fail(core::ErrorCode::kInvalid, "bad sheet name");
     }
-    if (static_cast<std::uint8_t>(sheet.e_visibility) >
+    if (static_cast<std::uint8_t>(sheet_source.e_visibility) >
         static_cast<std::uint8_t>(core::SheetVisibility::kVeryHidden)) {
       return core::fail(core::ErrorCode::kInvalid, "bad sheet visibility");
     }
-    std::string str_lower{sheet.str_name};
-    for (char& ch : str_lower) {
-      ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    std::string str_lower{sheet_source.str_name};
+    for (char& ch_in : str_lower) {
+      ch_in =
+          static_cast<char>(std::tolower(static_cast<unsigned char>(ch_in)));
     }
     for (const std::string& str_prev : vec_lower) {
       if (str_prev == str_lower) {
@@ -155,30 +158,30 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
       }
     }
     vec_lower.push_back(std::move(str_lower));
-    for (const WriteCell& cell : sheet.vec_cells) {
-      if (cell.u4_row >= kU4RowMax) {
+    for (const WriteCell& wcell_source : sheet_source.vec_cells) {
+      if (wcell_source.u4_row >= kU4RowMax) {
         return core::fail(core::ErrorCode::kInvalid, "row out of range");
       }
-      if (cell.u4_col >= kU4ColMax) {
+      if (wcell_source.u4_col >= kU4ColMax) {
         return core::fail(core::ErrorCode::kInvalid, "col out of range");
       }
-      switch (cell.e_kind) {
+      switch (wcell_source.e_kind) {
       case WriteKind::eNumber:
       case WriteKind::eBool:
-        if (!std::isfinite(cell.fp8_value)) {
+        if (!std::isfinite(wcell_source.fp8_value)) {
           return core::fail(core::ErrorCode::kInvalid, "non-finite number");
         }
         break;
       case WriteKind::eText:
-        if (fn_text_bad(cell.str_text)) {
+        if (fn_text_bad(wcell_source.str_text)) {
           return core::fail(core::ErrorCode::kInvalid, "bad text encoding");
         }
-        if (fn_utf8_chars(cell.str_text) > kStTextMax) {
+        if (fn_utf8_chars(wcell_source.str_text) > kStTextMax) {
           return core::fail(core::ErrorCode::kInvalid, "text too long");
         }
         break;
       case WriteKind::eError:
-        if (fn_err_text(cell.e_errcode) == nullptr) {
+        if (fn_err_text(wcell_source.e_errcode) == nullptr) {
           return core::fail(core::ErrorCode::kInvalid, "bad error code");
         }
         break;
@@ -223,29 +226,31 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
   return str_out;
 }
 
-[[nodiscard]] auto fn_part_workbook(const WriteWorkbook& wb) -> std::string {
+[[nodiscard]] auto fn_part_workbook(const WriteWorkbook& wwb_source)
+    -> std::string {
   std::string str_out{kStrXmlHead};
   str_out += "<workbook xmlns=\"";
   str_out += kStrNsMain;
   str_out += "\" xmlns:r=\"";
   str_out += kStrNsRel;
   str_out += "\">";
-  if (wb.b_1904) {
+  if (wwb_source.b_1904) {
     str_out += "<workbookPr date1904=\"1\"/>";
   }
   str_out += "<bookViews><workbookView activeTab=\"0\"/></bookViews><sheets>";
-  for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
-    const WriteSheet& sheet{wb.vec_sheets[st_i]};
+  for (std::size_t st_i{0}; st_i < wwb_source.vec_sheets.size(); ++st_i) {
+    const WriteSheet& sheet_source{wwb_source.vec_sheets[st_i]};
     str_out += "<sheet name=\"";
-    fn_escape_push(str_out, sheet.str_name);
+    fn_escape_push(str_out, sheet_source.str_name);
     str_out += "\" sheetId=\"";
     fn_value_push(str_out, static_cast<std::uint32_t>(st_i + 1));
     str_out += "\" r:id=\"rId";
     fn_value_push(str_out, static_cast<std::uint32_t>(st_i + 1));
     str_out += "\"";
-    if (sheet.e_visibility == core::SheetVisibility::kHidden) {
+    if (sheet_source.e_visibility == core::SheetVisibility::kHidden) {
       str_out += " state=\"hidden\"";
-    } else if (sheet.e_visibility == core::SheetVisibility::kVeryHidden) {
+    } else if (sheet_source.e_visibility ==
+               core::SheetVisibility::kVeryHidden) {
       str_out += " state=\"veryHidden\"";
     }
     str_out += "/>";
@@ -294,12 +299,12 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
   return str_out;
 }
 
-[[nodiscard]] auto fn_part_sheet(const WriteSheet& sheet)
+[[nodiscard]] auto fn_part_sheet(const WriteSheet& sheet_source)
     -> core::Result<std::string> {
-  std::vector<const WriteCell*> vec_sorted;
-  vec_sorted.reserve(sheet.vec_cells.size());
-  for (const WriteCell& cell : sheet.vec_cells) {
-    vec_sorted.push_back(&cell);
+  std::vector<const WriteCell*> vec_sorted{};
+  vec_sorted.reserve(sheet_source.vec_cells.size());
+  for (const WriteCell& wcell_source : sheet_source.vec_cells) {
+    vec_sorted.push_back(&wcell_source);
   }
   std::stable_sort(vec_sorted.begin(), vec_sorted.end(),
                    [](const WriteCell* p_a, const WriteCell* p_b) {
@@ -384,20 +389,20 @@ struct ZipMeta {
   }
   const uLongf u8_bound{compressBound(static_cast<uLong>(str_src.size()))};
   std::vector<std::byte> vec_buf{u8_bound};
-  z_stream stream{};
-  if (deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8,
+  z_stream stm_deflate{};
+  if (deflateInit2(&stm_deflate, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8,
                    Z_DEFAULT_STRATEGY) != Z_OK) {
     return false;
   }
-  stream.next_in = reinterpret_cast<Bytef*>(
-      const_cast<char*>(str_src.data()));
-  stream.avail_in = static_cast<uInt>(str_src.size());
-  stream.next_out = reinterpret_cast<Bytef*>(vec_buf.data());
-  stream.avail_out = static_cast<uInt>(u8_bound);
-  const int i_ret{deflate(&stream, Z_FINISH)};
-  const uLong u8_out{stream.total_out};
-  deflateEnd(&stream);
-  if (i_ret != Z_STREAM_END || u8_out >= str_src.size()) {
+  stm_deflate.next_in =
+      reinterpret_cast<Bytef*>(const_cast<char*>(str_src.data()));
+  stm_deflate.avail_in = static_cast<uInt>(str_src.size());
+  stm_deflate.next_out = reinterpret_cast<Bytef*>(vec_buf.data());
+  stm_deflate.avail_out = static_cast<uInt>(u8_bound);
+  const int i4_ret{deflate(&stm_deflate, Z_FINISH)};
+  const uLong u8_out{stm_deflate.total_out};
+  deflateEnd(&stm_deflate);
+  if (i4_ret != Z_STREAM_END || u8_out >= str_src.size()) {
     return false;
   }
   vec_out.assign(vec_buf.begin(),
@@ -416,102 +421,107 @@ namespace detail {
 
 auto zip_pack(std::vector<ZipItem> vec_items, std::uint64_t u8_field_max)
     -> core::Result<std::vector<std::byte>> {
-  std::vector<ZipMeta> vec_meta;
+  std::vector<ZipMeta> vec_meta{};
   vec_meta.reserve(vec_items.size());
-  core::OutBytes out;
-  for (const ZipItem& item : vec_items) {
-    if (item.str_data.size() > u8_field_max) {
+  core::OutBytes ob_out{};
+  for (const ZipItem& item_source : vec_items) {
+    if (item_source.str_data.size() > u8_field_max) {
       return fn_zip_fail("zip entry too large");
     }
-    if (out.vec_bytes.size() > u8_field_max) {
+    if (ob_out.vec_bytes.size() > u8_field_max) {
       return fn_zip_fail("zip entry offset too large");
     }
-    std::vector<std::byte> vec_deflated;
-    const bool b_deflated{fn_deflate(item.str_data, vec_deflated)};
+    std::vector<std::byte> vec_deflated{};
+    const bool b_deflated{fn_deflate(item_source.str_data, vec_deflated)};
     std::span<const std::byte> sp_payload{
-        std::as_bytes(std::span{item.str_data})};
+        std::as_bytes(std::span{item_source.str_data})};
     if (b_deflated) {
       sp_payload = vec_deflated;
     }
-    vec_meta.push_back(ZipMeta{out.vec_bytes.size(),
-                               b_deflated ? ZipMethod::kDeflate
-                                          : ZipMethod::kStore,
-                               fn_crc(item.str_data),
-                               static_cast<std::uint32_t>(sp_payload.size()),
-                               static_cast<std::uint32_t>(item.str_data.size())});
-    core::u4_put(out, 0x04034B50);
-    core::u2_put(out, 20);
-    core::u2_put(out, 0);
-    core::u2_put(out, static_cast<std::uint16_t>(vec_meta.back().e_method));
-    core::u2_put(out, kU2DosTime);
-    core::u2_put(out, kU2DosDate);
-    core::u4_put(out, vec_meta.back().u4_crc);
-    core::u4_put(out, vec_meta.back().u4_comp);
-    core::u4_put(out, vec_meta.back().u4_uncomp);
-    core::u2_put(out, static_cast<std::uint16_t>(item.str_name.size()));
-    core::u2_put(out, 0);
-    core::raw_put(out, item.str_name);
-    core::bytes_put(out, sp_payload);
+    vec_meta.push_back(
+        ZipMeta{ob_out.vec_bytes.size(),
+                b_deflated ? ZipMethod::kDeflate : ZipMethod::kStore,
+                fn_crc(item_source.str_data),
+                static_cast<std::uint32_t>(sp_payload.size()),
+                static_cast<std::uint32_t>(item_source.str_data.size())});
+    core::u4_put(ob_out, 0x04034B50);
+    core::u2_put(ob_out, 20);
+    core::u2_put(ob_out, 0);
+    core::u2_put(ob_out, static_cast<std::uint16_t>(vec_meta.back().e_method));
+    core::u2_put(ob_out, kU2DosTime);
+    core::u2_put(ob_out, kU2DosDate);
+    core::u4_put(ob_out, vec_meta.back().u4_crc);
+    core::u4_put(ob_out, vec_meta.back().u4_comp);
+    core::u4_put(ob_out, vec_meta.back().u4_uncomp);
+    core::u2_put(ob_out,
+                 static_cast<std::uint16_t>(item_source.str_name.size()));
+    core::u2_put(ob_out, 0);
+    core::raw_put(ob_out, item_source.str_name);
+    core::bytes_put(ob_out, sp_payload);
   }
-  const std::size_t st_central_off{out.vec_bytes.size()};
+  const std::size_t st_central_off{ob_out.vec_bytes.size()};
   if (st_central_off > u8_field_max) {
     return fn_zip_fail("zip directory too large");
   }
   for (std::size_t st_i{0}; st_i < vec_items.size(); ++st_i) {
-    const ZipItem& item{vec_items[st_i]};
-    const ZipMeta& meta{vec_meta[st_i]};
-    core::u4_put(out, 0x02014B50);
-    core::u2_put(out, 20);
-    core::u2_put(out, 20);
-    core::u2_put(out, 0);
-    core::u2_put(out, static_cast<std::uint16_t>(meta.e_method));
-    core::u2_put(out, kU2DosTime);
-    core::u2_put(out, kU2DosDate);
-    core::u4_put(out, meta.u4_crc);
-    core::u4_put(out, meta.u4_comp);
-    core::u4_put(out, meta.u4_uncomp);
-    core::u2_put(out, static_cast<std::uint16_t>(item.str_name.size()));
-    core::u2_put(out, 0);
-    core::u2_put(out, 0);
-    core::u2_put(out, 0);
-    core::u2_put(out, 0);
-    core::u4_put(out, 0);
-    core::u4_put(out, static_cast<std::uint32_t>(meta.st_off));
-    core::raw_put(out, item.str_name);
+    const ZipItem& item_source{vec_items[st_i]};
+    const ZipMeta& meta_source{vec_meta[st_i]};
+    core::u4_put(ob_out, 0x02014B50);
+    core::u2_put(ob_out, 20);
+    core::u2_put(ob_out, 20);
+    core::u2_put(ob_out, 0);
+    core::u2_put(ob_out, static_cast<std::uint16_t>(meta_source.e_method));
+    core::u2_put(ob_out, kU2DosTime);
+    core::u2_put(ob_out, kU2DosDate);
+    core::u4_put(ob_out, meta_source.u4_crc);
+    core::u4_put(ob_out, meta_source.u4_comp);
+    core::u4_put(ob_out, meta_source.u4_uncomp);
+    core::u2_put(ob_out,
+                 static_cast<std::uint16_t>(item_source.str_name.size()));
+    core::u2_put(ob_out, 0);
+    core::u2_put(ob_out, 0);
+    core::u2_put(ob_out, 0);
+    core::u2_put(ob_out, 0);
+    core::u4_put(ob_out, 0);
+    core::u4_put(ob_out, static_cast<std::uint32_t>(meta_source.st_off));
+    core::raw_put(ob_out, item_source.str_name);
   }
-  const std::size_t st_central_size{out.vec_bytes.size() - st_central_off};
+  const std::size_t st_central_size{ob_out.vec_bytes.size() - st_central_off};
   if (st_central_size > u8_field_max) {
     return fn_zip_fail("zip directory too large");
   }
-  core::u4_put(out, 0x06054B50);
-  core::u2_put(out, 0);
-  core::u2_put(out, 0);
-  core::u2_put(out, static_cast<std::uint16_t>(vec_items.size()));
-  core::u2_put(out, static_cast<std::uint16_t>(vec_items.size()));
-  core::u4_put(out, static_cast<std::uint32_t>(st_central_size));
-  core::u4_put(out, static_cast<std::uint32_t>(st_central_off));
-  core::u2_put(out, 0);
-  return std::move(out.vec_bytes);
+  core::u4_put(ob_out, 0x06054B50);
+  core::u2_put(ob_out, 0);
+  core::u2_put(ob_out, 0);
+  core::u2_put(ob_out, static_cast<std::uint16_t>(vec_items.size()));
+  core::u2_put(ob_out, static_cast<std::uint16_t>(vec_items.size()));
+  core::u4_put(ob_out, static_cast<std::uint32_t>(st_central_size));
+  core::u4_put(ob_out, static_cast<std::uint32_t>(st_central_off));
+  core::u2_put(ob_out, 0);
+  return std::move(ob_out.vec_bytes);
 }
 
 }
 
-auto write_workbook_bytes(const WriteWorkbook& wb)
+auto write_workbook_bytes(const WriteWorkbook& wwb_source)
     -> core::Result<std::vector<std::byte>> {
-  if (const auto res_v{fn_validate(wb)}; !res_v) {
+  if (const auto res_v{fn_validate(wwb_source)}; !res_v) {
     return std::unexpected{res_v.error()};
   }
-  std::vector<detail::ZipItem> vec_parts;
-  vec_parts.reserve(wb.vec_sheets.size() + 5);
-  vec_parts.push_back(detail::ZipItem{
-      "[Content_Types].xml", fn_part_content_types(wb.vec_sheets.size())});
+  std::vector<detail::ZipItem> vec_parts{};
+  vec_parts.reserve(wwb_source.vec_sheets.size() + 5);
+  vec_parts.push_back(
+      detail::ZipItem{"[Content_Types].xml",
+                      fn_part_content_types(wwb_source.vec_sheets.size())});
   vec_parts.push_back(detail::ZipItem{"_rels/.rels", fn_part_root_rels()});
-  vec_parts.push_back(detail::ZipItem{"xl/workbook.xml", fn_part_workbook(wb)});
-  vec_parts.push_back(detail::ZipItem{"xl/_rels/workbook.xml.rels",
-                                      fn_part_wb_rels(wb.vec_sheets.size())});
+  vec_parts.push_back(
+      detail::ZipItem{"xl/workbook.xml", fn_part_workbook(wwb_source)});
+  vec_parts.push_back(
+      detail::ZipItem{"xl/_rels/workbook.xml.rels",
+                      fn_part_wb_rels(wwb_source.vec_sheets.size())});
   vec_parts.push_back(detail::ZipItem{"xl/styles.xml", fn_part_styles()});
-  for (std::size_t st_i{0}; st_i < wb.vec_sheets.size(); ++st_i) {
-    auto res_sheet{fn_part_sheet(wb.vec_sheets[st_i])};
+  for (std::size_t st_i{0}; st_i < wwb_source.vec_sheets.size(); ++st_i) {
+    auto res_sheet{fn_part_sheet(wwb_source.vec_sheets[st_i])};
     if (!res_sheet) {
       return std::unexpected{res_sheet.error()};
     }
@@ -525,12 +535,13 @@ auto write_workbook_bytes(const WriteWorkbook& wb)
 }
 
 auto write_workbook_file(const std::filesystem::path& pth_file,
-                         const WriteWorkbook& wb) -> core::Result<void> {
-  const auto res{write_workbook_bytes(wb)};
-  if (!res) {
-    return std::unexpected{res.error()};
+                         const WriteWorkbook& wwb_source)
+    -> core::Result<void> {
+  const auto res_bytes{write_workbook_bytes(wwb_source)};
+  if (!res_bytes) {
+    return std::unexpected{res_bytes.error()};
   }
-  return core::write_file_bytes(pth_file, *res);
+  return core::write_file_bytes(pth_file, *res_bytes);
 }
 
 }

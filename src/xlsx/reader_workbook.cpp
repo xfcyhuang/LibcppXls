@@ -8,21 +8,22 @@ namespace cppxls::xlsx {
 
 namespace {
 
-[[nodiscard]] auto fn_attr_flag(const core::XmlCursor& cur,
+[[nodiscard]] auto fn_attr_flag(const core::XmlCursor& cur_scan,
                                 std::string_view str_name) -> bool {
-  const auto opt_val{core::xml_attr(cur, str_name)};
+  const auto opt_val{core::xml_attr(cur_scan, str_name)};
   if (!opt_val) {
     return true;
   }
   return *opt_val != "0" && *opt_val != "false";
 }
 
-[[nodiscard]] auto fn_walk_workbook(core::XmlCursor& cur, core::Workbook& wb,
+[[nodiscard]] auto fn_walk_workbook(core::XmlCursor& cur_scan,
+                                    core::Workbook& wb_target,
                                     std::vector<std::string>& vec_ids)
     -> core::Result<std::optional<std::uint32_t>> {
-  std::optional<std::uint32_t> opt_active;
+  std::optional<std::uint32_t> opt_active{};
   while (true) {
-    const auto res_kind{core::xml_next(cur)};
+    const auto res_kind{core::xml_next(cur_scan)};
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
@@ -32,11 +33,11 @@ namespace {
     if (*res_kind != core::XmlKind::eElem) {
       continue;
     }
-    const std::string_view str_name{core::xml_local_name(cur)};
-    if (str_name == "sheets" && !core::xml_empty(cur)) {
-      const int i_depth{core::xml_depth(cur)};
+    const std::string_view str_name{core::xml_local_name(cur_scan)};
+    if (str_name == "sheets" && !core::xml_empty(cur_scan)) {
+      const int i4_depth{core::xml_depth(cur_scan)};
       while (true) {
-        const auto res_in{core::xml_next(cur)};
+        const auto res_in{core::xml_next(cur_scan)};
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
@@ -44,44 +45,44 @@ namespace {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
-            core::xml_depth(cur) <= i_depth) {
+            core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
         if (*res_in != core::XmlKind::eElem) {
           continue;
         }
-        if (core::xml_local_name(cur) == "sheet") {
-          const auto opt_name{core::xml_attr(cur, "name")};
-          const auto opt_state{core::xml_attr(cur, "state")};
-          const auto opt_id{core::xml_attr(cur, "id")};
+        if (core::xml_local_name(cur_scan) == "sheet") {
+          const auto opt_name{core::xml_attr(cur_scan, "name")};
+          const auto opt_state{core::xml_attr(cur_scan, "state")};
+          const auto opt_id{core::xml_attr(cur_scan, "id")};
           if (!opt_id) {
             return core::fail(core::ErrorCode::kParse,
                            "xlsx: sheet missing r:id");
           }
-          core::SheetInfo info;
-          info.str_name = opt_name ? std::move(*opt_name) : std::string{};
+          core::SheetInfo sinfo_out{};
+          sinfo_out.str_name = opt_name ? std::move(*opt_name) : std::string{};
           if (opt_state && *opt_state == "hidden") {
-            info.e_visibility = core::SheetVisibility::kHidden;
+            sinfo_out.e_visibility = core::SheetVisibility::kHidden;
           } else if (opt_state && *opt_state == "veryHidden") {
-            info.e_visibility = core::SheetVisibility::kVeryHidden;
+            sinfo_out.e_visibility = core::SheetVisibility::kVeryHidden;
           }
-          info.e_type = core::SheetKind::kChart;
-          wb.vec_sheets.push_back(std::move(info));
+          sinfo_out.e_type = core::SheetKind::kChart;
+          wb_target.vec_sheets.push_back(std::move(sinfo_out));
           vec_ids.push_back(*opt_id);
         }
       }
     } else if (str_name == "workbookPr") {
-      const auto opt_1904{core::xml_attr(cur, "date1904")};
+      const auto opt_1904{core::xml_attr(cur_scan, "date1904")};
       if (opt_1904 && (*opt_1904 == "1" || *opt_1904 == "true")) {
-        wb.b_1904 = true;
+        wb_target.b_1904 = true;
       }
-      if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+      if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
         return std::unexpected{res_skip.error()};
       }
-    } else if (str_name == "bookViews" && !core::xml_empty(cur)) {
-      const int i_depth{core::xml_depth(cur)};
+    } else if (str_name == "bookViews" && !core::xml_empty(cur_scan)) {
+      const int i4_depth{core::xml_depth(cur_scan)};
       while (true) {
-        const auto res_bv{core::xml_next(cur)};
+        const auto res_bv{core::xml_next(cur_scan)};
         if (!res_bv) {
           return std::unexpected{res_bv.error()};
         }
@@ -89,21 +90,21 @@ namespace {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_bv == core::XmlKind::eEndElem &&
-            core::xml_depth(cur) <= i_depth) {
+            core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
         if (*res_bv != core::XmlKind::eElem) {
           continue;
         }
-        if (core::xml_local_name(cur) == "workbookView") {
-          fn_attr_u32(cur, "activeTab", opt_active);
+        if (core::xml_local_name(cur_scan) == "workbookView") {
+          fn_attr_u32(cur_scan, "activeTab", opt_active);
         }
-        if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+        if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
           return std::unexpected{res_skip.error()};
         }
       }
     } else {
-      if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+      if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
         return std::unexpected{res_skip.error()};
       }
     }
@@ -122,12 +123,13 @@ namespace {
   return std::nullopt;
 }
 
-[[nodiscard]] auto fn_walk_font(core::XmlCursor& cur, core::FontInfo& font)
+[[nodiscard]] auto fn_walk_font(core::XmlCursor& cur_scan,
+                                core::FontInfo& font_target)
     -> core::Result<void> {
-  if (!core::xml_empty(cur)) {
-    const int i_depth{core::xml_depth(cur)};
+  if (!core::xml_empty(cur_scan)) {
+    const int i4_depth{core::xml_depth(cur_scan)};
     while (true) {
-      const auto res_kind{core::xml_next(cur)};
+      const auto res_kind{core::xml_next(cur_scan)};
       if (!res_kind) {
         return std::unexpected{res_kind.error()};
       }
@@ -135,75 +137,77 @@ namespace {
         return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
       }
       if (*res_kind == core::XmlKind::eEndElem &&
-          core::xml_depth(cur) <= i_depth) {
+          core::xml_depth(cur_scan) <= i4_depth) {
         break;
       }
       if (*res_kind != core::XmlKind::eElem) {
         continue;
       }
-      const std::string_view str_name{core::xml_local_name(cur)};
+      const std::string_view str_name{core::xml_local_name(cur_scan)};
       if (str_name == "sz") {
-        std::optional<double> opt_val;
-        fn_attr_fp(cur, "val", opt_val);
+        std::optional<double> opt_val{};
+        fn_attr_fp(cur_scan, "val", opt_val);
         if (opt_val && *opt_val >= 0.0 && *opt_val < 1000.0) {
-          font.u2_height = static_cast<std::uint16_t>(*opt_val * 20.0 + 0.5);
+          font_target.u2_height =
+              static_cast<std::uint16_t>(*opt_val * 20.0 + 0.5);
         }
       } else if (str_name == "name") {
-        if (const auto opt_val{core::xml_attr(cur, "val")}) {
-          font.str_name = *opt_val;
+        if (const auto opt_val{core::xml_attr(cur_scan, "val")}) {
+          font_target.str_name = *opt_val;
         }
       } else if (str_name == "b") {
-        if (fn_attr_flag(cur, "val")) {
-          font.u2_bold = 700;
+        if (fn_attr_flag(cur_scan, "val")) {
+          font_target.u2_bold = 700;
         }
       } else if (str_name == "i") {
-        if (fn_attr_flag(cur, "val")) {
-          font.e_attr |= core::FontAttr::kItalic;
+        if (fn_attr_flag(cur_scan, "val")) {
+          font_target.e_attr |= core::FontAttr::kItalic;
         }
       } else if (str_name == "strike") {
-        if (fn_attr_flag(cur, "val")) {
-          font.e_attr |= core::FontAttr::kStrike;
+        if (fn_attr_flag(cur_scan, "val")) {
+          font_target.e_attr |= core::FontAttr::kStrike;
         }
       } else if (str_name == "outline") {
-        if (fn_attr_flag(cur, "val")) {
-          font.e_attr |= core::FontAttr::kOutline;
+        if (fn_attr_flag(cur_scan, "val")) {
+          font_target.e_attr |= core::FontAttr::kOutline;
         }
       } else if (str_name == "shadow") {
-        if (fn_attr_flag(cur, "val")) {
-          font.e_attr |= core::FontAttr::kShadow;
+        if (fn_attr_flag(cur_scan, "val")) {
+          font_target.e_attr |= core::FontAttr::kShadow;
         }
       } else if (str_name == "u") {
-        const auto opt_val{core::xml_attr(cur, "val")};
-        if (opt_val && (*opt_val == "double" || *opt_val == "doubleAccounting")) {
-          font.e_underline = core::FontUnderline::kDouble;
+        const auto opt_val{core::xml_attr(cur_scan, "val")};
+        if (opt_val &&
+            (*opt_val == "double" || *opt_val == "doubleAccounting")) {
+          font_target.e_underline = core::FontUnderline::kDouble;
         } else if (!opt_val || *opt_val == "single" ||
                    *opt_val == "singleAccounting") {
-          font.e_underline = core::FontUnderline::kSingle;
+          font_target.e_underline = core::FontUnderline::kSingle;
         }
       } else if (str_name == "family") {
-        std::optional<std::uint32_t> opt_val;
-        fn_attr_u32(cur, "val", opt_val);
+        std::optional<std::uint32_t> opt_val{};
+        fn_attr_u32(cur_scan, "val", opt_val);
         if (opt_val && *opt_val <= 0xFF) {
-          font.u1_family = static_cast<std::uint8_t>(*opt_val);
+          font_target.u1_family = static_cast<std::uint8_t>(*opt_val);
         }
       } else if (str_name == "charset") {
-        std::optional<std::uint32_t> opt_val;
-        fn_attr_u32(cur, "val", opt_val);
+        std::optional<std::uint32_t> opt_val{};
+        fn_attr_u32(cur_scan, "val", opt_val);
         if (opt_val && *opt_val <= 0xFF) {
-          font.u1_charset = static_cast<std::uint8_t>(*opt_val);
+          font_target.u1_charset = static_cast<std::uint8_t>(*opt_val);
         }
       } else if (str_name == "color") {
-        std::optional<std::uint32_t> opt_val;
-        fn_attr_u32(cur, "indexed", opt_val);
+        std::optional<std::uint32_t> opt_val{};
+        fn_attr_u32(cur_scan, "indexed", opt_val);
         if (opt_val && *opt_val <= 0xFFFF) {
-          font.u2_color = static_cast<std::uint16_t>(*opt_val);
+          font_target.u2_color = static_cast<std::uint16_t>(*opt_val);
         }
       } else if (str_name == "vertAlign") {
-        const auto opt_val{core::xml_attr(cur, "val")};
+        const auto opt_val{core::xml_attr(cur_scan, "val")};
         if (opt_val && *opt_val == "superscript") {
-          font.e_escapement = core::FontEscapement::kSuperscript;
+          font_target.e_escapement = core::FontEscapement::kSuperscript;
         } else if (opt_val && *opt_val == "subscript") {
-          font.e_escapement = core::FontEscapement::kSubscript;
+          font_target.e_escapement = core::FontEscapement::kSubscript;
         }
       }
     }
@@ -211,10 +215,11 @@ namespace {
   return {};
 }
 
-[[nodiscard]] auto fn_walk_styles(core::XmlCursor& cur, core::Workbook& wb)
+[[nodiscard]] auto fn_walk_styles(core::XmlCursor& cur_scan,
+                                  core::Workbook& wb_target)
     -> core::Result<void> {
   while (true) {
-    const auto res_kind{core::xml_next(cur)};
+    const auto res_kind{core::xml_next(cur_scan)};
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
@@ -224,15 +229,16 @@ namespace {
     if (*res_kind != core::XmlKind::eElem) {
       continue;
     }
-    const std::string_view str_name{core::xml_local_name(cur)};
-    if ((str_name == "fonts" || str_name == "cellXfs" || str_name == "numFmts") &&
-        core::xml_empty(cur)) {
+    const std::string_view str_name{core::xml_local_name(cur_scan)};
+    if ((str_name == "fonts" || str_name == "cellXfs" ||
+         str_name == "numFmts") &&
+        core::xml_empty(cur_scan)) {
       continue;
     }
     if (str_name == "fonts") {
-      const int i_depth{core::xml_depth(cur)};
+      const int i4_depth{core::xml_depth(cur_scan)};
       while (true) {
-        const auto res_in{core::xml_next(cur)};
+        const auto res_in{core::xml_next(cur_scan)};
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
@@ -240,25 +246,25 @@ namespace {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
-            core::xml_depth(cur) <= i_depth) {
+            core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
         if (*res_in != core::XmlKind::eElem) {
           continue;
         }
-        if (core::xml_local_name(cur) == "font") {
-          core::FontInfo font;
-          const auto res_font{fn_walk_font(cur, font)};
+        if (core::xml_local_name(cur_scan) == "font") {
+          core::FontInfo font_out{};
+          const auto res_font{fn_walk_font(cur_scan, font_out)};
           if (!res_font) {
             return std::unexpected{res_font.error()};
           }
-          wb.vec_fonts.push_back(std::move(font));
+          wb_target.vec_fonts.push_back(std::move(font_out));
         }
       }
     } else if (str_name == "numFmts") {
-      const int i_depth{core::xml_depth(cur)};
+      const int i4_depth{core::xml_depth(cur_scan)};
       while (true) {
-        const auto res_in{core::xml_next(cur)};
+        const auto res_in{core::xml_next(cur_scan)};
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
@@ -266,30 +272,30 @@ namespace {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
-            core::xml_depth(cur) <= i_depth) {
+            core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
         if (*res_in != core::XmlKind::eElem) {
           continue;
         }
-        if (core::xml_local_name(cur) == "numFmt") {
-          std::optional<std::uint32_t> opt_id;
-          fn_attr_u32(cur, "numFmtId", opt_id);
-          const auto opt_code{core::xml_attr(cur, "formatCode")};
+        if (core::xml_local_name(cur_scan) == "numFmt") {
+          std::optional<std::uint32_t> opt_id{};
+          fn_attr_u32(cur_scan, "numFmtId", opt_id);
+          const auto opt_code{core::xml_attr(cur_scan, "formatCode")};
           if (opt_id && *opt_id <= 0xFFFF) {
-            core::FormatInfo info;
-            info.u2_index = static_cast<std::uint16_t>(*opt_id);
+            core::FormatInfo format_out{};
+            format_out.u2_index = static_cast<std::uint16_t>(*opt_id);
             if (opt_code) {
-              info.str_value = std::string{*opt_code};
+              format_out.str_value = std::string{*opt_code};
             }
-            wb.vec_formats.push_back(std::move(info));
+            wb_target.vec_formats.push_back(std::move(format_out));
           }
         }
       }
     } else if (str_name == "cellXfs") {
-      const int i_depth{core::xml_depth(cur)};
+      const int i4_depth{core::xml_depth(cur_scan)};
       while (true) {
-        const auto res_in{core::xml_next(cur)};
+        const auto res_in{core::xml_next(cur_scan)};
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
@@ -297,25 +303,25 @@ namespace {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
-            core::xml_depth(cur) <= i_depth) {
+            core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
         if (*res_in != core::XmlKind::eElem) {
           continue;
         }
-        if (core::xml_local_name(cur) == "xf") {
-          core::XfInfo info;
-          std::optional<std::uint32_t> opt_font;
-          std::optional<std::uint32_t> opt_fmt;
-          fn_attr_u32(cur, "fontId", opt_font);
-          fn_attr_u32(cur, "numFmtId", opt_fmt);
+        if (core::xml_local_name(cur_scan) == "xf") {
+          core::XfInfo xf_out{};
+          std::optional<std::uint32_t> opt_font{};
+          std::optional<std::uint32_t> opt_fmt{};
+          fn_attr_u32(cur_scan, "fontId", opt_font);
+          fn_attr_u32(cur_scan, "numFmtId", opt_fmt);
           if (opt_font && *opt_font <= 0xFFFF) {
-            info.u2_font = static_cast<std::uint16_t>(*opt_font);
+            xf_out.u2_font = static_cast<std::uint16_t>(*opt_font);
           }
           if (opt_fmt && *opt_fmt <= 0xFFFF) {
-            info.u2_format = static_cast<std::uint16_t>(*opt_fmt);
+            xf_out.u2_format = static_cast<std::uint16_t>(*opt_fmt);
           }
-          wb.vec_xfs.push_back(info);
+          wb_target.vec_xfs.push_back(xf_out);
         }
       }
     }
@@ -323,12 +329,12 @@ namespace {
   return {};
 }
 
-[[nodiscard]] auto fn_walk_numfmt(core::XmlCursor& cur,
+[[nodiscard]] auto fn_walk_numfmt(core::XmlCursor& cur_scan,
                                   std::vector<core::FormatInfo>& vec_formats,
                                   std::vector<core::XfInfo>& vec_xfs)
     -> core::Result<void> {
   while (true) {
-    const auto res_kind{core::xml_next(cur)};
+    const auto res_kind{core::xml_next(cur_scan)};
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
@@ -338,20 +344,20 @@ namespace {
     if (*res_kind != core::XmlKind::eElem) {
       continue;
     }
-    const std::string_view str_name{core::xml_local_name(cur)};
+    const std::string_view str_name{core::xml_local_name(cur_scan)};
     if (str_name != "numFmts" && str_name != "cellXfs") {
-      if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+      if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
         return std::unexpected{res_skip.error()};
       }
       continue;
     }
-    if (core::xml_empty(cur)) {
+    if (core::xml_empty(cur_scan)) {
       continue;
     }
     const bool b_fmts{str_name == "numFmts"};
-    const int i_depth{core::xml_depth(cur)};
+    const int i4_depth{core::xml_depth(cur_scan)};
     while (true) {
-      const auto res_in{core::xml_next(cur)};
+      const auto res_in{core::xml_next(cur_scan)};
       if (!res_in) {
         return std::unexpected{res_in.error()};
       }
@@ -359,38 +365,38 @@ namespace {
         return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
       }
       if (*res_in == core::XmlKind::eEndElem &&
-          core::xml_depth(cur) <= i_depth) {
+          core::xml_depth(cur_scan) <= i4_depth) {
         break;
       }
       if (*res_in != core::XmlKind::eElem) {
         continue;
       }
       if (b_fmts) {
-        if (core::xml_local_name(cur) != "numFmt") {
+        if (core::xml_local_name(cur_scan) != "numFmt") {
           continue;
         }
-        std::optional<std::uint32_t> opt_id;
-        fn_attr_u32(cur, "numFmtId", opt_id);
-        const auto opt_code{core::xml_attr(cur, "formatCode")};
+        std::optional<std::uint32_t> opt_id{};
+        fn_attr_u32(cur_scan, "numFmtId", opt_id);
+        const auto opt_code{core::xml_attr(cur_scan, "formatCode")};
         if (opt_id && *opt_id <= 0xFFFF) {
-          core::FormatInfo info;
-          info.u2_index = static_cast<std::uint16_t>(*opt_id);
+          core::FormatInfo format_out{};
+          format_out.u2_index = static_cast<std::uint16_t>(*opt_id);
           if (opt_code) {
-            info.str_value = std::string{*opt_code};
+            format_out.str_value = std::string{*opt_code};
           }
-          vec_formats.push_back(std::move(info));
+          vec_formats.push_back(std::move(format_out));
         }
       } else {
-        if (core::xml_local_name(cur) != "xf") {
+        if (core::xml_local_name(cur_scan) != "xf") {
           continue;
         }
-        std::optional<std::uint32_t> opt_fmt;
-        fn_attr_u32(cur, "numFmtId", opt_fmt);
-        core::XfInfo info;
+        std::optional<std::uint32_t> opt_fmt{};
+        fn_attr_u32(cur_scan, "numFmtId", opt_fmt);
+        core::XfInfo xf_out{};
         if (opt_fmt && *opt_fmt <= 0xFFFF) {
-          info.u2_format = static_cast<std::uint16_t>(*opt_fmt);
+          xf_out.u2_format = static_cast<std::uint16_t>(*opt_fmt);
         }
-        vec_xfs.push_back(info);
+        vec_xfs.push_back(xf_out);
       }
     }
   }
@@ -408,21 +414,21 @@ namespace {
   return load_xlsx(std::move(*res_zip), e_mode);
 }
 
-auto fn_attach_zip(core::Workbook& wb, ZipFile zf_in,
+auto fn_attach_zip(core::Workbook& wb_target, ZipFile zf_in,
                    std::vector<std::string> vec_parts) -> void {
   std::unique_ptr<XlsxState> up_state{std::make_unique<XlsxState>(
       std::move(zf_in), std::move(vec_parts))};
   core::workbook_set_attachment(
-      wb, up_state.release(), [](void* p_raw) {
+      wb_target, up_state.release(), [](void* p_raw) {
         std::default_delete<XlsxState>{}(static_cast<XlsxState*>(p_raw));
       });
 }
 
 }
 
-[[nodiscard]] auto fn_xlsx_state(const core::Workbook& wb)
+[[nodiscard]] auto fn_xlsx_state(const core::Workbook& wb_source)
     -> const XlsxState* {
-  return static_cast<const XlsxState*>(core::workbook_attachment(wb));
+  return static_cast<const XlsxState*>(core::workbook_attachment(wb_source));
 }
 
 auto looks_like_zip(std::span<const std::byte> sp_data) -> bool {
@@ -453,10 +459,10 @@ auto looks_like_xlsx(std::span<const std::byte> sp_data) -> bool {
 }
 
 auto load_styles_numfmt(
-    const ZipFile& zf, std::string_view str_part,
+    const ZipFile& zf_source, std::string_view str_part,
     std::vector<core::FormatInfo>& vec_formats,
     std::vector<core::XfInfo>& vec_xfs) -> core::Result<void> {
-  const auto res_bytes{fn_read_part(zf, str_part)};
+  const auto res_bytes{fn_read_part(zf_source, str_part)};
   if (!res_bytes) {
     return std::unexpected{res_bytes.error()};
   }
@@ -472,16 +478,16 @@ auto load_styles_numfmt(
 
 auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
     -> core::Result<core::Workbook> {
-  core::Workbook wb;
+  core::Workbook wb_out{};
   auto res_zf{zip_open_owned(std::move(vec_zip))};
   if (!res_zf) {
     return std::unexpected{res_zf.error()};
   }
-  const ZipFile& zf{*res_zf};
+  const ZipFile& zf_source{*res_zf};
 
-  std::map<std::string, std::string> map_types;
+  std::map<std::string, std::string> map_types{};
   {
-    auto res_ct{fn_xml_open_part(zf, "[Content_Types].xml")};
+    auto res_ct{fn_xml_open_part(zf_source, "[Content_Types].xml")};
     if (!res_ct) {
       return std::unexpected{res_ct.error()};
     }
@@ -494,29 +500,29 @@ auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
     }
   }
 
-  std::vector<std::string> vec_ids;
-  std::optional<std::uint32_t> opt_active;
+  std::vector<std::string> vec_ids{};
+  std::optional<std::uint32_t> opt_active{};
   {
-    auto res_wb{fn_xml_open_part(zf, "xl/workbook.xml")};
+    auto res_wb{fn_xml_open_part(zf_source, "xl/workbook.xml")};
     if (!res_wb) {
       return std::unexpected{res_wb.error()};
     }
     if (const auto res_root{fn_root(*res_wb)}; !res_root) {
       return std::unexpected{res_root.error()};
     }
-    const auto res_active{fn_walk_workbook(*res_wb, wb, vec_ids)};
+    const auto res_active{fn_walk_workbook(*res_wb, wb_out, vec_ids)};
     if (!res_active) {
       return std::unexpected{res_active.error()};
     }
     opt_active = *res_active;
   }
-  if (wb.vec_sheets.empty()) {
+  if (wb_out.vec_sheets.empty()) {
     return core::fail(core::ErrorCode::kParse, "xlsx: no sheets");
   }
 
-  std::map<std::string, std::string> map_rels;
+  std::map<std::string, std::string> map_rels{};
   {
-    auto res_rels{fn_xml_open_part(zf, "xl/_rels/workbook.xml.rels")};
+    auto res_rels{fn_xml_open_part(zf_source, "xl/_rels/workbook.xml.rels")};
     if (!res_rels) {
       return std::unexpected{res_rels.error()};
     }
@@ -529,7 +535,7 @@ auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
     }
   }
 
-  std::vector<std::string> vec_parts;
+  std::vector<std::string> vec_parts{};
   vec_parts.reserve(vec_ids.size());
   for (const std::string& str_id : vec_ids) {
     const auto it_find{map_rels.find(str_id)};
@@ -540,21 +546,22 @@ auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
     const auto it_type{map_types.find(it_find->second)};
     if (it_type != map_types.end() &&
         it_type->second.ends_with("worksheet+xml")) {
-      wb.vec_sheets[vec_parts.size()].e_type = core::SheetKind::kWorksheet;
+      wb_out.vec_sheets[vec_parts.size()].e_type = core::SheetKind::kWorksheet;
     }
     vec_parts.push_back(it_find->second);
   }
-  wb.u2_active_sheet =
-      opt_active && *opt_active < wb.vec_sheets.size()
+  wb_out.u2_active_sheet =
+      opt_active && *opt_active < wb_out.vec_sheets.size()
           ? static_cast<std::uint16_t>(*opt_active)
           : 0;
 
-  if (const auto opt_sst{fn_find_part_by_type(map_types, "sharedStrings+xml")}) {
-    auto res_sst{fn_xml_open_part(zf, *opt_sst)};
+  if (const auto opt_sst{
+          fn_find_part_by_type(map_types, "sharedStrings+xml")}) {
+    auto res_sst{fn_xml_open_part(zf_source, *opt_sst)};
     if (!res_sst) {
       return std::unexpected{res_sst.error()};
     }
-    const auto res_walk{fn_walk_sst(*res_sst, wb.vec_sst)};
+    const auto res_walk{fn_walk_sst(*res_sst, wb_out.vec_sst)};
     if (!res_walk) {
       return std::unexpected{res_walk.error()};
     }
@@ -562,30 +569,30 @@ auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
 
   if (const auto opt_st{fn_find_part_by_type(map_types, "styles+xml")}) {
     if (e_mode == core::OpenMode::eFull) {
-      auto res_st{fn_xml_open_part(zf, *opt_st)};
+      auto res_st{fn_xml_open_part(zf_source, *opt_st)};
       if (!res_st) {
         return std::unexpected{res_st.error()};
       }
       if (const auto res_root{fn_root(*res_st)}; !res_root) {
         return std::unexpected{res_root.error()};
       }
-      const auto res_walk{fn_walk_styles(*res_st, wb)};
+      const auto res_walk{fn_walk_styles(*res_st, wb_out)};
       if (!res_walk) {
         return std::unexpected{res_walk.error()};
       }
     } else {
-      const auto res_numfmt{
-          load_styles_numfmt(zf, *opt_st, wb.vec_formats, wb.vec_xfs)};
+      const auto res_numfmt{load_styles_numfmt(
+          zf_source, *opt_st, wb_out.vec_formats, wb_out.vec_xfs)};
       if (!res_numfmt) {
         return std::unexpected{res_numfmt.error()};
       }
     }
   }
 
-  fn_attach_zip(wb, std::move(*res_zf), std::move(vec_parts));
-  wb.u2_codepage = 1200;
-  wb.b_xlsx = true;
-  return wb;
+  fn_attach_zip(wb_out, std::move(*res_zf), std::move(vec_parts));
+  wb_out.u2_codepage = 1200;
+  wb_out.b_xlsx = true;
+  return wb_out;
 }
 
 auto open_xlsx_file(const std::filesystem::path& pth_file,

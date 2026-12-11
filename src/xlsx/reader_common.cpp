@@ -7,28 +7,29 @@ namespace cppxls::xlsx {
 
 namespace {
 
-[[nodiscard]] auto fn_zip_part(const ZipFile& zf, std::string_view str_name)
+[[nodiscard]] auto fn_zip_part(const ZipFile& zf_source,
+                               std::string_view str_name)
     -> const ZipEntry* {
-  if (const ZipEntry* p_exact{zip_find(zf, str_name)}) {
+  if (const ZipEntry* p_exact{zip_find(zf_source, str_name)}) {
     return p_exact;
   }
-  std::string str_lower;
+  std::string str_lower{};
   str_lower.reserve(str_name.size());
-  for (const char ch : str_name) {
-    str_lower.push_back(ch >= 'A' && ch <= 'Z'
-                            ? static_cast<char>(ch - 'A' + 'a')
-                            : ch);
+  for (const char ch_in : str_name) {
+    str_lower.push_back(ch_in >= 'A' && ch_in <= 'Z'
+                            ? static_cast<char>(ch_in - 'A' + 'a')
+                            : ch_in);
   }
-  for (std::size_t st_i{0}; st_i < zf.vec_entries.size(); ++st_i) {
-    if (zf.vec_lower[st_i] == str_lower) {
-      return &zf.vec_entries[st_i];
+  for (std::size_t st_i{0}; st_i < zf_source.vec_entries.size(); ++st_i) {
+    if (zf_source.vec_lower[st_i] == str_lower) {
+      return &zf_source.vec_entries[st_i];
     }
   }
   return nullptr;
 }
 
 [[nodiscard]] auto fn_percent_decode(std::string_view str_in) -> std::string {
-  std::string str_out;
+  std::string str_out{};
   str_out.reserve(str_in.size());
   for (std::size_t st_i{0}; st_i < str_in.size(); ++st_i) {
     if (str_in[st_i] == '%' && st_i + 2 < str_in.size()) {
@@ -51,13 +52,13 @@ namespace {
 
 [[nodiscard]] auto fn_norm_part(std::string_view str_base,
                                 std::string_view str_target) -> std::string {
-  std::string str_full;
+  std::string str_full{};
   if (!str_target.empty() && str_target.front() == '/') {
     str_full = std::string{str_target.substr(1)};
   } else {
     str_full = std::string{str_base} + "/" + std::string{str_target};
   }
-  std::vector<std::string_view> vec_seg;
+  std::vector<std::string_view> vec_seg{};
   std::size_t st_pos{0};
   const std::string_view str_all{str_full};
   while (st_pos <= str_all.size()) {
@@ -76,7 +77,7 @@ namespace {
     }
     st_pos = st_cut + 1;
   }
-  std::string str_out;
+  std::string str_out{};
   for (const std::string_view str_seg : vec_seg) {
     if (!str_out.empty()) {
       str_out.push_back('/');
@@ -86,10 +87,10 @@ namespace {
   return str_out;
 }
 
-constexpr std::uint32_t ku4SstReserveCap{1000000};
+constexpr std::uint32_t kU4SstReserveCap{1000000};
 
 constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
-    karr_err_text{{{"#NULL!", core::CellErr::kNull},
+    kArrErrText{{{"#NULL!", core::CellErr::kNull},
                    {"#DIV/0!", core::CellErr::kDiv0},
                    {"#VALUE!", core::CellErr::kValue},
                    {"#REF!", core::CellErr::kRef},
@@ -100,14 +101,14 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
 
 }
 
-[[nodiscard]] auto fn_skip_subtree(core::XmlCursor& cur)
+[[nodiscard]] auto fn_skip_subtree(core::XmlCursor& cur_scan)
     -> core::Result<void> {
-  if (core::xml_empty(cur)) {
+  if (core::xml_empty(cur_scan)) {
     return {};
   }
-  const int i_depth{core::xml_depth(cur)};
+  const int i4_depth{core::xml_depth(cur_scan)};
   while (true) {
-    const auto res_kind{core::xml_next(cur)};
+    const auto res_kind{core::xml_next(cur_scan)};
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
@@ -115,24 +116,24 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_kind == core::XmlKind::eEndElem &&
-        core::xml_depth(cur) <= i_depth) {
+        core::xml_depth(cur_scan) <= i4_depth) {
       return {};
     }
   }
 }
 
-[[nodiscard]] auto fn_read_text(core::XmlCursor& cur)
+[[nodiscard]] auto fn_read_text(core::XmlCursor& cur_scan)
     -> core::Result<std::string> {
-  if (core::xml_depth(cur) >= core::kI4XmlDepthMax) {
+  if (core::xml_depth(cur_scan) >= core::kI4XmlDepthMax) {
     return core::fail(core::ErrorCode::kParse, "xlsx: xml nesting too deep");
   }
-  std::string str_out;
-  if (core::xml_empty(cur)) {
+  std::string str_out{};
+  if (core::xml_empty(cur_scan)) {
     return str_out;
   }
-  const int i_depth{core::xml_depth(cur)};
+  const int i4_depth{core::xml_depth(cur_scan)};
   while (true) {
-    const auto res_kind{core::xml_next(cur)};
+    const auto res_kind{core::xml_next(cur_scan)};
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
@@ -140,22 +141,22 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
     if (*res_kind == core::XmlKind::eEndElem &&
-        core::xml_depth(cur) <= i_depth) {
+        core::xml_depth(cur_scan) <= i4_depth) {
       return str_out;
     }
     if (*res_kind == core::XmlKind::eText) {
       if (str_out.empty()) {
-        str_out.reserve(core::xml_value(cur).size());
+        str_out.reserve(core::xml_value(cur_scan).size());
       }
-      str_out.append(core::xml_value(cur));
+      str_out.append(core::xml_value(cur_scan));
     } else if (*res_kind == core::XmlKind::eElem) {
-      if (core::xml_local_name(cur) == "rPh") {
-        if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+      if (core::xml_local_name(cur_scan) == "rPh") {
+        if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
           return std::unexpected{res_skip.error()};
         }
         continue;
       }
-      const auto res_in{fn_read_text(cur)};
+      const auto res_in{fn_read_text(cur_scan)};
       if (!res_in) {
         return std::unexpected{res_in.error()};
       }
@@ -164,9 +165,9 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
   }
 }
 
-auto fn_attr_u32(const core::XmlCursor& cur, std::string_view str_name,
+auto fn_attr_u32(const core::XmlCursor& cur_scan, std::string_view str_name,
                  std::optional<std::uint32_t>& opt_out) -> void {
-  const auto opt_val{core::xml_attr(cur, str_name)};
+  const auto opt_val{core::xml_attr(cur_scan, str_name)};
   if (!opt_val) {
     return;
   }
@@ -180,35 +181,35 @@ auto fn_attr_u32(const core::XmlCursor& cur, std::string_view str_name,
   }
 }
 
-auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
+auto fn_attr_fp(const core::XmlCursor& cur_scan, std::string_view str_name,
                 std::optional<double>& opt_out) -> void {
-  const auto opt_val{core::xml_attr(cur, str_name)};
+  const auto opt_val{core::xml_attr(cur_scan, str_name)};
   if (!opt_val) {
     return;
   }
-  double fp_val{0.0};
-  const auto res_num{
-      std::from_chars(opt_val->data(), std::to_address(opt_val->end()),
-                      fp_val)};
+  double fp8_val{0.0};
+  const auto res_num{std::from_chars(opt_val->data(),
+                                     std::to_address(opt_val->end()), fp8_val)};
   if (res_num.ec == std::errc{} &&
       res_num.ptr == std::to_address(opt_val->end())) {
-    opt_out = fp_val;
+    opt_out = fp8_val;
   }
 }
 
-[[nodiscard]] auto fn_read_part(const ZipFile& zf, std::string_view str_name)
+[[nodiscard]] auto fn_read_part(const ZipFile& zf_source,
+                                std::string_view str_name)
     -> core::Result<std::vector<std::byte>> {
-  const ZipEntry* p_entry{fn_zip_part(zf, str_name)};
+  const ZipEntry* p_entry{fn_zip_part(zf_source, str_name)};
   if (p_entry == nullptr) {
     return core::fail(core::ErrorCode::kStreamNotFound,
                    "xlsx: part not found: " + std::string{str_name});
   }
-  return zip_read(zf, *p_entry);
+  return zip_read(zf_source, *p_entry);
 }
 
-[[nodiscard]] auto fn_root(core::XmlCursor& cur) -> core::Result<void> {
+[[nodiscard]] auto fn_root(core::XmlCursor& cur_scan) -> core::Result<void> {
   while (true) {
-    const auto res_kind{core::xml_next(cur)};
+    const auto res_kind{core::xml_next(cur_scan)};
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
@@ -222,7 +223,7 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
 }
 
 [[nodiscard]] auto fn_err_code(std::string_view str_err) -> core::CellErr {
-  for (const auto& [str_text, e_code] : karr_err_text) {
+  for (const auto& [str_text, e_code] : kArrErrText) {
     if (str_text == str_err) {
       return e_code;
     }
@@ -231,7 +232,7 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
 }
 
 [[nodiscard]] auto fn_err_text(core::CellErr e_code) -> const char* {
-  for (const auto& [str_text, e_item] : karr_err_text) {
+  for (const auto& [str_text, e_item] : kArrErrText) {
     if (e_item == e_code) {
       return str_text.data();
     }
@@ -239,21 +240,22 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
   return nullptr;
 }
 
-[[nodiscard]] auto fn_xml_open_part(const ZipFile& zf,
+[[nodiscard]] auto fn_xml_open_part(const ZipFile& zf_source,
                                     std::string_view str_part)
     -> core::Result<core::XmlCursor> {
-  const auto res_bytes{fn_read_part(zf, str_part)};
+  const auto res_bytes{fn_read_part(zf_source, str_part)};
   if (!res_bytes) {
     return std::unexpected{res_bytes.error()};
   }
   return core::xml_open(*res_bytes);
 }
 
-[[nodiscard]] auto fn_walk_content_types(
-    core::XmlCursor& cur, std::map<std::string, std::string>& map_types)
+[[nodiscard]] auto
+fn_walk_content_types(core::XmlCursor& cur_scan,
+                      std::map<std::string, std::string>& map_types)
     -> core::Result<void> {
   while (true) {
-    const auto res_kind{core::xml_next(cur)};
+    const auto res_kind{core::xml_next(cur_scan)};
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
@@ -261,11 +263,11 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
       break;
     }
     if (*res_kind != core::XmlKind::eElem ||
-        core::xml_local_name(cur) != "Override") {
+        core::xml_local_name(cur_scan) != "Override") {
       continue;
     }
-    const auto opt_part{core::xml_attr(cur, "PartName")};
-    const auto opt_type{core::xml_attr(cur, "ContentType")};
+    const auto opt_part{core::xml_attr(cur_scan, "PartName")};
+    const auto opt_type{core::xml_attr(cur_scan, "ContentType")};
     if (opt_part && !opt_part->empty() && opt_type) {
       std::string str_part{std::string_view{*opt_part}.front() == '/'
                                ? std::string{opt_part->substr(1)}
@@ -276,11 +278,11 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
   return {};
 }
 
-[[nodiscard]] auto fn_walk_rels(core::XmlCursor& cur,
+[[nodiscard]] auto fn_walk_rels(core::XmlCursor& cur_scan,
                                 std::map<std::string, std::string>& map_rels)
     -> core::Result<void> {
   while (true) {
-    const auto res_kind{core::xml_next(cur)};
+    const auto res_kind{core::xml_next(cur_scan)};
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
@@ -288,11 +290,11 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
       break;
     }
     if (*res_kind != core::XmlKind::eElem ||
-        core::xml_local_name(cur) != "Relationship") {
+        core::xml_local_name(cur_scan) != "Relationship") {
       continue;
     }
-    const auto opt_id{core::xml_attr(cur, "Id")};
-    const auto opt_target{core::xml_attr(cur, "Target")};
+    const auto opt_id{core::xml_attr(cur_scan, "Id")};
+    const auto opt_target{core::xml_attr(cur_scan, "Target")};
     if (opt_id && opt_target) {
       map_rels[*opt_id] = fn_percent_decode(
           fn_norm_part("xl", *opt_target));
@@ -301,12 +303,12 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
   return {};
 }
 
-[[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur,
+[[nodiscard]] auto fn_walk_sst(core::XmlCursor& cur_scan,
                                std::vector<std::string>& vec_sst)
     -> core::Result<void> {
   bool b_reserved{false};
   while (true) {
-    const auto res_kind{core::xml_next(cur)};
+    const auto res_kind{core::xml_next(cur_scan)};
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
@@ -316,16 +318,16 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
     if (*res_kind != core::XmlKind::eElem) {
       continue;
     }
-    const std::string_view str_name{core::xml_local_name(cur)};
+    const std::string_view str_name{core::xml_local_name(cur_scan)};
     if (str_name == "sst" && !b_reserved) {
       b_reserved = true;
-      if (const auto opt_count{core::xml_attr_view(cur, "uniqueCount")}) {
+      if (const auto opt_count{core::xml_attr_view(cur_scan, "uniqueCount")}) {
         std::uint32_t u4_count{0};
         const auto res_num{std::from_chars(
             opt_count->data(), std::to_address(opt_count->end()), u4_count)};
         if (res_num.ec == std::errc{} &&
             res_num.ptr == std::to_address(opt_count->end())) {
-          vec_sst.reserve(std::min(u4_count, ku4SstReserveCap));
+          vec_sst.reserve(std::min(u4_count, kU4SstReserveCap));
         }
       }
       continue;
@@ -333,11 +335,11 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
     if (str_name != "si") {
       continue;
     }
-    std::string str_text;
-    if (!core::xml_empty(cur)) {
-      const int i_depth{core::xml_depth(cur)};
+    std::string str_text{};
+    if (!core::xml_empty(cur_scan)) {
+      const int i4_depth{core::xml_depth(cur_scan)};
       while (true) {
-        const auto res_in{core::xml_next(cur)};
+        const auto res_in{core::xml_next(cur_scan)};
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
@@ -345,19 +347,19 @@ auto fn_attr_fp(const core::XmlCursor& cur, std::string_view str_name,
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
         if (*res_in == core::XmlKind::eEndElem &&
-            core::xml_depth(cur) <= i_depth) {
+            core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
         if (*res_in == core::XmlKind::eElem &&
-            core::xml_local_name(cur) == "rPh") {
-          if (const auto res_skip{fn_skip_subtree(cur)}; !res_skip) {
+            core::xml_local_name(cur_scan) == "rPh") {
+          if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
             return std::unexpected{res_skip.error()};
           }
           continue;
         }
         if (*res_in == core::XmlKind::eElem &&
-            core::xml_local_name(cur) == "t") {
-          const auto res_text{fn_read_text(cur)};
+            core::xml_local_name(cur_scan) == "t") {
+          const auto res_text{fn_read_text(cur_scan)};
           if (!res_text) {
             return std::unexpected{res_text.error()};
           }
