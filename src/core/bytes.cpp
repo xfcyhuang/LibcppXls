@@ -59,15 +59,21 @@ auto u1_put(OutBytes& ob_target, std::uint8_t u1_v) -> void {
 }
 
 auto u2_put(OutBytes& ob_target, std::uint16_t u2_v) -> void {
-  bytes_put(ob_target, fn_store_le(u2_v));
+  for (const std::byte byte_out : fn_store_le(u2_v)) {
+    ob_target.vec_bytes.push_back(byte_out);
+  }
 }
 
 auto u4_put(OutBytes& ob_target, std::uint32_t u4_v) -> void {
-  bytes_put(ob_target, fn_store_le(u4_v));
+  for (const std::byte byte_out : fn_store_le(u4_v)) {
+    ob_target.vec_bytes.push_back(byte_out);
+  }
 }
 
 auto u8_put(OutBytes& ob_target, std::uint64_t u8_v) -> void {
-  bytes_put(ob_target, fn_store_le(u8_v));
+  for (const std::byte byte_out : fn_store_le(u8_v)) {
+    ob_target.vec_bytes.push_back(byte_out);
+  }
 }
 
 auto f8_put(OutBytes& ob_target, double fp8_v) -> void {
