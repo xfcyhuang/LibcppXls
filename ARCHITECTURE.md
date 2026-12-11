@@ -187,11 +187,11 @@ Botan 的类型只作为 `std::unique_ptr` 的模板实参出现，没有变量�
 
 **与存量写法的差异**
 
-给改名票用的提示，只列事实；`core` 与 `ole` 两个模块除枚举值的切换（issue #44）之外已按本小节改完（issue #39），例子取自改完后仍然存在的名字：
+给改名票用的提示，只列事实；`core`、`ole`（issue #39）与 `formula`（issue #40）三个模块除枚举值的切换（issue #44）之外已按本小节改完，例子取自改完后仍然存在的名字：
 
 - `const` 局部带 `k`（`ku2_ver`、`kst_chars`）：去掉 `k`。
 - `int` 写成 `i_` 或 `int4_` 的改 `i4_`；`double` 写成 `fp_` 的改 `fp8_`；`std::optional` 写成 `o_` 的改 `opt_`。
-- 具名常量的 `kst_font_count_max`、`kst_label_body_max` 这类下划线写法，以及 `kInt4_prec_cmp`、`kArr_funcs`、`kSt_eocd_fixed` 这类夹下划线的写法，改 `kCamelCase`。
+- 具名常量的 `kst_font_count_max`、`kst_label_body_max` 这类下划线写法，以及 `kSt_eocd_fixed`、`kSt_max_scan` 这类夹下划线的写法，改 `kCamelCase`。
 - 只有缩写、没有助记符的名字（`Workbook& wb`、`XmlCursor& cur`、成员 `ByteBuilder::vec`）按「类型前缀_助记符」补全。
 - 存量里一个名字指几个类型的，按上面的表拆开：`wb`、`cell`、`cur`、`entry`、`info`、`pend`、`spec`、`row`、`font`、`def`。
 

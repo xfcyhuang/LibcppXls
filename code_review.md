@@ -1182,3 +1182,50 @@ struct CaseEntry {
 - README 质量基线的写法约定在存量代码里没有落实的两类：`crypt.cpp` 里 `md5_span` 的两参 span 从 `data()` 构造；`text.cpp` 的 `utf8_push` 用 C 数组作局部缓冲。C 数组的元素变量按元素类型取 `ch_` 前缀，与「`arr_` 只给 `std::array`」的表相比略偏。
 - `cfb.cpp` 与 `ole.cpp` 各有一份同值的 CFB 标记常量（都在匿名命名空间），本票只统一了名字，没有合并定义。
 - 对拍只在基线编排做；另两个编排没有留存改前的可执行文件。
+
+### formula 存量风格（issue #40）
+
+阶段⑤的第二张。`src/formula` 的存量变量名按 `ARCHITECTURE.md`「命名前缀扩展」的前缀表与缩写表改名，命名空间作用域的具名常量统一为 `kCamelCase`，`const` 局部去掉 `k`，类类型变量补花括号初始化。行为不变，以改前改后的等价性比对与函数级反汇编对比代替红灯。本票没有开子代理，两个轴的检查在主上下文里做，记在「自查」。
+
+#### 改前的事实
+
+- 工具沿用 issue #39 的那一套（AST 枚举、干跑改名、clangd 交叉核对、格式同步），从 `work\t28\tools` 复制到 `work\t29\tools`，不入库。模块六个文件 590 处声明：合规 222，不适用 80（具名常量 10、数据成员 52、无名形参 10、lambda 的无名形参 5、结构化绑定的分解声明 3），要改 288——`const` 局部带 `k` 126、只有缩写没有助记符 109、前缀写错 46（`o_`、`int4_`、`int8_`、`kint4_`、`kstr_`）、没有前缀 7。
+- 命名空间作用域的具名常量 10 个，没有一个是 `kCamelCase`，两种写法并存：类型段大写的 `kInt4_prec_*` 八个与 `kArr_funcs`，类型段小写的 `kst_depth_max`。
+- 数据成员 52 个，6 个不符合前缀表：`Node::str`、`Node::int4_prec`、`RpnReader::sp`、`RpnReader::int4_drow`、`RpnReader::int4_dcol`、`RpnReader::result`。
+- 类类型变量没有初始化式的：局部 25 处、成员 2 处（`RpnReader::vec_stack`、`FuncDef::str_name`）。标量局部变量都带初始化式。
+
+#### 做法
+
+- 顺序。先改具名常量：10 个、62 处引用全在模块内，AST 索引一处不漏。重导 AST 之后把六个文件并成一份计划一次落盘，接口单元 `formula.cppm` 的两个形参（`fn_parse_cmp` 的 `ps`、`emit` 的 `out`）与 `parse.cpp`、`emit.cpp` 里的定义随同一次写入改掉。共 294 处声明（变量 288 加数据成员 6）、1222 个 token：`decode.cpp` 208 处 812 个、`parse.cpp` 59 处 276 个、`emit.cpp` 15 处 81 个、`lex.cpp` 7 处 42 个、`func_table.cpp` 3 处 9 个、`formula.cppm` 2 处 2 个。
+- 工具补了一处。AST 索引原先只记数据成员的声明，不记成员访问——`MemberExpr` 在 JSON 里带的是 `referencedMemberDecl` 而不是 `referencedDecl`——issue #39 因此只能单靠 clangd 改成员名。补上之后，6 个成员的改名也进了两个引擎的 token 核对。
+- 干跑。AST 的 token 集合与 clangd 改名的 token 集合相同（各 1222，两边都没有多出的），六个文件 clangd 报错 0 → 0。
+- 人工定名 117 处（含本条末尾两处改取的机械建议）。两个贯穿模块的状态体按用途叫 `rd_state`（`RpnReader&`，46 处形参）与 `ps_state`（`Parser&`，29 处）；装 rgce 字节流的 `OutBytes` 叫 `ob_rgce`。其余按各自的用途：`Tok` 变量 `tok_op`、`tok_ident`、`tok_cur`，`Node` 的只读形参 `node_left` / `node_right`、入栈的 `node_in`、出栈的 `node_top`，`Ast` 局部 `ast_call`、`ast_range`、`ast_ref`、`ast_num`、`ast_str`、`ast_bool`、`ast_err`、`ast_miss`、`ast_right`，`RefField` 的只读形参 `ref_source`、区域的首个引用 `ref_first`、返回值 `ref_out`，`char` 的 `ch_in` 与 `ch_cur`（与 core 一致），`FuncDef` 的 `def_entry`，`DepthScope` 的 `scope_guard`；`kFp`、`kfp` 改 `fp8_v`，`str16` 改 `str16_text`。机械建议被改取两处：`ref_text` 里 `ku4_col` 去掉 `k` 后撞形参 `u4_col`，改 `u4_col_idx`；`emit` 里 `ku4_step` 去掉 `k` 后与同函数里局部结构体的成员 `Frame::u4_step` 同名，改 `u4_step_cur`。
+- 花括号初始化 27 处：局部 25、成员 2。`Parser::vec_toks` 是引用成员，不能带默认成员初始化式，不在此列。模块里没有带实参的圆括号构造。
+- 折行。改名后超过 80 列的行由 4 行变成 39 行。`fmt_sync.py` 以 clang-format 的输出作规范形态采纳 58 块（四个条件同 issue #39）；剩下 10 处 clang-format 没有折回——函数签名 7 处（5 处带 `->` 的换行）与 3 条语句——手工折，其中 `fn_push_str_token` 那一条语句取 clang-format 在等效宽度下的输出。最终剩 2 行超过 80 列，是改动前就超长、本票没有触碰的行（`u16_units_to_utf8` 里的两行）。
+- 手工折行出过一处错，落盘前被 token 比对拦下：`fn_push_str_token` 里 `subspan(rd_state.st_pos, u2_cch)` 被写成 `subspan(rd_state.st_pos)`，少了长度实参，BIFF5 字符串的解码长度会从「本 token 的字符数」变成「RPN 的余量」。还原后改用 clang-format 的折法。折行前后六个文件去掉全部空白后 token 相同。
+
+#### 自查
+
+- token 端到端比对。改前（`HEAD`）与最终形态按 token 比较（去掉全部空白，字符串字面量整体算一个）：差异只有两类——标识符替换 1284 个 token、共 122 对（改名 1222 个加常量 62 个），每一对都在计划里，计划里的 107 个旧名字全部出现；`{}` 插入 27 处。没有别的差异。
+- 分诊终态。590 处声明里 510 处合规，其余 80 处是不适用的那几类；52 个数据成员逐个按前缀表判过，全部合规；命名空间作用域的名字全部是 `kCamelCase`；六个文件里没有 `k…_…` 形态的名字。
+- 格式。新增行没有注释、没有非 ASCII 字节、没有行尾空白，六个文件都是 CRLF、与检出时一致；奇数缩进的新增行都是对齐左括号的续行。
+- 规格轴对照验收项：「模块内变量名符合前缀表」「常量命名统一」「三编排零告警，ctest 全绿」逐条成立；「类类型变量均用花括号初始化」除引用成员外成立；「行为不变」见下一小节。
+- `ARCHITECTURE.md` 差异提示里的两个例子 `kInt4_prec_cmp`、`kArr_funcs` 随本票消失，换成仍然存在的 `kSt_eocd_fixed`、`kSt_max_scan`。
+
+#### 等价性验证
+
+- 行为对拍，三编排各做一遍（改前的可执行文件三份都留存在仓库之外，补上 issue #39 只对拍基线编排的缺口）：每编排 34 项，合计 102 项，99 项逐字节相同——`xls_unit --all` 与 `--list`、示例程序的四份产物、带随机盐的加密产物交叉解密后的四份转储、25 份 CSV 转储、模糊扫描的输入数与切点数；不同的是三个编排各自的 `bench_save`，只有耗时数字不同，遮掉数字后相同。
+- 七条交叉对拍脚本（xlrd、xlwt、openpyxl）配改前与改后的程序各跑一遍：退出码与输出相同。
+- 函数级反汇编对比（规范化地址与相对位移之后逐指令比）。`xls_unit` 基线编排 3035 个函数里 3032 个逐指令相同，硬化 3062 里 3059 个，ASan 4162 里 4158 个。指令级有差异的只有 formula 的 `fn_add_bin`（152 → 153 条）、`fn_add_unary`（142 → 143）、`fn_parse_primary`（1701 → 1701），ASan 编排多一个 `decode_rpn_impl`（239 → 234）：都是 `Ast`、`RpnReader` 这类聚合的花括号初始化「先清零、再默认构造」引起的寄存器分配与清零写入位置的变化，与 issue #39 同一类。解码（`fn_run`、`fn_run_ref` 及各 `fn_read_*`、`fn_push_*`）、发射、词法各函数在三个编排里逐指令相同。基线编排的其余可执行文件：`xls_bench` 683 个全部相同，`xls_bench_xlsx` 976 里 973 个、`xls_csv_dump` 920 里 917 个、`xls_write_demo` 657 里 654 个、`xls_bench_save` 620 里 617 个、`xls_xlsx_write_demo` 365 个全部相同，不同的都是同样那三个函数。
+
+#### 构建
+
+三编排增量构建零告警；最终形态三编排各做一次清空重编（基线 162 步、ASan 162 步、硬化 162 步），零告警；ctest 198/198 全绿 ×3（基线 11.80s / ASan 40.74s / 硬化 12.11s），无消毒器输出。ctest 条目数不变。
+
+#### 范围外发现与未尽事项
+
+- 引用成员不能带默认成员初始化式，`Parser::vec_toks` 是模块里唯一没有初始化式的类类型成员；它在使用处由 `Parser ps_state{*res_toks}` 聚合初始化。
+- `u16_units_to_utf8` 里两行改动前就超过 80 列，本票没有触碰，未折。
+- issue #39 的 AST 索引不记成员访问，本票的工具副本已补；后面三张改名票（issue #41–#43）若涉及数据成员，用 `work\t29\tools` 这一份。
+- 机械保留的弱助记符：`i8_v`、`fp8_v`、`u1_b`（`u1_b` 是数组常量里的布尔字节）。
+- issue #37、#38、#39 的提交都已落盘，issue 仍未关闭、也没有关闭评论。

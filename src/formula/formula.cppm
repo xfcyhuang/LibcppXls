@@ -35,7 +35,7 @@ struct FuncDef {
   std::uint16_t u2_index;
   std::uint16_t u2_min;
   std::uint16_t u2_max;
-  std::string_view str_name;
+  std::string_view str_name{};
 };
 
 auto fn_def(std::uint16_t u2_index) -> const FuncDef*;
@@ -218,9 +218,9 @@ struct Parser {
   bool b_pct_capped{false};
 };
 
-auto fn_parse_cmp(Parser& ps) -> core::Result<std::uint32_t>;
+auto fn_parse_cmp(Parser& ps_state) -> core::Result<std::uint32_t>;
 
 auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
-          core::OutBytes& out) -> core::Result<void>;
+          core::OutBytes& ob_rgce) -> core::Result<void>;
 
 }

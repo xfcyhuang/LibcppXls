@@ -4,7 +4,7 @@ import std;
 
 namespace cppxls::formula {
 
-constexpr std::array kArr_funcs{
+constexpr std::array kArrFuncs{
     FuncDef{0, 0, 30, "COUNT"},       FuncDef{1, 2, 3, "IF"},
     FuncDef{2, 1, 1, "ISNA"},         FuncDef{3, 1, 1, "ISERROR"},
     FuncDef{4, 0, 30, "SUM"},         FuncDef{5, 1, 30, "AVERAGE"},
@@ -129,21 +129,21 @@ constexpr std::array kArr_funcs{
 };
 
 auto fn_def(std::uint16_t u2_index) -> const FuncDef* {
-  const auto it_find{std::lower_bound(
-      kArr_funcs.begin(), kArr_funcs.end(), u2_index,
-      [](const FuncDef& def, std::uint16_t u2_key) {
-        return def.u2_index < u2_key;
-      })};
-  if (it_find == kArr_funcs.end() || it_find->u2_index != u2_index) {
+  const auto p_find{
+      std::lower_bound(kArrFuncs.begin(), kArrFuncs.end(), u2_index,
+                       [](const FuncDef& def_entry, std::uint16_t u2_key) {
+                         return def_entry.u2_index < u2_key;
+                       })};
+  if (p_find == kArrFuncs.end() || p_find->u2_index != u2_index) {
     return nullptr;
   }
-  return &*it_find;
+  return &*p_find;
 }
 
 auto fn_def_name(std::string_view str_name) -> const FuncDef* {
-  for (const FuncDef& def : kArr_funcs) {
-    if (def.str_name == str_name) {
-      return &def;
+  for (const FuncDef& def_entry : kArrFuncs) {
+    if (def_entry.str_name == str_name) {
+      return &def_entry;
     }
   }
   return nullptr;

@@ -9,7 +9,7 @@ namespace {
 
 [[nodiscard]] auto fn_lex_string(std::string_view str_in, std::size_t& st_i)
     -> core::Result<Tok> {
-  std::string str_raw;
+  std::string str_raw{};
   st_i += 1;
   bool b_closed{false};
   while (st_i < str_in.size()) {
@@ -35,22 +35,22 @@ namespace {
 
 [[nodiscard]] auto fn_lex_error(std::string_view str_in, std::size_t& st_i)
     -> core::Result<Tok> {
-  const auto o_code{[&]() -> std::optional<core::CellErr> {
+  const auto opt_code{[&]() -> std::optional<core::CellErr> {
     for (std::uint16_t u2_n{0}; u2_n <= 0x7F; ++u2_n) {
-      const auto o_text{err_text(static_cast<core::CellErr>(u2_n))};
-      if (o_text && str_in.substr(st_i, o_text->size()) == *o_text) {
+      const auto opt_text{err_text(static_cast<core::CellErr>(u2_n))};
+      if (opt_text && str_in.substr(st_i, opt_text->size()) == *opt_text) {
         return static_cast<core::CellErr>(u2_n);
       }
     }
     return std::nullopt;
   }()};
-  if (!o_code) {
+  if (!opt_code) {
     return core::fail(core::ErrorCode::kInvalid,
                       "formula error literal unknown");
   }
-  const auto o_text{err_text(*o_code)};
-  st_i += o_text->size();
-  return Tok{.e_kind = Tok::E::kErr, .e_err = *o_code};
+  const auto opt_text{err_text(*opt_code)};
+  st_i += opt_text->size();
+  return Tok{.e_kind = Tok::E::kErr, .e_err = *opt_code};
 }
 
 [[nodiscard]] auto fn_lex_number(std::string_view str_in, std::size_t& st_i)
@@ -90,22 +90,22 @@ namespace {
 }
 
 auto fn_lex_operator(std::string_view str_in, std::size_t& st_i) -> Tok {
-  const char ch{str_in[st_i]};
-  if (ch == '<' && st_i + 1 < str_in.size() &&
+  const char ch_cur{str_in[st_i]};
+  if (ch_cur == '<' && st_i + 1 < str_in.size() &&
       (str_in[st_i + 1] == '>' || str_in[st_i + 1] == '=')) {
-    Tok tok{.e_kind = Tok::E::kOp,
-            .str_text = std::string{ch} + str_in[st_i + 1]};
+    Tok tok_op{.e_kind = Tok::E::kOp,
+               .str_text = std::string{ch_cur} + str_in[st_i + 1]};
     st_i += 2;
-    return tok;
+    return tok_op;
   }
-  if ((ch == '>' || ch == '<') && st_i + 1 < str_in.size() &&
+  if ((ch_cur == '>' || ch_cur == '<') && st_i + 1 < str_in.size() &&
       str_in[st_i + 1] == '=') {
-    Tok tok{.e_kind = Tok::E::kOp, .str_text = std::string{ch} + "="};
+    Tok tok_op{.e_kind = Tok::E::kOp, .str_text = std::string{ch_cur} + "="};
     st_i += 2;
-    return tok;
+    return tok_op;
   }
-  std::string str_op;
-  str_op.push_back(ch);
+  std::string str_op{};
+  str_op.push_back(ch_cur);
   st_i += 1;
   return Tok{.e_kind = Tok::E::kOp, .str_text = std::move(str_op)};
 }
@@ -138,35 +138,35 @@ auto fn_lex_word(std::string_view str_in, std::size_t& st_i) -> Tok {
 }
 
 auto lex(std::string_view str_in) -> core::Result<std::vector<Tok>> {
-  std::vector<Tok> vec_out;
+  std::vector<Tok> vec_out{};
   std::size_t st_i{0};
   while (st_i < str_in.size()) {
-    const char ch{str_in[st_i]};
-    if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+    const char ch_cur{str_in[st_i]};
+    if (ch_cur == ' ' || ch_cur == '\t' || ch_cur == '\n' || ch_cur == '\r') {
       st_i += 1;
       continue;
     }
-    if (ch == '(') {
+    if (ch_cur == '(') {
       vec_out.push_back(Tok{.e_kind = Tok::E::kLP});
       st_i += 1;
       continue;
     }
-    if (ch == ')') {
+    if (ch_cur == ')') {
       vec_out.push_back(Tok{.e_kind = Tok::E::kRP});
       st_i += 1;
       continue;
     }
-    if (ch == ',') {
+    if (ch_cur == ',') {
       vec_out.push_back(Tok{.e_kind = Tok::E::kComma});
       st_i += 1;
       continue;
     }
-    if (ch == ':') {
+    if (ch_cur == ':') {
       vec_out.push_back(Tok{.e_kind = Tok::E::kColon});
       st_i += 1;
       continue;
     }
-    if (ch == '"') {
+    if (ch_cur == '"') {
       auto res_tok{fn_lex_string(str_in, st_i)};
       if (!res_tok) {
         return std::unexpected{res_tok.error()};
@@ -174,7 +174,7 @@ auto lex(std::string_view str_in) -> core::Result<std::vector<Tok>> {
       vec_out.push_back(std::move(*res_tok));
       continue;
     }
-    if (ch == '#') {
+    if (ch_cur == '#') {
       auto res_tok{fn_lex_error(str_in, st_i)};
       if (!res_tok) {
         return std::unexpected{res_tok.error()};
@@ -182,9 +182,9 @@ auto lex(std::string_view str_in) -> core::Result<std::vector<Tok>> {
       vec_out.push_back(std::move(*res_tok));
       continue;
     }
-    if ((ch >= '0' && ch <= '9') ||
-        (ch == '.' && st_i + 1 < str_in.size() &&
-         str_in[st_i + 1] >= '0' && str_in[st_i + 1] <= '9')) {
+    if ((ch_cur >= '0' && ch_cur <= '9') ||
+        (ch_cur == '.' && st_i + 1 < str_in.size() && str_in[st_i + 1] >= '0' &&
+         str_in[st_i + 1] <= '9')) {
       auto res_tok{fn_lex_number(str_in, st_i)};
       if (!res_tok) {
         return std::unexpected{res_tok.error()};
@@ -192,12 +192,12 @@ auto lex(std::string_view str_in) -> core::Result<std::vector<Tok>> {
       vec_out.push_back(std::move(*res_tok));
       continue;
     }
-    if (std::string_view{"+-*/^&<>=%"}.find(ch) != std::string_view::npos) {
+    if (std::string_view{"+-*/^&<>=%"}.find(ch_cur) != std::string_view::npos) {
       vec_out.push_back(fn_lex_operator(str_in, st_i));
       continue;
     }
-    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_' ||
-        ch == '$') {
+    if ((ch_cur >= 'A' && ch_cur <= 'Z') || (ch_cur >= 'a' && ch_cur <= 'z') ||
+        ch_cur == '_' || ch_cur == '$') {
       vec_out.push_back(fn_lex_word(str_in, st_i));
       continue;
     }
