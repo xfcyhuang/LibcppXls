@@ -28,7 +28,7 @@ DECLS = ("auto case_alpha() -> int;\n"
 
 
 def table(*rows: str) -> str:
-    return "\n".join(("const CaseEntry karr_cases[]{", *rows, "};"))
+    return "\n".join((GEN.TABLE_OPEN, *rows, "};"))
 
 
 GOOD = table(ONE_LINE, TWO_LINE)

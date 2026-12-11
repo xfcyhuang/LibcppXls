@@ -46,7 +46,7 @@ LibcppXls/
 │   ├── formula/           # 模块 `cppxls.formula`，接口单元 formula.cppm：公式：RPN↔A1 文本编解码（读写共用）
 │   └── third_party/       # 第三方开源库（Botan / zlib 两份 vendored 副本）
 ├── Build/                 # 编译生成目录（CMake 构建输出，不入库）
-├── Test/                  # 测试目录（单元测试与基准；夹具头 `args.hpp`、`xml_fixtures.hpp` 保留头文件形态；手工夹具与基准语料生成器是两个测试模块 `cppxls.test.fixture`、`cppxls.test.corpus`，各由接口单元 `fixture.cppm`、`corpus.cppm` 与同名实现单元 `.cpp` 组成，由静态库 `cppxls_test_support` 承载，实现不放头文件；单元测试 `xls_unit` 按被测模块分翻译单元：`unit.cpp` 是用例注册表与运行器，`case_<模块>.cpp` 每个文件放一簇用例及其私有助手，全部用例的原型在 `unit_cases.hpp`，跨文件共用的助手在 `unit_common.hpp` 与 `unit_common.cpp`（`inline namespace detail`）；两个头只放声明，`case_<模块>.cpp` 由 `CMakeLists.txt` 以 `file(GLOB ... CONFIGURE_DEPENDS)` 收集，新增用例文件不必改构建脚本）
+├── Test/                  # 测试目录（单元测试与基准；夹具头 `args.hpp`、`xml_fixtures.hpp` 保留头文件形态；手工夹具与基准语料生成器是两个测试模块 `cppxls.test.fixture`、`cppxls.test.corpus`，各由接口单元 `fixture.cppm`、`corpus.cppm` 与同名实现单元 `.cpp` 组成，由静态库 `cppxls_test_support` 承载，实现不放头文件；单元测试 `xls_unit` 按被测模块分翻译单元：`unit.cpp` 是用例注册表与运行器，`case_<模块>.cpp` 每个文件放一簇用例及其私有助手，全部用例的原型在 `unit_cases.hpp`，跨文件共用的助手在 `unit_common.hpp` 与 `unit_common.cpp`（`inline namespace detail`）；两个头只放声明，`case_<模块>.cpp` 由 `CMakeLists.txt` 以 `file(GLOB ... CONFIGURE_DEPENDS)` 收集，新增用例文件不必改构建脚本；手搭 BIFF 流与 OLE 容器用的记录号、BOF 字段与扇区布局常量集中定义在夹具模块的接口单元里，`kU2Rec*` 一类记录号取自 `core::Record`）
 └── Script/                # 脚本及工具目录（Python 交叉对拍；共享模块 `dump_util.py` 放调用被测程序的样板、转储的 CSV 解析与表头、合并区解析，七个脚本共用，顶层不引入第三方库；`gen_unit_cases.py` 在 CMake 配置阶段从用例注册表取用例名、生成 CTest 逐例清单并校验注册表，`check_unit_cases.py` 是对应的 ctest 条目 `unit_registry`）
 ```
 
@@ -174,6 +174,8 @@ Botan 的类型只作为 `std::unique_ptr` 的模板实参出现，没有变量�
 | `std::array` | `arr_` | |
 | `std::error_code` | `ec_` | |
 | `std::filesystem::path` | `pth_` | |
+| `std::filesystem::directory_entry` | `dentry_` | |
+| `std::expected` | `res_` | 与自定义类型 `Result`、`std::from_chars_result` 同前缀 |
 | `std::from_chars_result`、`std::to_chars_result` | `res_` | 与自定义类型 `Result` 同前缀，是存量的统一写法 |
 | `std::function` | `fn_` | 与 lambda 同前缀 |
 | `std::initializer_list` | `vec_` | |
@@ -187,13 +189,15 @@ Botan 的类型只作为 `std::unique_ptr` 的模板实参出现，没有变量�
 
 **与存量写法的差异**
 
-给改名票用的提示，只列事实；`core`、`ole`（issue #39）、`formula`（issue #40）、`xls`（issue #41）与 `xlsx`（issue #42）五个模块除枚举值的切换（issue #44）之外已按本小节改完，例子取自改完后仍然存在的名字：
+存量里有过、已在 issue #39–#43 改完的几类写法（五个模块与 `Test` 下的 C++ 代码；Python 脚本不在此列），列在这里供评审新代码时对照：
 
-- `const` 局部带 `k`（`kst_paren`、`ku4_pos`）：去掉 `k`。
+- `const` 局部带 `k`：去掉 `k`。
 - `int` 写成 `i_` 或 `int4_` 的改 `i4_`；`double` 写成 `fp_` 的改 `fp8_`；`std::optional` 写成 `o_` 的改 `opt_`。
-- 具名常量的 `karr_cases`、`kt_blk_key_val` 这类下划线写法，以及 `kstReportMax`、`kstSampledCuts` 这类类型段小写的写法，改 `kCamelCase`。
-- 只有缩写、没有助记符的名字（`Workbook& wb`、`XmlCursor& cur`、成员 `ByteBuilder::vec`）按「类型前缀_助记符」补全。
-- 存量里一个名字指几个类型的，按上面的表拆开：`wb`、`cell`、`entry`、`spec`、`row`、`font`。
+- 具名常量的下划线写法与类型段小写的写法，改 `kCamelCase`。
+- 只有缩写、没有助记符的名字，按「类型前缀_助记符」补全。
+- 一个名字指几个类型的，按上面的表拆开。
+
+除枚举值的切换（issue #44）之外，`src` 与 `Test` 下的 C++ 代码已按本小节改完；没有规则的只有模板形参类型的变量。
 
 ## 五、构建工具链
 

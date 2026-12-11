@@ -18,7 +18,7 @@ struct ScanNameCp {
   bool b_char{false};
 };
 
-inline constexpr std::array<ScanNameCp, 62> karr_scan_name_cp{{
+inline constexpr std::array<ScanNameCp, 62> kArrScanNameCp{{
     {0x01, false, false},     {0x2D, false, true},
     {0x2E, false, true},      {0x30, false, true},
     {0x39, false, true},      {0x41, true, true},
@@ -52,7 +52,7 @@ inline constexpr std::array<ScanNameCp, 62> karr_scan_name_cp{{
     {0xF0000, false, false},  {0x10FFFF, false, false},
 }};
 
-inline constexpr std::array<std::string_view, 17> karr_scan_name_bad{
+inline constexpr std::array<std::string_view, 17> kArrScanNameBad{
     "\x80",             "r\x80",           "\xBF",
     "\xC3",             "r\xC3",           "\xC2",
     "a\xC2",            "\xC0\x80",        "r\xC0\xAF",
@@ -60,11 +60,11 @@ inline constexpr std::array<std::string_view, 17> karr_scan_name_bad{
     "\xF0\x8F\xBF\xBF", "\xF4\x90\x80\x80", "\xF5\x80\x80\x80",
     "\xC3" "a",         "\xFE"};
 
-inline constexpr std::array<std::string_view, 6> karr_scan_cdata_bad{
+inline constexpr std::array<std::string_view, 6> kArrScanCdataBad{
     "\x80", "\xC3", "\xC0\x80", "\xE0\x80\x80", "\xED\xA0\x80",
     "\xF0\x8F\xBF\xBF"};
 
-inline constexpr std::array<ScanRow, 18> karr_scan_text_rows{{
+inline constexpr std::array<ScanRow, 18> kArrScanTextRows{{
     {"text-ref-cr-dec", "<r>a&#13;b</r>", true, "[r]{a\\x0db}[/r]"},
     {"text-ref-cr-hex", "<r>a&#xD;b</r>", true, "[r]{a\\x0db}[/r]"},
     {"text-ref-crlf", "<r>a&#13;&#10;b</r>", true, "[r]{a\\x0d\\x0ab}[/r]"},
@@ -91,7 +91,7 @@ inline constexpr std::array<ScanRow, 18> karr_scan_text_rows{{
      "[r][a]{x\\x0dy}[/a][b]{\\x0d}[/b][/r]"},
 }};
 
-inline constexpr std::array<ScanRow, 16> karr_scan_attr_rows{{
+inline constexpr std::array<ScanRow, 16> kArrScanAttrRows{{
     {"attr-crlf", "<r a=\"x\r\ny\"/>", true, "[r a=\"x y\"/]"},
     {"attr-cr", "<r a=\"x\ry\"/>", true, "[r a=\"x y\"/]"},
     {"attr-lf", "<r a=\"x\ny\"/>", true, "[r a=\"x y\"/]"},
@@ -115,7 +115,7 @@ inline constexpr std::array<ScanRow, 16> karr_scan_attr_rows{{
     {"attr-all-ws", "<r a=\" \r\n\t\"/>", true, "[r a=\"   \"/]"},
 }};
 
-inline constexpr std::array<ScanRow, 5> karr_scan_name_rows{{
+inline constexpr std::array<ScanRow, 5> kArrScanNameRows{{
     {"name-latin", "<\xC3\xA9>\xC3\xA9</\xC3\xA9>", true,
      "[\\xc3\\xa9]{\\xc3\\xa9}[/\\xc3\\xa9]"},
     {"name-colon", "<:a b:c=\"1\" x:d=\"2\"/>", true,
@@ -134,7 +134,7 @@ struct ScanLookup {
   std::string_view str_want{};
 };
 
-inline constexpr auto karr_surface_bad_utf8{std::to_array<std::string_view>({
+inline constexpr auto kArrSurfaceBadUtf8{std::to_array<std::string_view>({
     "\x80",                 "\xC3",
     "\xC0\x80",             "\xE0\x80\x80",
     "\xED\xA0\x80",         "\xF0\x8F\xBF\xBF",
@@ -144,7 +144,7 @@ inline constexpr auto karr_surface_bad_utf8{std::to_array<std::string_view>({
     "\xEF\xBF",             "\xC3" "a",
 })};
 
-inline constexpr auto karr_surface_text_rows{std::to_array<ScanRow>({
+inline constexpr auto kArrSurfaceTextRows{std::to_array<ScanRow>({
     {"text-fffe-ref", "<r>a&#xFFFE;b</r>", false, ""},
     {"text-ffff-ref", "<r>a&#xFFFF;b</r>", false, ""},
     {"text-fffe-dec-ref", "<r>a&#65534;b</r>", false, ""},
@@ -172,7 +172,7 @@ inline constexpr auto karr_surface_text_rows{std::to_array<ScanRow>({
     {"text-ctrl-then-cdata", "<r>\x01" "<![CDATA[x]]></r>", false, ""},
 })};
 
-inline constexpr auto karr_surface_attr_rows{std::to_array<ScanRow>({
+inline constexpr auto kArrSurfaceAttrRows{std::to_array<ScanRow>({
     {"attr-fffe-ref", "<r a=\"&#xFFFE;\"/>", false, ""},
     {"attr-ffff-ref", "<r a=\"&#xFFFF;\"/>", false, ""},
     {"attr-fffe-dec-ref", "<r a=\"&#65535;\"/>", false, ""},
@@ -197,7 +197,7 @@ inline constexpr auto karr_surface_attr_rows{std::to_array<ScanRow>({
     {"attr-ctrl-second-attr", "<r a=\"\x01" "\" b=\"ok\"/>", false, ""},
 })};
 
-inline constexpr auto karr_surface_ref_rows{std::to_array<ScanRow>({
+inline constexpr auto kArrSurfaceRefRows{std::to_array<ScanRow>({
     {"ref-upper-x", "<r>a&#X41;b</r>", false, ""},
     {"ref-zeros-9", "<r>&#000000065;</r>", true, "[r]{A}[/r]"},
     {"ref-zeros-17", "<r>&#000000000000065;</r>", true, "[r]{A}[/r]"},
@@ -235,7 +235,7 @@ inline constexpr auto karr_surface_ref_rows{std::to_array<ScanRow>({
      "[r]{&lt;&#65;}[/r]"},
 })};
 
-inline constexpr auto karr_surface_comment_rows{std::to_array<ScanRow>({
+inline constexpr auto kArrSurfaceCommentRows{std::to_array<ScanRow>({
     {"comment-double-dash", "<r><!-- a--b --></r>", false, ""},
     {"comment-dashes-only", "<r><!-- -- --></r>", false, ""},
     {"comment-triple-dash", "<r><!--a---></r>", false, ""},
@@ -268,7 +268,7 @@ inline constexpr auto karr_surface_comment_rows{std::to_array<ScanRow>({
      "[r][t/][/r]"},
 })};
 
-inline constexpr auto karr_surface_decl_rows{std::to_array<ScanRow>({
+inline constexpr auto kArrSurfaceDeclRows{std::to_array<ScanRow>({
     {"decl-1-0", "<?xml version=\"1.0\"?><r/>", true, "[r/]"},
     {"decl-1-1", "<?xml version=\"1.1\"?><r/>", true, "[r/]"},
     {"decl-1-23", "<?xml version=\"1.23\"?><r/>", true, "[r/]"},
@@ -361,7 +361,7 @@ inline constexpr auto karr_surface_decl_rows{std::to_array<ScanRow>({
      true, "[r a=\"1\"]{\\x0a}[a/]{\\x0a}[/r]"},
 })};
 
-inline constexpr auto karr_surface_pi_rows{std::to_array<ScanRow>({
+inline constexpr auto kArrSurfacePiRows{std::to_array<ScanRow>({
     {"pi-ok", "<r><?pi x?><t/></r>", true, "[r][t/][/r]"},
     {"pi-empty", "<r><?pi?></r>", true, "[r][/r]"},
     {"pi-space-only", "<r><?pi ?></r>", true, "[r][/r]"},
@@ -394,7 +394,7 @@ inline constexpr auto karr_surface_pi_rows{std::to_array<ScanRow>({
     {"pi-only-doc", "<?pi x?>", false, ""},
 })};
 
-inline constexpr auto karr_surface_misc_rows{std::to_array<ScanRow>({
+inline constexpr auto kArrSurfaceMiscRows{std::to_array<ScanRow>({
     {"post-root-comment", "<r/><!-- after -->", true, "[r/]"},
     {"post-root-pi", "<r/><?pi x?>", true, "[r/]"},
     {"post-root-misc", "<r/><!--a-->\n <?p q?> \t<!--b--><?x?>  ", true,
@@ -424,11 +424,12 @@ inline constexpr auto karr_surface_misc_rows{std::to_array<ScanRow>({
     {"preroot-doctype", "<!DOCTYPE r><r/>", false, ""},
 })};
 
-inline constexpr auto karr_surface_attr_syntax_rows{std::to_array<ScanRow>({
+inline constexpr auto kArrSurfaceAttrSyntaxRows{std::to_array<ScanRow>({
     {"attr-no-space-between", "<r a=\"1\"b=\"2\"/>", false, ""},
     {"attr-space-eq", "<r a = \"1\" b='2'/>", true, "[r a=\"1\" b=\"2\"/]"},
     {"attr-space-before-close", "<r a=\"1\" />", true, "[r a=\"1\"/]"},
-    {"attr-cr-between", "<r a=\"1\"\r\nb=\"2\"/>", true, "[r a=\"1\" b=\"2\"/]"},
+    {"attr-cr-between", "<r a=\"1\"\r\nb=\"2\"/>", true,
+     "[r a=\"1\" b=\"2\"/]"},
     {"attr-gt-in-value", "<r a=\">\"/>", true, "[r a=\">\"/]"},
     {"attr-lt-in-value", "<r a=\"<\"/>", false, ""},
     {"attr-no-eq", "<r a=\"1\" b/>", false, ""},
@@ -442,7 +443,7 @@ inline constexpr auto karr_surface_attr_syntax_rows{std::to_array<ScanRow>({
     {"bang-unknown", "<!FOO><r/>", false, ""},
 })};
 
-inline constexpr auto karr_surface_name_rows{std::to_array<ScanRow>({
+inline constexpr auto kArrSurfaceNameRows{std::to_array<ScanRow>({
     {"name-colon-start", "<:a/>", true, "[:a/]"},
     {"name-colon-pair", "<:a></:a>", true, "[:a][/:a]"},
     {"name-colon-double", "<a:b:c/>", true, "[a:b:c/]"},
@@ -483,7 +484,7 @@ inline constexpr auto karr_surface_name_rows{std::to_array<ScanRow>({
      "[r xmlns:x=\"u\"][t]{text}[/t][/r]"},
 })};
 
-inline constexpr auto karr_surface_lookup_rows{std::to_array<ScanLookup>({
+inline constexpr auto kArrSurfaceLookupRows{std::to_array<ScanLookup>({
     {"<r xmlns:p=\"u\" p:a=\"1\" q:b=\"2\" b=\"3\"/>", "a", "1"},
     {"<r xmlns:p=\"u\" p:a=\"1\" q:b=\"2\" b=\"3\"/>", "b", "3"},
     {"<r xmlns:p=\"u\" p:a=\"1\" q:b=\"2\" b=\"3\"/>", "q:b", "2"},
@@ -518,7 +519,7 @@ inline constexpr auto karr_surface_lookup_rows{std::to_array<ScanLookup>({
     {"<r a=\"x&amp;y\"/>", "a", "x&y"},
 })};
 
-inline constexpr std::array<ScanRow, 27> karr_gate_rows{{
+inline constexpr std::array<ScanRow, 27> kArrGateRows{{
     {"doctype", "<!DOCTYPE r><r/>", false, ""},
     {"dup-attr", "<r a=\"1\" a=\"2\"/>", false, ""},
     {"cdata-close", "<r>a]]>b</r>", false, ""},
@@ -552,24 +553,24 @@ inline constexpr std::array<ScanRow, 27> karr_gate_rows{{
     {"attr-no-space", "<r a=\"1\"b=\"2\"/>", false, ""},
 }};
 
-inline constexpr std::string_view kstr_gate_eol{"<r t=\"x\ty\">a\r\nb\rc</r>"};
+inline constexpr std::string_view kStrGateEol{"<r t=\"x\ty\">a\r\nb\rc</r>"};
 
-inline constexpr std::string_view kstr_conf_sst{
+inline constexpr std::string_view kStrConfSst{
     "<si><t>a&#13;b</t></si><si><t>c\r\nd</t></si>"};
-inline constexpr std::string_view kstr_conf_styles{
+inline constexpr std::string_view kStrConfStyles{
     "<numFmts count=\"2\"><numFmt numFmtId=\"164\" formatCode=\"a\r\nb\"/>"
     "<numFmt numFmtId=\"165\" formatCode=\"c&#13;d\"/></numFmts>"
     "<cellXfs count=\"1\"><xf numFmtId=\"164\" fontId=\"0\"/></cellXfs>"};
-inline constexpr std::string_view kstr_conf_sheet{
+inline constexpr std::string_view kStrConfSheet{
     "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c>"
     "<c r=\"B1\" t=\"s\"><v>1</v></c></row></sheetData>"};
 
-inline constexpr std::array<std::size_t, 3> karr_surface_name_len{1024, 1025,
+inline constexpr std::array<std::size_t, 3> kArrSurfaceNameLen{1024, 1025,
                                                                   50000};
-inline constexpr std::size_t kst_surface_name_over{50001};
+inline constexpr std::size_t kStSurfaceNameOver{50001};
 
 [[nodiscard]] inline auto fn_scan_utf8(std::uint32_t u4_cp) -> std::string {
-  std::string str_out;
+  std::string str_out{};
   cppxls::core::utf8_push(str_out, u4_cp);
   return str_out;
 }

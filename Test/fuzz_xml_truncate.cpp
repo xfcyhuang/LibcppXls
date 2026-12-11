@@ -17,34 +17,34 @@ using cppxls::test::ScanLookup;
 using cppxls::test::ScanNameCp;
 using cppxls::test::ScanRow;
 using cppxls::test::fn_scan_utf8;
-using cppxls::test::karr_gate_rows;
-using cppxls::test::karr_scan_attr_rows;
-using cppxls::test::karr_scan_cdata_bad;
-using cppxls::test::karr_scan_name_bad;
-using cppxls::test::karr_scan_name_cp;
-using cppxls::test::karr_scan_name_rows;
-using cppxls::test::karr_scan_text_rows;
-using cppxls::test::karr_surface_attr_rows;
-using cppxls::test::karr_surface_attr_syntax_rows;
-using cppxls::test::karr_surface_bad_utf8;
-using cppxls::test::karr_surface_comment_rows;
-using cppxls::test::karr_surface_decl_rows;
-using cppxls::test::karr_surface_lookup_rows;
-using cppxls::test::karr_surface_misc_rows;
-using cppxls::test::karr_surface_name_len;
-using cppxls::test::karr_surface_name_rows;
-using cppxls::test::karr_surface_pi_rows;
-using cppxls::test::karr_surface_ref_rows;
-using cppxls::test::karr_surface_text_rows;
-using cppxls::test::kst_surface_name_over;
-using cppxls::test::kstr_conf_sheet;
-using cppxls::test::kstr_conf_sst;
-using cppxls::test::kstr_conf_styles;
-using cppxls::test::kstr_gate_eol;
+using cppxls::test::kArrGateRows;
+using cppxls::test::kArrScanAttrRows;
+using cppxls::test::kArrScanCdataBad;
+using cppxls::test::kArrScanNameBad;
+using cppxls::test::kArrScanNameCp;
+using cppxls::test::kArrScanNameRows;
+using cppxls::test::kArrScanTextRows;
+using cppxls::test::kArrSurfaceAttrRows;
+using cppxls::test::kArrSurfaceAttrSyntaxRows;
+using cppxls::test::kArrSurfaceBadUtf8;
+using cppxls::test::kArrSurfaceCommentRows;
+using cppxls::test::kArrSurfaceDeclRows;
+using cppxls::test::kArrSurfaceLookupRows;
+using cppxls::test::kArrSurfaceMiscRows;
+using cppxls::test::kArrSurfaceNameLen;
+using cppxls::test::kArrSurfaceNameRows;
+using cppxls::test::kArrSurfacePiRows;
+using cppxls::test::kArrSurfaceRefRows;
+using cppxls::test::kArrSurfaceTextRows;
+using cppxls::test::kStSurfaceNameOver;
+using cppxls::test::kStrConfSheet;
+using cppxls::test::kStrConfSst;
+using cppxls::test::kStrConfStyles;
+using cppxls::test::kStrGateEol;
 
 constexpr std::size_t kStHeadExhaustive{4096};
-constexpr std::size_t kstSampledCuts{384};
-constexpr std::size_t kstReportMax{20};
+constexpr std::size_t kStSampledCuts{384};
+constexpr std::size_t kStReportMax{20};
 
 struct FuzzInput {
   std::string str_name{};
@@ -66,72 +66,79 @@ struct ScanOutcome {
 
 [[nodiscard]] auto fn_scan_prefix(std::span<const std::byte> sp_cut)
     -> ScanOutcome {
-  ScanOutcome out;
+  ScanOutcome outcome_out{};
   auto res_cur{cppxls::core::xml_open(sp_cut)};
   if (!res_cur) {
-    out.e_code = res_cur.error().e_code;
-    return out;
+    outcome_out.e_code = res_cur.error().e_code;
+    return outcome_out;
   }
-  XmlCursor& cur{*res_cur};
+  XmlCursor& cur_scan{*res_cur};
   std::size_t st_events{0};
   while (true) {
-    const auto res_kind{cppxls::core::xml_next(cur)};
+    const auto res_kind{cppxls::core::xml_next(cur_scan)};
     if (!res_kind) {
-      out.e_code = res_kind.error().e_code;
-      return out;
+      outcome_out.e_code = res_kind.error().e_code;
+      return outcome_out;
     }
     if (*res_kind == XmlKind::eEnd) {
-      return out;
+      return outcome_out;
     }
     if (st_events >= sp_cut.size()) {
-      out.b_stuck = true;
-      return out;
+      outcome_out.b_stuck = true;
+      return outcome_out;
     }
     st_events += 1;
-    const auto pick{cppxls::core::xml_attr_pick3(cur, "r", "t", "s")};
-    const auto opt_attr{cppxls::core::xml_attr(cur, "t")};
-    const auto opt_view{cppxls::core::xml_attr_view(cur, "s")};
-    out.st_sink += cppxls::core::xml_local_name(cur).size();
-    out.st_sink += cppxls::core::xml_value(cur).size();
-    out.st_sink += static_cast<std::size_t>(cppxls::core::xml_depth(cur));
-    out.st_sink += static_cast<std::size_t>(cppxls::core::xml_empty(cur));
-    out.st_sink += static_cast<std::size_t>(cppxls::core::xml_had_error(cur));
-    out.st_sink += pick.opt_a ? pick.opt_a->size() : std::size_t{0};
-    out.st_sink += pick.opt_b ? pick.opt_b->size() : std::size_t{0};
-    out.st_sink += pick.opt_c ? pick.opt_c->size() : std::size_t{0};
-    out.st_sink += opt_attr ? opt_attr->size() : std::size_t{0};
-    out.st_sink += opt_view ? opt_view->size() : std::size_t{0};
+    const auto pick_attr{cppxls::core::xml_attr_pick3(cur_scan, "r", "t", "s")};
+    const auto opt_attr{cppxls::core::xml_attr(cur_scan, "t")};
+    const auto opt_view{cppxls::core::xml_attr_view(cur_scan, "s")};
+    outcome_out.st_sink += cppxls::core::xml_local_name(cur_scan).size();
+    outcome_out.st_sink += cppxls::core::xml_value(cur_scan).size();
+    outcome_out.st_sink +=
+        static_cast<std::size_t>(cppxls::core::xml_depth(cur_scan));
+    outcome_out.st_sink +=
+        static_cast<std::size_t>(cppxls::core::xml_empty(cur_scan));
+    outcome_out.st_sink +=
+        static_cast<std::size_t>(cppxls::core::xml_had_error(cur_scan));
+    outcome_out.st_sink +=
+        pick_attr.opt_a ? pick_attr.opt_a->size() : std::size_t{0};
+    outcome_out.st_sink +=
+        pick_attr.opt_b ? pick_attr.opt_b->size() : std::size_t{0};
+    outcome_out.st_sink +=
+        pick_attr.opt_c ? pick_attr.opt_c->size() : std::size_t{0};
+    outcome_out.st_sink += opt_attr ? opt_attr->size() : std::size_t{0};
+    outcome_out.st_sink += opt_view ? opt_view->size() : std::size_t{0};
   }
 }
 
 [[nodiscard]] auto fn_corpus_inputs() -> std::vector<FuzzInput> {
-  std::vector<FuzzInput> vec_out;
+  std::vector<FuzzInput> vec_out{};
   constexpr std::array<std::pair<CorpusShape, std::string_view>, 4>
-      karr_shapes{{
+      arr_shapes{{
           {CorpusShape::eDense, "dense"},
           {CorpusShape::eSst, "sst"},
           {CorpusShape::eSparse, "sparse"},
           {CorpusShape::eRich, "rich"},
       }};
-  for (const auto& [e_shape, str_shape] : karr_shapes) {
-    const CorpusParams params{
+  for (const auto& [e_shape, str_shape] : arr_shapes) {
+    const CorpusParams params_cur{
         cppxls::test::corpus_params(e_shape, CorpusScale::eS, true)};
     auto res_zf{cppxls::xlsx::zip_open_owned(
-        cppxls::test::make_corpus_xlsx(e_shape, params))};
+        cppxls::test::make_corpus_xlsx(e_shape, params_cur))};
     if (!res_zf) {
       std::println("fuzz: corpus {} zip open failed: {}", str_shape,
                    res_zf.error().str_message);
       return {};
     }
-    for (const cppxls::xlsx::ZipEntry& entry : res_zf->vec_entries) {
-      auto res_part{cppxls::xlsx::zip_read(*res_zf, entry)};
+    for (const cppxls::xlsx::ZipEntry& entry_cur : res_zf->vec_entries) {
+      auto res_part{cppxls::xlsx::zip_read(*res_zf, entry_cur)};
       if (!res_part) {
         std::println("fuzz: corpus {} part {} read failed: {}", str_shape,
-                     entry.str_name, res_part.error().str_message);
+                     entry_cur.str_name, res_part.error().str_message);
         return {};
       }
-      vec_out.push_back(FuzzInput{std::string{str_shape} + ":" + entry.str_name,
-                                  std::move(*res_part), true});
+      vec_out.push_back(
+          FuzzInput{std::string{str_shape} + ":" + entry_cur.str_name,
+                    std::move(*res_part), true});
     }
   }
   return vec_out;
@@ -143,26 +150,26 @@ auto fn_fixture_inputs(std::vector<FuzzInput>& vec_out) -> void {
     vec_out.push_back(
         FuzzInput{std::string{str_label}, fn_bytes(str_xml), false});
   };
-  const auto fn_add_rows = [&fn_add](const auto& vec_rows) {
-    for (const ScanRow& row : vec_rows) {
-      fn_add(row.str_label, row.str_xml);
+  const auto fn_add_rows = [&fn_add](const auto& arr_rows) {
+    for (const ScanRow& srow_cur : arr_rows) {
+      fn_add(srow_cur.str_label, srow_cur.str_xml);
     }
   };
-  for (const ScanRow& row : karr_gate_rows) {
-    fn_add(row.str_label, row.str_xml);
+  for (const ScanRow& srow_cur : kArrGateRows) {
+    fn_add(srow_cur.str_label, srow_cur.str_xml);
   }
-  fn_add("gate-eol", kstr_gate_eol);
-  fn_add("conf-sst", kstr_conf_sst);
-  fn_add("conf-styles", kstr_conf_styles);
-  fn_add("conf-sheet", kstr_conf_sheet);
-  for (const ScanNameCp& cp : karr_scan_name_cp) {
-    const std::string str_name{fn_scan_utf8(cp.u4_cp)};
+  fn_add("gate-eol", kStrGateEol);
+  fn_add("conf-sst", kStrConfSst);
+  fn_add("conf-styles", kStrConfStyles);
+  fn_add("conf-sheet", kStrConfSheet);
+  for (const ScanNameCp& namecp_cp : kArrScanNameCp) {
+    const std::string str_name{fn_scan_utf8(namecp_cp.u4_cp)};
     fn_add("name-cp-elem-start", "<" + str_name + "/>");
     fn_add("name-cp-elem-char", "<r" + str_name + "/>");
     fn_add("name-cp-attr-start", "<r " + str_name + "=\"1\"/>");
     fn_add("name-cp-attr-char", "<r a" + str_name + "=\"1\"/>");
   }
-  for (const std::string_view str_bad : karr_scan_name_bad) {
+  for (const std::string_view str_bad : kArrScanNameBad) {
     const std::string str_bad_s{str_bad};
     fn_add("name-bad-utf8-elem", "<" + str_bad_s + "/>");
     fn_add("name-bad-utf8-attr", "<r " + str_bad_s + "=\"1\"/>");
@@ -173,30 +180,29 @@ auto fn_fixture_inputs(std::vector<FuzzInput>& vec_out) -> void {
   for (std::uint32_t u4_cp{0}; u4_cp <= 0x20; ++u4_cp) {
     fn_add("cdata-cp", fn_cdata_doc(fn_scan_utf8(u4_cp)));
   }
-  for (const std::string_view str_bad : karr_scan_cdata_bad) {
+  for (const std::string_view str_bad : kArrScanCdataBad) {
     fn_add("cdata-bad-utf8", fn_cdata_doc(str_bad));
   }
-  for (const std::uint32_t ku4_cp :
-       {0x7F, 0xB7, 0xFDD0, 0xFFFD, 0x10000, 0x10FFFF, 0xFFFE, 0xFFFF,
-        0x110000}) {
-    fn_add("cdata-cp-edge", fn_cdata_doc(fn_scan_utf8(ku4_cp)));
+  for (const std::uint32_t u4_cp : {0x7F, 0xB7, 0xFDD0, 0xFFFD, 0x10000,
+                                    0x10FFFF, 0xFFFE, 0xFFFF, 0x110000}) {
+    fn_add("cdata-cp-edge", fn_cdata_doc(fn_scan_utf8(u4_cp)));
   }
-  fn_add_rows(karr_scan_name_rows);
-  fn_add_rows(karr_scan_text_rows);
-  fn_add_rows(karr_scan_attr_rows);
-  fn_add_rows(karr_surface_text_rows);
-  fn_add_rows(karr_surface_attr_rows);
-  fn_add_rows(karr_surface_ref_rows);
-  fn_add_rows(karr_surface_comment_rows);
-  fn_add_rows(karr_surface_decl_rows);
-  fn_add_rows(karr_surface_pi_rows);
-  fn_add_rows(karr_surface_misc_rows);
-  fn_add_rows(karr_surface_attr_syntax_rows);
-  fn_add_rows(karr_surface_name_rows);
-  for (const ScanLookup& look : karr_surface_lookup_rows) {
-    fn_add("lookup", look.str_xml);
+  fn_add_rows(kArrScanNameRows);
+  fn_add_rows(kArrScanTextRows);
+  fn_add_rows(kArrScanAttrRows);
+  fn_add_rows(kArrSurfaceTextRows);
+  fn_add_rows(kArrSurfaceAttrRows);
+  fn_add_rows(kArrSurfaceRefRows);
+  fn_add_rows(kArrSurfaceCommentRows);
+  fn_add_rows(kArrSurfaceDeclRows);
+  fn_add_rows(kArrSurfacePiRows);
+  fn_add_rows(kArrSurfaceMiscRows);
+  fn_add_rows(kArrSurfaceAttrSyntaxRows);
+  fn_add_rows(kArrSurfaceNameRows);
+  for (const ScanLookup& lookup_cur : kArrSurfaceLookupRows) {
+    fn_add("lookup", lookup_cur.str_xml);
   }
-  for (const std::string_view str_bad : karr_surface_bad_utf8) {
+  for (const std::string_view str_bad : kArrSurfaceBadUtf8) {
     const std::string str_bad_s{str_bad};
     fn_add("text-bad-utf8", "<r>a" + str_bad_s + "b</r>");
     fn_add("attr-bad-utf8", "<r a=\"a" + str_bad_s + "b\"/>");
@@ -212,13 +218,13 @@ auto fn_fixture_inputs(std::vector<FuzzInput>& vec_out) -> void {
     fn_add("long-name-pair", "<" + str_name + "></" + str_name + ">");
     fn_add("long-name-pi", "<r><?" + str_name + " x?><t/></r>");
   };
-  for (const std::size_t kst_len : karr_surface_name_len) {
+  for (const std::size_t st_len : kArrSurfaceNameLen) {
     std::string str_name{};
-    str_name.assign(kst_len, 'a');
+    str_name.assign(st_len, 'a');
     fn_add_long_name(str_name);
   }
   std::string str_name{};
-  str_name.assign(kst_surface_name_over, 'a');
+  str_name.assign(kStSurfaceNameOver, 'a');
   fn_add_long_name(str_name);
 }
 
@@ -229,7 +235,7 @@ auto main() -> int {
   if (vec_inputs.empty()) {
     return 1;
   }
-  const std::size_t kst_corpus_inputs{vec_inputs.size()};
+  const std::size_t st_corpus_inputs{vec_inputs.size()};
   fn_fixture_inputs(vec_inputs);
   std::size_t st_cuts{0};
   std::size_t st_ok{0};
@@ -237,59 +243,60 @@ auto main() -> int {
   std::size_t st_bad{0};
   std::size_t st_sink{0};
   std::size_t st_sampled{0};
-  for (const FuzzInput& in : vec_inputs) {
-    const std::size_t kst_size{in.vec_data.size()};
-    const std::span sp_full{in.vec_data};
-    const std::size_t kst_head{std::min(kst_size, kStHeadExhaustive)};
-    const std::size_t kst_stride{
-        kst_size > kst_head ? (kst_size - kst_head) / kstSampledCuts + 1
-                            : std::size_t{1}};
-    if (kst_size > kst_head) {
+  for (const FuzzInput& input_cur : vec_inputs) {
+    const std::size_t st_size{input_cur.vec_data.size()};
+    const std::span sp_full{input_cur.vec_data};
+    const std::size_t st_head{std::min(st_size, kStHeadExhaustive)};
+    const std::size_t st_stride{st_size > st_head
+                                    ? (st_size - st_head) / kStSampledCuts + 1
+                                    : std::size_t{1}};
+    if (st_size > st_head) {
       st_sampled += 1;
     }
     std::size_t st_cut{0};
     while (true) {
-      const ScanOutcome out{fn_scan_prefix(sp_full.first(st_cut))};
-      const bool b_bad{out.b_stuck ||
-                       (out.e_code != ErrorCode::kOk &&
-                        out.e_code != ErrorCode::kParse)};
+      const ScanOutcome outcome_out{fn_scan_prefix(sp_full.first(st_cut))};
+      const bool b_bad{outcome_out.b_stuck ||
+                       (outcome_out.e_code != ErrorCode::kOk &&
+                        outcome_out.e_code != ErrorCode::kParse)};
       st_cuts += 1;
-      st_sink += out.st_sink;
+      st_sink += outcome_out.st_sink;
       if (b_bad) {
         st_bad += 1;
-        if (st_bad <= kstReportMax) {
-          std::println(std::cerr, "fuzz: {} cut {}/{}: {}", in.str_name,
-                       st_cut, kst_size,
-                       out.b_stuck ? std::string_view{"no progress"}
-                                   : cppxls::core::error_text(out.e_code));
+        if (st_bad <= kStReportMax) {
+          std::println(std::cerr, "fuzz: {} cut {}/{}: {}", input_cur.str_name,
+                       st_cut, st_size,
+                       outcome_out.b_stuck
+                           ? std::string_view{"no progress"}
+                           : cppxls::core::error_text(outcome_out.e_code));
         }
-      } else if (out.e_code == ErrorCode::kOk) {
+      } else if (outcome_out.e_code == ErrorCode::kOk) {
         st_ok += 1;
       } else {
         st_parse += 1;
       }
-      if (st_cut == kst_size) {
-        if (in.b_full_ok && out.e_code != ErrorCode::kOk) {
+      if (st_cut == st_size) {
+        if (input_cur.b_full_ok && outcome_out.e_code != ErrorCode::kOk) {
           st_bad += 1;
-          if (st_bad <= kstReportMax) {
+          if (st_bad <= kStReportMax) {
             std::println(std::cerr, "fuzz: {} untruncated rejected: {}",
-                         in.str_name, cppxls::core::error_text(out.e_code));
+                         input_cur.str_name,
+                         cppxls::core::error_text(outcome_out.e_code));
           }
         }
         break;
       }
-      if (st_cut < kst_head) {
+      if (st_cut < st_head) {
         st_cut += 1;
       } else {
-        st_cut = std::min(st_cut + kst_stride, kst_size);
+        st_cut = std::min(st_cut + st_stride, st_size);
       }
     }
   }
   std::println(
       "xml truncation fuzz: inputs {} (corpus parts {} / fixtures {} / sampled"
       " {}), cuts {}, ok {} / kParse {} / failed {}, accessor sink {}",
-      vec_inputs.size(), kst_corpus_inputs,
-      vec_inputs.size() - kst_corpus_inputs, st_sampled, st_cuts, st_ok,
-      st_parse, st_bad, st_sink);
+      vec_inputs.size(), st_corpus_inputs, vec_inputs.size() - st_corpus_inputs,
+      st_sampled, st_cuts, st_ok, st_parse, st_bad, st_sink);
   return st_bad == 0 ? 0 : 1;
 }

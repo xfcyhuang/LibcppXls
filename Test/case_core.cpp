@@ -6,30 +6,30 @@ import cppxls.core;
 namespace cppxls::test::unit {
 
 auto case_fs_atomic_write() -> int {
-  const std::filesystem::path pth{"fs_atomic_case.tmp"};
+  const std::filesystem::path pth_tmp{"fs_atomic_case.tmp"};
   std::error_code ec_remove{};
-  std::filesystem::remove(pth, ec_remove);
+  std::filesystem::remove(pth_tmp, ec_remove);
   const std::vector<std::byte> vec_a{std::byte{1}, std::byte{2}};
-  auto res_a{cppxls::core::write_file_bytes(pth, vec_a)};
+  auto res_a{cppxls::core::write_file_bytes(pth_tmp, vec_a)};
   if (!res_a) {
     std::println("first write failed: {}", res_a.error().str_message);
     return 1;
   }
   const std::vector<std::byte> vec_b{std::byte{9}};
-  auto res_b{cppxls::core::write_file_bytes(pth, vec_b)};
+  auto res_b{cppxls::core::write_file_bytes(pth_tmp, vec_b)};
   if (!res_b) {
     std::println("overwrite failed: {}", res_b.error().str_message);
     return 1;
   }
-  const auto res_read{cppxls::core::read_file_bytes(pth)};
+  const auto res_read{cppxls::core::read_file_bytes(pth_tmp)};
   if (!res_read || *res_read != vec_b) {
     std::println("replaced content wrong");
     return 1;
   }
-  std::filesystem::remove(pth, ec_remove);
+  std::filesystem::remove(pth_tmp, ec_remove);
   std::filesystem::directory_iterator it_dir{"."};
-  for (const auto& entry : it_dir) {
-    const std::string str_name{entry.path().filename().string()};
+  for (const auto& dentry_cur : it_dir) {
+    const std::string str_name{dentry_cur.path().filename().string()};
     if (str_name.starts_with("fs_atomic_case.") && str_name.ends_with(".tmp")) {
       std::println("temp file left behind: {}", str_name);
       return 1;
@@ -39,7 +39,7 @@ auto case_fs_atomic_write() -> int {
 }
 
 auto case_utf8_valid() -> int {
-  constexpr std::array<std::pair<std::string_view, bool>, 44> karr{
+  constexpr std::array<std::pair<std::string_view, bool>, 44> arr_cases{
       {{"", true},
        {"a", true},
        {"\x7F", true},
@@ -84,21 +84,21 @@ auto case_utf8_valid() -> int {
        {"\xEF\xB7\x90", true},
        {"\xC2\x80\xC2\x80\xDF\xBF", true},
        {"\xE4\xB8\xAD\x80", false}}};
-  for (std::size_t st_i{0}; st_i < karr.size(); ++st_i) {
-    const auto& [kstr_sample, kb_want] = karr[st_i];
-    if (cppxls::core::utf8_valid(kstr_sample) != kb_want) {
+  for (std::size_t st_i{0}; st_i < arr_cases.size(); ++st_i) {
+    const auto& [str_sample, b_want] = arr_cases[st_i];
+    if (cppxls::core::utf8_valid(str_sample) != b_want) {
       std::println("utf8_valid disagrees on sample {}", st_i);
       return 1;
     }
   }
-  constexpr std::array<std::string_view, 12> karr_units{
+  constexpr std::array<std::string_view, 12> arr_units{
       "\xC2\x80",     "\xC2\xBF",     "\xDF\xBF",     "\xE0\xA0\x80",
       "\xED\x9F\xBF", "\xEE\x80\x80", "\xEF\xB7\x90", "\xEF\xBF\xBD",
       "\xEF\xBF\xBF", "\xF0\x90\x80\x80", "\xF4\x8F\xBF\xBE",
       "\xF4\x8F\xBF\xBF"};
-  for (std::size_t st_i{0}; st_i < karr_units.size(); ++st_i) {
-    for (std::size_t st_len{1}; st_len < karr_units[st_i].size(); ++st_len) {
-      if (cppxls::core::utf8_valid(karr_units[st_i].substr(0, st_len))) {
+  for (std::size_t st_i{0}; st_i < arr_units.size(); ++st_i) {
+    for (std::size_t st_len{1}; st_len < arr_units[st_i].size(); ++st_len) {
+      if (cppxls::core::utf8_valid(arr_units[st_i].substr(0, st_len))) {
         std::println("utf8_valid accepts prefix {} of unit sample {}", st_len,
                      st_i);
         return 1;
@@ -122,13 +122,13 @@ auto case_utf8_valid() -> int {
       return false;
     }
     std::string str_hex{};
-    for (const char ch : str_view) {
-      str_hex += std::format("{:02X} ", static_cast<std::uint8_t>(ch));
+    for (const char ch_in : str_view) {
+      str_hex += std::format("{:02X} ", static_cast<std::uint8_t>(ch_in));
     }
     std::println("utf8_valid disagrees with encode_utf16 on [{}]", str_hex);
     return true;
   }};
-  constexpr std::array<std::uint8_t, 4> karr_tail{0x7F, 0x80, 0xBF, 0xC0};
+  constexpr std::array<std::uint8_t, 4> arr_tail{0x7F, 0x80, 0xBF, 0xC0};
   for (std::uint32_t u4_a{0}; u4_a <= 0xFF; ++u4_a) {
     str_s[0] = static_cast<char>(u4_a);
     if (fn_mismatch(1)) {
@@ -139,13 +139,13 @@ auto case_utf8_valid() -> int {
       if (fn_mismatch(2)) {
         return 1;
       }
-      for (const std::uint8_t ku1_c : karr_tail) {
-        str_s[2] = static_cast<char>(ku1_c);
+      for (const std::uint8_t u1_c : arr_tail) {
+        str_s[2] = static_cast<char>(u1_c);
         if (fn_mismatch(3)) {
           return 1;
         }
-        for (const std::uint8_t ku1_d : karr_tail) {
-          str_s[3] = static_cast<char>(ku1_d);
+        for (const std::uint8_t u1_d : arr_tail) {
+          str_s[3] = static_cast<char>(u1_d);
           if (fn_mismatch(4)) {
             return 1;
           }
@@ -153,33 +153,33 @@ auto case_utf8_valid() -> int {
       }
     }
   }
-  constexpr std::array<std::uint8_t, 16> karr_alpha{
+  constexpr std::array<std::uint8_t, 16> arr_alpha{
       0x00, 0x41, 0x7F, 0x80, 0xBF, 0xC0, 0xC2, 0xDF,
       0xE0, 0xE4, 0xED, 0xEF, 0xF0, 0xF4, 0xF5, 0xFF};
-  for (const std::uint8_t ku1_a : karr_alpha) {
-    str_s[0] = static_cast<char>(ku1_a);
+  for (const std::uint8_t u1_a : arr_alpha) {
+    str_s[0] = static_cast<char>(u1_a);
     if (fn_mismatch(1)) {
       return 1;
     }
-    for (const std::uint8_t ku1_b : karr_alpha) {
-      str_s[1] = static_cast<char>(ku1_b);
+    for (const std::uint8_t u1_b : arr_alpha) {
+      str_s[1] = static_cast<char>(u1_b);
       if (fn_mismatch(2)) {
         return 1;
       }
-      for (const std::uint8_t ku1_c : karr_alpha) {
-        str_s[2] = static_cast<char>(ku1_c);
+      for (const std::uint8_t u1_c : arr_alpha) {
+        str_s[2] = static_cast<char>(u1_c);
         if (fn_mismatch(3)) {
           return 1;
         }
       }
     }
   }
-  const std::size_t kst_expect{
-      0x100 + 0x100 * 0x100 * (1 + karr_tail.size() * (1 + karr_tail.size())) +
-      karr_alpha.size() * (1 + karr_alpha.size() * (1 + karr_alpha.size()))};
-  if (st_checked != kst_expect) {
+  const std::size_t st_expect{
+      0x100 + 0x100 * 0x100 * (1 + arr_tail.size() * (1 + arr_tail.size())) +
+      arr_alpha.size() * (1 + arr_alpha.size() * (1 + arr_alpha.size()))};
+  if (st_checked != st_expect) {
     std::println("differential sweep checked {} want {}", st_checked,
-                 kst_expect);
+                 st_expect);
     return 1;
   }
   return 0;

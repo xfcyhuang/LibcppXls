@@ -9,49 +9,49 @@ import cppxls.test.fixture;
 namespace cppxls::test::unit {
 
 auto case_xlsx_agile_kat() -> int {
-  const auto res{cppxls::core::ooxml_agile_key(
+  const auto res_ooxml{cppxls::core::ooxml_agile_key(
       t_hex("4c725d45dc610f939412a04da7910466"), "SHA512", 100000, 256,
       t_hex("a16cd5165a7ab9d271113ed386a78cf49692e8e527b0c5fc0055ed080b7cb94b"),
       "Password1234_")};
-  if (!res) {
-    std::println("agile kat failed: {}", res.error().str_message);
+  if (!res_ooxml) {
+    std::println("agile kat failed: {}", res_ooxml.error().str_message);
     return 1;
   }
   const std::vector<std::byte> vec_want{t_hex(
       "40206609d9faadf24b076aebf2c435b74292c8b8a7aa81bc679be89711b02ac2")};
-  return *res == vec_want ? 0 : 1;
+  return *res_ooxml == vec_want ? 0 : 1;
 }
 
 auto case_xlsx_std_kat() -> int {
-  const auto res{cppxls::core::ooxml_standard_key(
+  const auto res_ooxml{cppxls::core::ooxml_standard_key(
       t_hex("e88266490c5bd1eebd2b4394e3f830ef"), 128, "Password1234_")};
-  if (!res) {
-    std::println("std kat failed: {}", res.error().str_message);
+  if (!res_ooxml) {
+    std::println("std kat failed: {}", res_ooxml.error().str_message);
     return 1;
   }
   const std::vector<std::byte> vec_want{
       t_hex("40b13a71f90b966e375408f2d181a1aa")};
-  return *res == vec_want ? 0 : 1;
+  return *res_ooxml == vec_want ? 0 : 1;
 }
 
 auto case_xlsx_agile_roundtrip() -> int {
-  XlsxSpec spec;
-  spec.str_sheet1 =
+  XlsxSpec spec_out{};
+  spec_out.str_sheet1 =
       "<sheetData><row r=\"1\"><c r=\"A1\"><v>7.25</v></c>"
       "<c r=\"B1\" t=\"inlineStr\"><is><t>enc</t></is></c></row></sheetData>";
-  spec.str_sst = "<si><t>x</t></si>";
-  const std::vector<std::byte> vec_zip{make_xlsx(spec)};
+  spec_out.str_sst = "<si><t>x</t></si>";
+  const std::vector<std::byte> vec_zip{make_xlsx(spec_out)};
   const std::vector<std::byte> vec_ole{t_agile_ole(vec_zip, "pw1", 64)};
-  const auto res{cppxls::xlsx::open_xlsx_owned(
+  const auto res_open{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw1")};
-  if (!res) {
-    std::println("agile open failed: {}", res.error().str_message);
+  if (!res_open) {
+    std::println("agile open failed: {}", res_open.error().str_message);
     return 1;
   }
-  if (!res->b_xlsx || res->vec_sheets.size() != 1) {
+  if (!res_open->b_xlsx || res_open->vec_sheets.size() != 1) {
     return 1;
   }
-  const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(*res, 0)};
+  const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(*res_open, 0)};
   if (!res_ws) {
     std::println("parse failed: {}", res_ws.error().str_message);
     return 1;
@@ -66,42 +66,45 @@ auto case_xlsx_agile_roundtrip() -> int {
 }
 
 auto case_xlsx_agile_wrong_pw() -> int {
-  XlsxSpec spec;
-  const std::vector<std::byte> vec_ole{t_agile_ole(make_xlsx(spec), "pw1", 64)};
-  const auto res{cppxls::xlsx::open_xlsx_owned(
+  XlsxSpec spec_out{};
+  const std::vector<std::byte> vec_ole{
+      t_agile_ole(make_xlsx(spec_out), "pw1", 64)};
+  const auto res_open{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "nope")};
-  return !res && res.error().e_code == cppxls::core::ErrorCode::kWrongPassword
+  return !res_open && res_open.error().e_code ==
+                          cppxls::core::ErrorCode::kWrongPassword
              ? 0
              : 1;
 }
 
 auto case_xlsx_agile_no_pw() -> int {
-  XlsxSpec spec;
-  const std::vector<std::byte> vec_ole{t_agile_ole(make_xlsx(spec), "pw1", 64)};
-  const auto res{cppxls::xlsx::open_xlsx_owned(
+  XlsxSpec spec_out{};
+  const std::vector<std::byte> vec_ole{
+      t_agile_ole(make_xlsx(spec_out), "pw1", 64)};
+  const auto res_open{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "")};
-  return !res && res.error().e_code ==
-                     cppxls::core::ErrorCode::kUnsupportedEncryption
+  return !res_open && res_open.error().e_code ==
+                          cppxls::core::ErrorCode::kUnsupportedEncryption
              ? 0
              : 1;
 }
 
 auto case_xlsx_std_roundtrip() -> int {
-  XlsxSpec spec;
-  spec.str_sheet1 =
+  XlsxSpec spec_out{};
+  spec_out.str_sheet1 =
       "<sheetData><row r=\"2\"><c r=\"C2\"><v>-1.5</v></c></row></sheetData>";
-  auto res_ole{t_std_ole(make_xlsx(spec), "pw2")};
+  auto res_ole{t_std_ole(make_xlsx(spec_out), "pw2")};
   if (!res_ole) {
     return 1;
   }
   const std::vector<std::byte> vec_ole{std::move(*res_ole)};
-  const auto res{cppxls::xlsx::open_xlsx_owned(
+  const auto res_open{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw2")};
-  if (!res) {
-    std::println("std open failed: {}", res.error().str_message);
+  if (!res_open) {
+    std::println("std open failed: {}", res_open.error().str_message);
     return 1;
   }
-  const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(*res, 0)};
+  const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(*res_open, 0)};
   if (!res_ws) {
     std::println("parse failed: {}", res_ws.error().str_message);
     return 1;
@@ -111,19 +114,19 @@ auto case_xlsx_std_roundtrip() -> int {
 }
 
 auto case_xlsx_enc_bad_version() -> int {
-  ByteBuilder info;
-  fn_bb_u2(info, 4);
-  fn_bb_u2(info, 3);
-  fn_bb_u4(info, 0);
-  std::vector<std::byte> vec_info{fn_bb_take(info)};
+  ByteBuilder bb_info{};
+  fn_bb_u2(bb_info, 4);
+  fn_bb_u2(bb_info, 3);
+  fn_bb_u4(bb_info, 0);
+  std::vector<std::byte> vec_info{fn_bb_take(bb_info)};
   vec_info.resize(4200, std::byte{0});
   const std::vector<std::byte> vec_pkg(4200, std::byte{0});
   const std::vector<std::byte> vec_ole{cppxls::test::make_ole2(
       "EncryptionInfo", vec_info, "EncryptedPackage", vec_pkg)};
-  const auto res{cppxls::xlsx::open_xlsx_owned(
+  const auto res_open{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw")};
-  return !res && res.error().e_code ==
-                     cppxls::core::ErrorCode::kUnsupportedEncryption
+  return !res_open && res_open.error().e_code ==
+                          cppxls::core::ErrorCode::kUnsupportedEncryption
              ? 0
              : 1;
 }
@@ -159,24 +162,26 @@ auto case_xlsx_agile_bad_fields() -> int {
         const std::string str_all{
             str_xml + std::string{str_hash} + str_tail +
             std::string{str_ver_in} + str_tail2};
-        for (const char ch : str_all) {
-          vec_info.push_back(static_cast<std::byte>(ch));
+        for (const char ch_in : str_all) {
+          vec_info.push_back(static_cast<std::byte>(ch_in));
         }
         return vec_info;
       }};
   const std::vector<std::byte> vec_pkg(24, std::byte{0});
   {
-    const auto res{cppxls::core::ooxml_decrypt(
+    const auto res_ooxml{cppxls::core::ooxml_decrypt(
         fn_info("SHA512", "AAAAAAAAAAAA"), vec_pkg, "pw")};
-    if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    if (res_ooxml ||
+        res_ooxml.error().e_code != cppxls::core::ErrorCode::kParse) {
       std::println("9-byte verifier accepted");
       return 1;
     }
   }
   {
-    const auto res{cppxls::core::ooxml_decrypt(
+    const auto res_ooxml{cppxls::core::ooxml_decrypt(
         fn_info("SHA1", "AAAAAAAAAAAAAAAAAAAAAA=="), vec_pkg, "pw")};
-    if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+    if (res_ooxml ||
+        res_ooxml.error().e_code != cppxls::core::ErrorCode::kParse) {
       std::println("SHA1+256 accepted");
       return 1;
     }
@@ -185,12 +190,12 @@ auto case_xlsx_agile_bad_fields() -> int {
 }
 
 auto case_xlsx_agile_long_secret() -> int {
-  XlsxSpec spec;
+  XlsxSpec spec_out{};
   const std::vector<std::byte> vec_ole{
-      t_agile_ole(make_xlsx(spec), "pw1", 64, 48)};
-  const auto res{cppxls::xlsx::open_xlsx_owned(
+      t_agile_ole(make_xlsx(spec_out), "pw1", 64, 48)};
+  const auto res_open{cppxls::xlsx::open_xlsx_owned(
       std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw1")};
-  if (res || res.error().e_code != cppxls::core::ErrorCode::kParse) {
+  if (res_open || res_open.error().e_code != cppxls::core::ErrorCode::kParse) {
     std::println("48-byte secret accepted");
     return 1;
   }

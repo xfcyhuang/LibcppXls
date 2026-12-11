@@ -11,10 +11,10 @@ namespace cppxls::test::unit {
 namespace {
 
 auto crypt_fixture() -> cppxls::xls::WriteWorkbook {
-  cppxls::xls::WriteWorkbook wb;
-  cppxls::xls::WriteSheet sheet;
-  sheet.str_name = "Data";
-  sheet.vec_cells = {
+  cppxls::xls::WriteWorkbook wwb_out{};
+  cppxls::xls::WriteSheet sheet_out{};
+  sheet_out.str_name = "Data";
+  sheet_out.vec_cells = {
       cppxls::xls::WriteCell{
           .u4_row = 0, .u4_col = 0,
           .opt_str = std::string{"\xE4\xB8\xAD\xE6\x96\x87\xF0\x9F\x98\x80"}},
@@ -23,9 +23,9 @@ auto crypt_fixture() -> cppxls::xls::WriteWorkbook {
                                 .opt_formula = std::string{"=B1*4"},
                                 .fp8_value = 6.0},
   };
-  sheet.vec_merges = {cppxls::core::MergeRange{0, 1, 0, 1}};
-  wb.vec_sheets.push_back(std::move(sheet));
-  cppxls::xls::WriteSheet sheet_big;
+  sheet_out.vec_merges = {cppxls::core::MergeRange{0, 1, 0, 1}};
+  wwb_out.vec_sheets.push_back(std::move(sheet_out));
+  cppxls::xls::WriteSheet sheet_big{};
   sheet_big.str_name = "Big";
   std::string str_pad{"pad"};
   for (std::size_t st_i{0}; st_i < 10; ++st_i) {
@@ -40,29 +40,29 @@ auto crypt_fixture() -> cppxls::xls::WriteWorkbook {
         cppxls::xls::WriteCell{.u4_row = u2_r, .u4_col = 1,
                                   .fp8_value = static_cast<double>(u2_r)});
   }
-  wb.vec_sheets.push_back(std::move(sheet_big));
-  return wb;
+  wwb_out.vec_sheets.push_back(std::move(sheet_big));
+  return wwb_out;
 }
 
-auto crypt_dump_cells(const cppxls::core::Workbook& wb) -> std::string {
-  std::string str_out;
-  for (std::size_t st_s{0}; st_s < wb.vec_sheets.size(); ++st_s) {
-    auto res_ws{cppxls::xls::parse_worksheet(wb, st_s)};
+auto crypt_dump_cells(const cppxls::core::Workbook& wb_source) -> std::string {
+  std::string str_out{};
+  for (std::size_t st_s{0}; st_s < wb_source.vec_sheets.size(); ++st_s) {
+    auto res_ws{cppxls::xls::parse_worksheet(wb_source, st_s)};
     if (!res_ws) {
       return "parse failed";
     }
-    str_out += wb.vec_sheets[st_s].str_name + ";";
+    str_out += wb_source.vec_sheets[st_s].str_name + ";";
     str_out += std::format("{}x{};", res_ws->vec_rows.size(),
                            cppxls::core::worksheet_col_count(*res_ws));
     str_out += std::format("merges{};", res_ws->vec_merges.size());
-    for (const cppxls::core::RowData& row : res_ws->vec_rows) {
-      for (const cppxls::core::Cell& cell : row.vec_cells) {
-        const cppxls::core::CellText text{
-            cppxls::core::cell_text(wb, cell)};
-        str_out += std::format("{}:{}:{},", cell.u4_row, cell.u4_col,
-                               text.str_value);
-        if (cell.opt_formula) {
-          str_out += *cell.opt_formula + ",";
+    for (const cppxls::core::RowData& row_cur : res_ws->vec_rows) {
+      for (const cppxls::core::Cell& cell_cur : row_cur.vec_cells) {
+        const cppxls::core::CellText ctext_value{
+            cppxls::core::cell_text(wb_source, cell_cur)};
+        str_out += std::format("{}:{}:{},", cell_cur.u4_row, cell_cur.u4_col,
+                               ctext_value.str_value);
+        if (cell_cur.opt_formula) {
+          str_out += *cell_cur.opt_formula + ",";
         }
       }
     }
@@ -77,47 +77,48 @@ auto case_crypt_vectors() -> int {
   using cppxls::core::CryptInfo;
   using cppxls::core::CryptKind;
   const std::u16string str16_pw{u"password1"};
-  std::vector<std::byte> vec_pw;
-  for (const char16_t ch16 : str16_pw) {
-    vec_pw.push_back(static_cast<std::byte>(ch16 & 0xFF));
-    vec_pw.push_back(static_cast<std::byte>(ch16 >> 8));
+  std::vector<std::byte> vec_pw{};
+  for (const char16_t ch_in : str16_pw) {
+    vec_pw.push_back(static_cast<std::byte>(ch_in & 0xFF));
+    vec_pw.push_back(static_cast<std::byte>(ch_in >> 8));
   }
-  const std::array<std::byte, 16> karr_salt{
+  const std::array<std::byte, 16> arr_salt{
       std::byte{0xE8}, std::byte{0x77}, std::byte{0x2C}, std::byte{0x1D},
       std::byte{0x91}, std::byte{0xC5}, std::byte{0x6A}, std::byte{0x37},
       std::byte{0x96}, std::byte{0x47}, std::byte{0x61}, std::byte{0xB2},
       std::byte{0x80}, std::byte{0x18}, std::byte{0x32}, std::byte{0x17}};
-  const std::array<std::byte, 16> karr_key{
+  const std::array<std::byte, 16> arr_key{
       std::byte{0x20}, std::byte{0xBF}, std::byte{0x32}, std::byte{0xDD},
       std::byte{0xF5}, std::byte{0x40}, std::byte{0x85}, std::byte{0x8C},
       std::byte{0x51}, std::byte{0x37}, std::byte{0x44}, std::byte{0xAF},
       std::byte{0x0F}, std::byte{0x24}, std::byte{0xE0}, std::byte{0x3C}};
-  const std::array<std::byte, 16> karr_key0{
-      cppxls::core::rc4_block_key(vec_pw, karr_salt, 0)};
-  if (karr_key0 != karr_key) {
+  const std::array<std::byte, 16> arr_key0{
+      cppxls::core::rc4_block_key(vec_pw, arr_salt, 0)};
+  if (arr_key0 != arr_key) {
     std::println("rc4 block key mismatch");
     return 1;
   }
-  CryptInfo info;
-  info.e_kind = CryptKind::eRc4;
-  info.arr_salt = karr_salt;
-  const std::array<std::byte, 16> karr_ev{
+  CryptInfo crypt_info{};
+  crypt_info.e_kind = CryptKind::eRc4;
+  crypt_info.arr_salt = arr_salt;
+  const std::array<std::byte, 16> arr_ev{
       std::byte{0xC9}, std::byte{0xE9}, std::byte{0x97}, std::byte{0xD4},
       std::byte{0x54}, std::byte{0x97}, std::byte{0x3D}, std::byte{0x31},
       std::byte{0x0B}, std::byte{0xB1}, std::byte{0xBA}, std::byte{0x70},
       std::byte{0x14}, std::byte{0x26}, std::byte{0x83}, std::byte{0x7E}};
-  const std::array<std::byte, 16> karr_eh{
+  const std::array<std::byte, 16> arr_eh{
       std::byte{0xB1}, std::byte{0xDE}, std::byte{0x17}, std::byte{0x8F},
       std::byte{0x07}, std::byte{0xE9}, std::byte{0x89}, std::byte{0xC4},
       std::byte{0x4D}, std::byte{0xAE}, std::byte{0x5E}, std::byte{0x4C},
       std::byte{0xF9}, std::byte{0x6A}, std::byte{0xC4}, std::byte{0x07}};
-  info.arr_enc_verifier = karr_ev;
-  std::copy(karr_eh.begin(), karr_eh.end(), info.arr_enc_verifier_hash.begin());
-  if (!cppxls::core::verify_password(info, str16_pw)) {
+  crypt_info.arr_enc_verifier = arr_ev;
+  std::copy(arr_eh.begin(), arr_eh.end(),
+            crypt_info.arr_enc_verifier_hash.begin());
+  if (!cppxls::core::verify_password(crypt_info, str16_pw)) {
     std::println("rc4 verifier rejected correct password");
     return 1;
   }
-  if (cppxls::core::verify_password(info, u"password2")) {
+  if (cppxls::core::verify_password(crypt_info, u"password2")) {
     std::println("rc4 verifier accepted wrong password");
     return 1;
   }
@@ -128,7 +129,8 @@ auto case_crypt_vectors() -> int {
   }
   const auto res_rec{cppxls::core::make_file_pass_record(u"secret")};
   if (!res_rec) {
-    std::println("make_file_pass_record failed: {}", res_rec.error().str_message);
+    std::println("make_file_pass_record failed: {}",
+                 res_rec.error().str_message);
     return 1;
   }
   const std::span<const std::byte> sp_body{
@@ -150,9 +152,9 @@ auto case_crypt_vectors() -> int {
 }
 
 auto case_crypt_roundtrip() -> int {
-  const cppxls::xls::WriteWorkbook wb{crypt_fixture()};
-  const char kchr_pw[]{"pw \xE6\xB5\x8B\xE8\xAF\x95"};
-  auto res_plain{cppxls::xls::write_workbook_bytes(wb)};
+  const cppxls::xls::WriteWorkbook wwb_source{crypt_fixture()};
+  const char ch_pw[]{"pw \xE6\xB5\x8B\xE8\xAF\x95"};
+  auto res_plain{cppxls::xls::write_workbook_bytes(wwb_source)};
   if (!res_plain) {
     std::println("plain write failed: {}", res_plain.error().str_message);
     return 1;
@@ -166,7 +168,7 @@ auto case_crypt_roundtrip() -> int {
   const std::string str_plain{crypt_dump_cells(*res_wb_plain)};
   for (const cppxls::xls::SaveMode e_mode :
        {cppxls::xls::SaveMode::eFull, cppxls::xls::SaveMode::eFastWrite}) {
-    auto res_enc{cppxls::xls::write_workbook_bytes(wb, e_mode, kchr_pw)};
+    auto res_enc{cppxls::xls::write_workbook_bytes(wwb_source, e_mode, ch_pw)};
     if (!res_enc) {
       std::println("encrypted write failed: {}",
                    res_enc.error().str_message);
@@ -179,7 +181,7 @@ auto case_crypt_roundtrip() -> int {
     for (const cppxls::core::OpenMode e_open :
          {cppxls::core::OpenMode::eFull, cppxls::core::OpenMode::eFastRead}) {
       const auto res_wb{
-          cppxls::xls::open_workbook_buffer(*res_enc, e_open, kchr_pw)};
+          cppxls::xls::open_workbook_buffer(*res_enc, e_open, ch_pw)};
       if (!res_wb) {
         std::println("encrypted open failed: {}",
                      res_wb.error().str_message);
@@ -195,7 +197,7 @@ auto case_crypt_roundtrip() -> int {
   }
   const auto res_owned{
       cppxls::xls::open_workbook_owned(
-          *res_plain, cppxls::core::OpenMode::eFull, kchr_pw)};
+          *res_plain, cppxls::core::OpenMode::eFull, ch_pw)};
   if (!res_owned) {
     std::println("password on unencrypted buffer failed");
     return 1;
@@ -204,9 +206,8 @@ auto case_crypt_roundtrip() -> int {
 }
 
 auto case_crypt_errors() -> int {
-  const cppxls::xls::WriteWorkbook wb{crypt_fixture()};
-  auto res_enc{
-      cppxls::xls::write_workbook_bytes(wb, "secret")};
+  const cppxls::xls::WriteWorkbook wwb_source{crypt_fixture()};
+  auto res_enc{cppxls::xls::write_workbook_bytes(wwb_source, "secret")};
   if (!res_enc) {
     std::println("encrypted write failed: {}", res_enc.error().str_message);
     return 1;
@@ -225,7 +226,7 @@ auto case_crypt_errors() -> int {
     std::println("wrong password not rejected");
     return 1;
   }
-  auto res_empty_pw{cppxls::xls::write_workbook_bytes(wb, "")};
+  auto res_empty_pw{cppxls::xls::write_workbook_bytes(wwb_source, "")};
   if (res_empty_pw ||
       res_empty_pw.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("empty write password not rejected (ok={} code={})",
@@ -237,38 +238,38 @@ auto case_crypt_errors() -> int {
     return 1;
   }
   const std::string str_long(256, 'x');
-  auto res_long_pw{cppxls::xls::write_workbook_bytes(wb, str_long)};
+  auto res_long_pw{cppxls::xls::write_workbook_bytes(wwb_source, str_long)};
   if (res_long_pw ||
       res_long_pw.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("overlong write password not rejected");
     return 1;
   }
   auto res_short_pw{
-      cppxls::xls::write_workbook_bytes(wb, std::string(255, 'x'))};
+      cppxls::xls::write_workbook_bytes(wwb_source, std::string(255, 'x'))};
   if (!res_short_pw) {
     std::println("255-char password rejected: {}",
                  res_short_pw.error().str_message);
     return 1;
   }
-  ByteBuilder xor_stream;
-  fn_bb_u2(xor_stream, 0x0809);
-  fn_bb_u2(xor_stream, 4);
-  fn_bb_u2(xor_stream, 0x0600);
-  fn_bb_u2(xor_stream, 0x0005);
-  fn_bb_u2(xor_stream, 0x002F);
-  fn_bb_u2(xor_stream, 6);
-  fn_bb_u2(xor_stream, 0x0000);
-  fn_bb_u2(xor_stream, 0x0000);
-  fn_bb_u2(xor_stream, 0xCE4B);
-  fn_bb_u2(xor_stream, 0x0203);
-  fn_bb_u2(xor_stream, 14);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_f8(xor_stream, 1.0);
-  fn_bb_u2(xor_stream, 0x000A);
-  fn_bb_u2(xor_stream, 0);
-  std::vector<std::byte> vec_xor{xor_stream.vec};
+  ByteBuilder bb_xor_stream{};
+  fn_bb_u2(bb_xor_stream, kU2RecBof);
+  fn_bb_u2(bb_xor_stream, 4);
+  fn_bb_u2(bb_xor_stream, kU2Biff8);
+  fn_bb_u2(bb_xor_stream, kU2SubGlobals);
+  fn_bb_u2(bb_xor_stream, kU2RecFilePass);
+  fn_bb_u2(bb_xor_stream, 6);
+  fn_bb_u2(bb_xor_stream, 0x0000);
+  fn_bb_u2(bb_xor_stream, 0x0000);
+  fn_bb_u2(bb_xor_stream, 0xCE4B);
+  fn_bb_u2(bb_xor_stream, kU2RecNumber);
+  fn_bb_u2(bb_xor_stream, 14);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_f8(bb_xor_stream, 1.0);
+  fn_bb_u2(bb_xor_stream, kU2RecEof);
+  fn_bb_u2(bb_xor_stream, 0);
+  std::vector<std::byte> vec_xor{bb_xor_stream.vec_bytes};
   const auto res_xor_empty{cppxls::core::decrypt_workbook_stream(
       vec_xor, std::optional<std::u16string_view>{std::u16string_view{}})};
   if (res_xor_empty ||
@@ -290,29 +291,30 @@ auto case_crypt_errors() -> int {
 
 auto case_xor_even_password() -> int {
   const std::u16string str16_pw{u"pw"};
-  ByteBuilder xor_stream;
-  fn_bb_u2(xor_stream, 0x0809);
-  fn_bb_u2(xor_stream, 4);
-  fn_bb_u2(xor_stream, 0x0600);
-  fn_bb_u2(xor_stream, 0x0005);
-  const std::uint16_t ku2_verify{static_cast<std::uint16_t>(
+  ByteBuilder bb_xor_stream{};
+  fn_bb_u2(bb_xor_stream, kU2RecBof);
+  fn_bb_u2(bb_xor_stream, 4);
+  fn_bb_u2(bb_xor_stream, kU2Biff8);
+  fn_bb_u2(bb_xor_stream, kU2SubGlobals);
+  const std::uint16_t u2_verify{static_cast<std::uint16_t>(
       cppxls::core::xor_verify_word(str16_pw) ^ 0xCE4B)};
-  fn_bb_u2(xor_stream, 0x002F);
-  fn_bb_u2(xor_stream, 6);
-  fn_bb_u2(xor_stream, 0x0000);
-  fn_bb_u2(xor_stream, 0x0000);
-  fn_bb_u2(xor_stream, ku2_verify);
-  fn_bb_u2(xor_stream, 0x0203);
-  fn_bb_u2(xor_stream, 14);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_f8(xor_stream, 1.0);
-  fn_bb_u2(xor_stream, 0x000A);
-  fn_bb_u2(xor_stream, 0);
-  std::vector<std::byte> vec_xor{xor_stream.vec};
+  fn_bb_u2(bb_xor_stream, kU2RecFilePass);
+  fn_bb_u2(bb_xor_stream, 6);
+  fn_bb_u2(bb_xor_stream, 0x0000);
+  fn_bb_u2(bb_xor_stream, 0x0000);
+  fn_bb_u2(bb_xor_stream, u2_verify);
+  fn_bb_u2(bb_xor_stream, kU2RecNumber);
+  fn_bb_u2(bb_xor_stream, 14);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_f8(bb_xor_stream, 1.0);
+  fn_bb_u2(bb_xor_stream, kU2RecEof);
+  fn_bb_u2(bb_xor_stream, 0);
+  std::vector<std::byte> vec_xor{bb_xor_stream.vec_bytes};
   const auto res_dec{cppxls::core::decrypt_workbook_stream(
-      vec_xor, std::optional<std::u16string_view>{std::u16string_view{str16_pw}})};
+      vec_xor,
+      std::optional<std::u16string_view>{std::u16string_view{str16_pw}})};
   if (!res_dec) {
     std::println("even xor password rejected: {}",
                  res_dec.error().str_message);
@@ -322,19 +324,19 @@ auto case_xor_even_password() -> int {
 }
 
 auto case_rc4_salt_clamp() -> int {
-  std::vector<std::byte> vec_pw;
-  for (const char16_t ch16 : std::u16string{u"salt"}) {
-    vec_pw.push_back(static_cast<std::byte>(ch16 & 0xFF));
-    vec_pw.push_back(static_cast<std::byte>(ch16 >> 8));
+  std::vector<std::byte> vec_pw{};
+  for (const char16_t ch_in : std::u16string{u"salt"}) {
+    vec_pw.push_back(static_cast<std::byte>(ch_in & 0xFF));
+    vec_pw.push_back(static_cast<std::byte>(ch_in >> 8));
   }
   std::vector<std::byte> vec_salt16(16, std::byte{0xAB});
   std::vector<std::byte> vec_salt17{vec_salt16};
   vec_salt17.push_back(std::byte{0xCD});
-  const std::array<std::byte, 16> karr_a{
+  const std::array<std::byte, 16> arr_a{
       cppxls::core::rc4_block_key(vec_pw, vec_salt16, 3)};
-  const std::array<std::byte, 16> karr_b{
+  const std::array<std::byte, 16> arr_b{
       cppxls::core::rc4_block_key(vec_pw, vec_salt17, 3)};
-  if (karr_a != karr_b) {
+  if (arr_a != arr_b) {
     std::println("oversized salt not clamped");
     return 1;
   }
@@ -343,27 +345,27 @@ auto case_rc4_salt_clamp() -> int {
 
 auto case_crypt_idempotent() -> int {
   const std::u16string str16_pw{u"pw"};
-  ByteBuilder xor_stream;
-  fn_bb_u2(xor_stream, 0x0809);
-  fn_bb_u2(xor_stream, 4);
-  fn_bb_u2(xor_stream, 0x0600);
-  fn_bb_u2(xor_stream, 0x0005);
-  const std::uint16_t ku2_verify{static_cast<std::uint16_t>(
+  ByteBuilder bb_xor_stream{};
+  fn_bb_u2(bb_xor_stream, kU2RecBof);
+  fn_bb_u2(bb_xor_stream, 4);
+  fn_bb_u2(bb_xor_stream, kU2Biff8);
+  fn_bb_u2(bb_xor_stream, kU2SubGlobals);
+  const std::uint16_t u2_verify{static_cast<std::uint16_t>(
       cppxls::core::xor_verify_word(str16_pw) ^ 0xCE4B)};
-  fn_bb_u2(xor_stream, 0x002F);
-  fn_bb_u2(xor_stream, 6);
-  fn_bb_u2(xor_stream, 0x0000);
-  fn_bb_u2(xor_stream, 0x0000);
-  fn_bb_u2(xor_stream, ku2_verify);
-  fn_bb_u2(xor_stream, 0x0203);
-  fn_bb_u2(xor_stream, 14);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_f8(xor_stream, 1.0);
-  fn_bb_u2(xor_stream, 0x000A);
-  fn_bb_u2(xor_stream, 0);
-  std::vector<std::byte> vec_xor{xor_stream.vec};
+  fn_bb_u2(bb_xor_stream, kU2RecFilePass);
+  fn_bb_u2(bb_xor_stream, 6);
+  fn_bb_u2(bb_xor_stream, 0x0000);
+  fn_bb_u2(bb_xor_stream, 0x0000);
+  fn_bb_u2(bb_xor_stream, u2_verify);
+  fn_bb_u2(bb_xor_stream, kU2RecNumber);
+  fn_bb_u2(bb_xor_stream, 14);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_f8(bb_xor_stream, 1.0);
+  fn_bb_u2(bb_xor_stream, kU2RecEof);
+  fn_bb_u2(bb_xor_stream, 0);
+  std::vector<std::byte> vec_xor{bb_xor_stream.vec_bytes};
   const auto res_dec{cppxls::core::decrypt_workbook_stream(
       vec_xor, std::optional<std::u16string_view>{
                    std::u16string_view{str16_pw}})};
@@ -387,16 +389,17 @@ auto case_crypt_idempotent() -> int {
 }
 
 auto case_crypt_pw_length_codes() -> int {
-  cppxls::xls::WriteWorkbook wb{};
-  cppxls::xls::WriteSheet sheet{};
-  sheet.str_name = "S";
-  sheet.vec_cells = {cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0,
-                                             .fp8_value = 1.0}};
-  wb.vec_sheets = {std::move(sheet)};
-  const auto fn_code{[](const auto& res) -> cppxls::core::ErrorCode {
-    return res ? cppxls::core::ErrorCode::kOk : res.error().e_code;
+  cppxls::xls::WriteWorkbook wwb_out{};
+  cppxls::xls::WriteSheet sheet_out{};
+  sheet_out.str_name = "S";
+  sheet_out.vec_cells = {
+      cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0, .fp8_value = 1.0}};
+  wwb_out.vec_sheets = {std::move(sheet_out)};
+  const auto fn_code{[](const auto& res_source) -> cppxls::core::ErrorCode {
+    return res_source ? cppxls::core::ErrorCode::kOk
+                      : res_source.error().e_code;
   }};
-  const auto res_enc{cppxls::xls::write_workbook_bytes(wb, "secret")};
+  const auto res_enc{cppxls::xls::write_workbook_bytes(wwb_out, "secret")};
   if (!res_enc) {
     std::println("encrypted write failed: {}", res_enc.error().str_message);
     return 1;
@@ -418,65 +421,66 @@ auto case_crypt_pw_length_codes() -> int {
                         cppxls::core::ErrorCode::kWrongPassword);
   vec_read.emplace_back("rc4 no password", std::string{},
                         cppxls::core::ErrorCode::kUnsupportedEncryption);
-  for (const auto& [kstr_what, kstr_pw, e_want] : vec_read) {
-    const auto res{cppxls::xls::open_workbook_buffer(
-        *res_enc, cppxls::core::OpenMode::eFull, kstr_pw)};
-    if (fn_code(res) != e_want) {
-      std::println("{}: code {} want {}", kstr_what,
-                   cppxls::core::error_text(fn_code(res)),
+  for (const auto& [str_what, str_pw, e_want] : vec_read) {
+    const auto res_cur{cppxls::xls::open_workbook_buffer(
+        *res_enc, cppxls::core::OpenMode::eFull, str_pw)};
+    if (fn_code(res_cur) != e_want) {
+      std::println("{}: code {} want {}", str_what,
+                   cppxls::core::error_text(fn_code(res_cur)),
                    cppxls::core::error_text(e_want));
       return 1;
     }
   }
-  ByteBuilder xor_stream{};
-  fn_bb_u2(xor_stream, 0x0809);
-  fn_bb_u2(xor_stream, 4);
-  fn_bb_u2(xor_stream, 0x0600);
-  fn_bb_u2(xor_stream, 0x0005);
-  fn_bb_u2(xor_stream, 0x002F);
-  fn_bb_u2(xor_stream, 6);
-  fn_bb_u2(xor_stream, 0x0000);
-  fn_bb_u2(xor_stream, 0x0000);
-  fn_bb_u2(xor_stream, 0xCE4B);
-  fn_bb_u2(xor_stream, 0x0203);
-  fn_bb_u2(xor_stream, 14);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_u2(xor_stream, 0);
-  fn_bb_f8(xor_stream, 1.0);
-  fn_bb_u2(xor_stream, 0x000A);
-  fn_bb_u2(xor_stream, 0);
+  ByteBuilder bb_xor_stream{};
+  fn_bb_u2(bb_xor_stream, kU2RecBof);
+  fn_bb_u2(bb_xor_stream, 4);
+  fn_bb_u2(bb_xor_stream, kU2Biff8);
+  fn_bb_u2(bb_xor_stream, kU2SubGlobals);
+  fn_bb_u2(bb_xor_stream, kU2RecFilePass);
+  fn_bb_u2(bb_xor_stream, 6);
+  fn_bb_u2(bb_xor_stream, 0x0000);
+  fn_bb_u2(bb_xor_stream, 0x0000);
+  fn_bb_u2(bb_xor_stream, 0xCE4B);
+  fn_bb_u2(bb_xor_stream, kU2RecNumber);
+  fn_bb_u2(bb_xor_stream, 14);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_u2(bb_xor_stream, 0);
+  fn_bb_f8(bb_xor_stream, 1.0);
+  fn_bb_u2(bb_xor_stream, kU2RecEof);
+  fn_bb_u2(bb_xor_stream, 0);
   constexpr std::array<std::pair<std::size_t, cppxls::core::ErrorCode>, 6>
-      karr_xor{{{0, cppxls::core::ErrorCode::kInvalid},
+      arr_xor{{{0, cppxls::core::ErrorCode::kInvalid},
                 {1, cppxls::core::ErrorCode::kWrongPassword},
                 {15, cppxls::core::ErrorCode::kWrongPassword},
                 {16, cppxls::core::ErrorCode::kInvalid},
                 {17, cppxls::core::ErrorCode::kInvalid},
                 {256, cppxls::core::ErrorCode::kInvalid}}};
-  for (const auto& [kst_units, e_want] : karr_xor) {
-    std::vector<std::byte> vec_xor{xor_stream.vec};
-    const std::u16string str16_pw(kst_units, u'x');
-    const std::u16string_view kstr16_pw{str16_pw};
-    const auto res{cppxls::core::decrypt_workbook_stream(
-        vec_xor, std::optional<std::u16string_view>{kstr16_pw})};
-    if (fn_code(res) != e_want) {
-      std::println("xor {} units: code {} want {}", kst_units,
-                   cppxls::core::error_text(fn_code(res)),
+  for (const auto& [u8_units, e_want] : arr_xor) {
+    std::vector<std::byte> vec_xor{bb_xor_stream.vec_bytes};
+    const std::u16string str16_pw(u8_units, u'x');
+    const std::u16string_view str16_view{str16_pw};
+    const auto res_cur{cppxls::core::decrypt_workbook_stream(
+        vec_xor, std::optional<std::u16string_view>{str16_view})};
+    if (fn_code(res_cur) != e_want) {
+      std::println("xor {} units: code {} want {}", u8_units,
+                   cppxls::core::error_text(fn_code(res_cur)),
                    cppxls::core::error_text(e_want));
       return 1;
     }
   }
-  constexpr std::array<std::string_view, 2> karr_mode_names{"full", "fast"};
-  for (std::size_t st_m{0}; st_m < karr_mode_names.size(); ++st_m) {
+  constexpr std::array<std::string_view, 2> arr_mode_names{"full", "fast"};
+  for (std::size_t st_m{0}; st_m < arr_mode_names.size(); ++st_m) {
     const cppxls::xls::SaveMode e_mode{
         st_m == 0 ? cppxls::xls::SaveMode::eFull
                   : cppxls::xls::SaveMode::eFastWrite};
-    const std::string_view str_mode{karr_mode_names[st_m]};
-    const auto res_long{
-        cppxls::xls::write_workbook_bytes(wb, e_mode, std::string(256, 'x'))};
-    const auto res_cjk{cppxls::xls::write_workbook_bytes(wb, e_mode, str_cjk)};
-    const auto res_empty{cppxls::xls::write_workbook_bytes(
-        wb, e_mode, std::string_view{})};
+    const std::string_view str_mode{arr_mode_names[st_m]};
+    const auto res_long{cppxls::xls::write_workbook_bytes(
+        wwb_out, e_mode, std::string(256, 'x'))};
+    const auto res_cjk{
+        cppxls::xls::write_workbook_bytes(wwb_out, e_mode, str_cjk)};
+    const auto res_empty{
+        cppxls::xls::write_workbook_bytes(wwb_out, e_mode, std::string_view{})};
     if (fn_code(res_long) != cppxls::core::ErrorCode::kInvalid ||
         fn_code(res_cjk) != cppxls::core::ErrorCode::kInvalid ||
         fn_code(res_empty) != cppxls::core::ErrorCode::kInvalid) {
@@ -487,7 +491,8 @@ auto case_crypt_pw_length_codes() -> int {
       return 1;
     }
     const std::string str_pw_255{str_cjk.substr(0, 255 * 3)};
-    const auto res_ok{cppxls::xls::write_workbook_bytes(wb, e_mode, str_pw_255)};
+    const auto res_ok{
+        cppxls::xls::write_workbook_bytes(wwb_out, e_mode, str_pw_255)};
     if (!res_ok) {
       std::println("mode {}: 255-unit password rejected: {}", str_mode,
                    res_ok.error().str_message);
@@ -501,33 +506,35 @@ auto case_crypt_pw_length_codes() -> int {
       return 1;
     }
   }
-  if (fn_code(cppxls::xls::write_workbook_bytes(wb, std::string(256, 'x'))) !=
+  if (fn_code(
+          cppxls::xls::write_workbook_bytes(wwb_out, std::string(256, 'x'))) !=
       cppxls::core::ErrorCode::kInvalid) {
     std::println("bytes overload accepted 256-unit password");
     return 1;
   }
-  const std::filesystem::path pth{"xls_pw_length.tmp"};
-  const auto res_file{
-      cppxls::xls::write_workbook_file(pth, wb, std::string(256, 'x'))};
+  const std::filesystem::path pth_tmp{"xls_pw_length.tmp"};
+  const auto res_file{cppxls::xls::write_workbook_file(pth_tmp, wwb_out,
+                                                       std::string(256, 'x'))};
   if (fn_code(res_file) != cppxls::core::ErrorCode::kInvalid ||
-      std::filesystem::exists(pth)) {
+      std::filesystem::exists(pth_tmp)) {
     std::println("file overload 256-unit password: code {} exists {}",
                  cppxls::core::error_text(fn_code(res_file)),
-                 std::filesystem::exists(pth));
+                 std::filesystem::exists(pth_tmp));
     return 1;
   }
   return 0;
 }
 
 auto case_crypt_read_pw_utf8() -> int {
-  cppxls::xls::WriteWorkbook wb{};
-  cppxls::xls::WriteSheet sheet{};
-  sheet.str_name = "S";
-  sheet.vec_cells = {cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0,
-                                             .fp8_value = 1.0}};
-  wb.vec_sheets = {std::move(sheet)};
-  const auto fn_code{[](const auto& res) -> cppxls::core::ErrorCode {
-    return res ? cppxls::core::ErrorCode::kOk : res.error().e_code;
+  cppxls::xls::WriteWorkbook wwb_out{};
+  cppxls::xls::WriteSheet sheet_out{};
+  sheet_out.str_name = "S";
+  sheet_out.vec_cells = {
+      cppxls::xls::WriteCell{.u4_row = 0, .u4_col = 0, .fp8_value = 1.0}};
+  wwb_out.vec_sheets = {std::move(sheet_out)};
+  const auto fn_code{[](const auto& res_source) -> cppxls::core::ErrorCode {
+    return res_source ? cppxls::core::ErrorCode::kOk
+                      : res_source.error().e_code;
   }};
   const auto fn_want{[](std::string_view str_what,
                         cppxls::core::ErrorCode e_got,
@@ -546,20 +553,21 @@ auto case_crypt_read_pw_utf8() -> int {
   std::error_code ec_remove{};
   std::filesystem::remove(pth_enc, ec_remove);
   std::filesystem::remove(pth_plain, ec_remove);
-  const auto res_plain{cppxls::xls::write_workbook_bytes(wb)};
-  const auto res_enc{cppxls::xls::write_workbook_bytes(wb, "secret")};
+  const auto res_plain{cppxls::xls::write_workbook_bytes(wwb_out)};
+  const auto res_enc{cppxls::xls::write_workbook_bytes(wwb_out, "secret")};
   const auto res_file_enc{
-      cppxls::xls::write_workbook_file(pth_enc, wb, "secret")};
-  const auto res_file_plain{cppxls::xls::write_workbook_file(pth_plain, wb)};
+      cppxls::xls::write_workbook_file(pth_enc, wwb_out, "secret")};
+  const auto res_file_plain{
+      cppxls::xls::write_workbook_file(pth_plain, wwb_out)};
   if (!res_plain || !res_enc || !res_file_enc || !res_file_plain) {
     std::println("fixture write failed");
     return 1;
   }
-  constexpr std::array<std::string_view, 5> karr_bad{
+  constexpr std::array<std::string_view, 5> arr_bad{
       "\x80", "secret\xC0", "\xED\xA0\x80", "pw\xE4\xB8", "\xFF"};
   bool b_ok{true};
-  for (std::size_t st_bad{0}; st_bad < karr_bad.size() && b_ok; ++st_bad) {
-    const std::string str_bad{karr_bad[st_bad]};
+  for (std::size_t st_bad{0}; st_bad < arr_bad.size() && b_ok; ++st_bad) {
+    const std::string str_bad{arr_bad[st_bad]};
     b_ok = fn_want("encrypted buffer full",
                    fn_code(cppxls::xls::open_workbook_buffer(
                        *res_enc, cppxls::core::OpenMode::eFull, str_bad)),
@@ -604,13 +612,13 @@ auto case_crypt_read_pw_utf8() -> int {
                        pth_plain, cppxls::core::OpenMode::eFull, "")),
                    cppxls::core::ErrorCode::kOk, 0);
   }
-  const char kchr_pw[]{"pw \xE6\xB5\x8B\xE8\xAF\x95"};
+  const char ch_pw[]{"pw \xE6\xB5\x8B\xE8\xAF\x95"};
   for (const cppxls::xls::SaveMode e_save :
        {cppxls::xls::SaveMode::eFull, cppxls::xls::SaveMode::eFastWrite}) {
     if (!b_ok) {
       break;
     }
-    const auto res_e{cppxls::xls::write_workbook_bytes(wb, e_save, kchr_pw)};
+    const auto res_e{cppxls::xls::write_workbook_bytes(wwb_out, e_save, ch_pw)};
     if (!res_e) {
       std::println("unicode password write failed: {}",
                    res_e.error().str_message);
@@ -620,7 +628,7 @@ auto case_crypt_read_pw_utf8() -> int {
     for (const cppxls::core::OpenMode e_open :
          {cppxls::core::OpenMode::eFull, cppxls::core::OpenMode::eFastRead}) {
       const auto res_o{
-          cppxls::xls::open_workbook_buffer(*res_e, e_open, kchr_pw)};
+          cppxls::xls::open_workbook_buffer(*res_e, e_open, ch_pw)};
       if (!res_o) {
         std::println("unicode password reopen failed: {}",
                      res_o.error().str_message);

@@ -12,7 +12,7 @@ struct CaseEntry {
   std::function<int()> fn_run{};
 };
 
-const CaseEntry karr_cases[]{
+const CaseEntry kArrCases[]{
     {"label_oob", [] { return case_label_oob(); }},
     {"font_oob", [] { return case_font_oob(); }},
     {"boundsheet_oob", [] { return case_boundsheet_oob(); }},
@@ -212,9 +212,9 @@ const CaseEntry karr_cases[]{
 
 [[nodiscard]] auto fn_case_find(std::string_view str_name)
     -> const CaseEntry* {
-  for (const CaseEntry& entry : karr_cases) {
-    if (entry.str_name == str_name) {
-      return &entry;
+  for (const CaseEntry& centry_cur : kArrCases) {
+    if (centry_cur.str_name == str_name) {
+      return &centry_cur;
     }
   }
   return nullptr;
@@ -227,34 +227,34 @@ const CaseEntry karr_cases[]{
 namespace {
 
 using cppxls::test::unit::CaseEntry;
-using cppxls::test::unit::karr_cases;
+using cppxls::test::unit::kArrCases;
 
 }
 
-auto main(int argc, char** argv) -> int {
-  if (argc != 2) {
+auto main(int i4_argc, char** p_argv) -> int {
+  if (i4_argc != 2) {
     std::println("usage: xls_unit <case>|--list|--all");
     return 2;
   }
   const std::vector<std::string_view> vec_args{
-      cppxls::test::fn_args(argc, argv)};
+      cppxls::test::fn_args(i4_argc, p_argv)};
   const std::string_view str_case{vec_args[1]};
   if (str_case == "--list") {
-    for (const CaseEntry& entry : karr_cases) {
-      std::println("{}", entry.str_name);
+    for (const CaseEntry& centry_cur : kArrCases) {
+      std::println("{}", centry_cur.str_name);
     }
     return 0;
   }
   if (str_case == "--all") {
     std::size_t st_bad{0};
-    for (const CaseEntry& entry : karr_cases) {
-      const int int4_rc{entry.fn_run()};
-      if (int4_rc != 0) {
-        std::println("FAIL {} rc {}", entry.str_name, int4_rc);
+    for (const CaseEntry& centry_cur : kArrCases) {
+      const int i4_rc{centry_cur.fn_run()};
+      if (i4_rc != 0) {
+        std::println("FAIL {} rc {}", centry_cur.str_name, i4_rc);
         st_bad += 1;
       }
     }
-    std::println("cases {} failed {}", std::size(karr_cases), st_bad);
+    std::println("cases {} failed {}", std::size(kArrCases), st_bad);
     return st_bad == 0 ? 0 : 1;
   }
   const CaseEntry* p_entry{cppxls::test::unit::fn_case_find(str_case)};

@@ -16,7 +16,7 @@ from pathlib import Path
 ROW = re.compile(r'\{"([a-z0-9_]+)",\s*\[\] \{ return (case_[a-z0-9_]+)\(\); \}\},')
 DEFINITION = re.compile(r"^auto (case_[a-z0-9_]+)\(\) -> int \{", re.M)
 PROTOTYPE = re.compile(r"^auto (case_[a-z0-9_]+)\(\) -> int;$", re.M)
-TABLE_OPEN = "const CaseEntry karr_cases[]{"
+TABLE_OPEN = "const CaseEntry kArrCases[]{"
 TABLE_CLOSE = "};"
 
 
