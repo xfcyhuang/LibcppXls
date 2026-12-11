@@ -82,10 +82,10 @@ constexpr std::size_t kStNestingDeep{4096};
       probe_out.e_code = res_kind.error().e_code;
       return probe_out;
     }
-    if (*res_kind == cppxls::core::XmlKind::eEnd) {
+    if (*res_kind == cppxls::core::XmlKind::kEnd) {
       return probe_out;
     }
-    if (*res_kind == cppxls::core::XmlKind::eText) {
+    if (*res_kind == cppxls::core::XmlKind::kText) {
       probe_out.str_text.append(cppxls::core::xml_value(*res_cur));
     }
   }
@@ -178,10 +178,10 @@ struct ScanTrace {
       trace_out.e_code = res_kind.error().e_code;
       return trace_out;
     }
-    if (*res_kind == cppxls::core::XmlKind::eEnd) {
+    if (*res_kind == cppxls::core::XmlKind::kEnd) {
       return trace_out;
     }
-    if (*res_kind == cppxls::core::XmlKind::eElem) {
+    if (*res_kind == cppxls::core::XmlKind::kElem) {
       trace_out.str_trace += '[';
       trace_out.str_trace +=
           fn_scan_trace_esc(cppxls::core::xml_local_name(*res_cur));
@@ -195,14 +195,14 @@ struct ScanTrace {
       trace_out.str_trace += cppxls::core::xml_empty(*res_cur) ? "/]" : "]";
       continue;
     }
-    if (*res_kind == cppxls::core::XmlKind::eEndElem) {
+    if (*res_kind == cppxls::core::XmlKind::kEndElem) {
       trace_out.str_trace += "[/";
       trace_out.str_trace +=
           fn_scan_trace_esc(cppxls::core::xml_local_name(*res_cur));
       trace_out.str_trace += ']';
       continue;
     }
-    if (*res_kind == cppxls::core::XmlKind::eText) {
+    if (*res_kind == cppxls::core::XmlKind::kText) {
       trace_out.str_trace += '{';
       trace_out.str_trace +=
           fn_scan_trace_esc(cppxls::core::xml_value(*res_cur));
@@ -254,11 +254,11 @@ struct ScanTrace {
     if (!res_kind) {
       return "<reject>";
     }
-    if (*res_kind == cppxls::core::XmlKind::eElem) {
+    if (*res_kind == cppxls::core::XmlKind::kElem) {
       const auto opt_v{cppxls::core::xml_attr(*res_cur, str_name)};
       return opt_v ? fn_scan_trace_esc(*opt_v) : std::string{"<none>"};
     }
-    if (*res_kind == cppxls::core::XmlKind::eEnd) {
+    if (*res_kind == cppxls::core::XmlKind::kEnd) {
       return "<none>";
     }
   }
@@ -281,7 +281,7 @@ auto case_xml_scan_gates() -> int {
       if (!res_kind) {
         return std::optional<cppxls::core::XmlKind>{};
       }
-      if (*res_kind == cppxls::core::XmlKind::eEnd) {
+      if (*res_kind == cppxls::core::XmlKind::kEnd) {
         return std::optional{*res_kind};
       }
     }
@@ -306,7 +306,7 @@ auto case_xml_scan_gates() -> int {
       return 1;
     }
     const auto res_kind{cppxls::core::xml_next(*res_cur)};
-    if (!res_kind || *res_kind != cppxls::core::XmlKind::eElem) {
+    if (!res_kind || *res_kind != cppxls::core::XmlKind::kElem) {
       return 1;
     }
     const auto opt_t{cppxls::core::xml_attr_view(*res_cur, "t")};
@@ -315,7 +315,7 @@ auto case_xml_scan_gates() -> int {
       return 1;
     }
     const auto res_text{cppxls::core::xml_next(*res_cur)};
-    if (!res_text || *res_text != cppxls::core::XmlKind::eText ||
+    if (!res_text || *res_text != cppxls::core::XmlKind::kText ||
         cppxls::core::xml_value(*res_cur) != "a\nb\nc") {
       std::println("text eol norm wrong: [{}]",
                    std::string{cppxls::core::xml_value(*res_cur)});
@@ -331,7 +331,7 @@ auto case_xml_depth_limit() -> int {
       cppxls::core::ErrorCode::kOk, cppxls::core::ErrorCode::kParse,
       cppxls::core::ErrorCode::kParse};
   constexpr std::array<cppxls::core::OpenMode, 2> arr_modes{
-      cppxls::core::OpenMode::eFull, cppxls::core::OpenMode::eFastRead};
+      cppxls::core::OpenMode::kFull, cppxls::core::OpenMode::kFastRead};
   bool b_ok{true};
   for (std::size_t st_d{0}; st_d < arr_depth.size(); ++st_d) {
     const std::size_t st_depth{arr_depth[st_d]};
@@ -341,7 +341,7 @@ auto case_xml_depth_limit() -> int {
            b_ok;
     for (const cppxls::core::OpenMode e_mode : arr_modes) {
       const std::string_view str_mode{
-          e_mode == cppxls::core::OpenMode::eFull ? "full" : "fast"};
+          e_mode == cppxls::core::OpenMode::kFull ? "full" : "fast"};
       b_ok = fn_nesting_check(
                  std::format("full sst depth {} mode {}", st_depth, str_mode),
                  fn_nesting_probe_full(fn_nesting_spec_sst(st_depth), e_mode),
@@ -351,13 +351,13 @@ auto case_xml_depth_limit() -> int {
     b_ok =
         fn_nesting_check(std::format("full sheet depth {}", st_depth),
                          fn_nesting_probe_full(fn_nesting_spec_sheet(st_depth),
-                                               cppxls::core::OpenMode::eFull),
+                                               cppxls::core::OpenMode::kFull),
                          e_want) &&
         b_ok;
     b_ok = fn_nesting_check(
                std::format("full sheet skipped subtree depth {}", st_depth),
                fn_nesting_probe_full(fn_nesting_spec_sheet_skipped(st_depth),
-                                     cppxls::core::OpenMode::eFull),
+                                     cppxls::core::OpenMode::kFull),
                e_want) &&
            b_ok;
     b_ok = fn_nesting_check(std::format("seq sst depth {}", st_depth),
@@ -486,10 +486,10 @@ auto case_xml_scan_conformance() -> int {
     spec_out.str_styles = kStrConfStyles;
     spec_out.str_sheet1 = kStrConfSheet;
     constexpr std::array<cppxls::core::OpenMode, 2> arr_modes{
-        cppxls::core::OpenMode::eFull, cppxls::core::OpenMode::eFastRead};
+        cppxls::core::OpenMode::kFull, cppxls::core::OpenMode::kFastRead};
     for (const cppxls::core::OpenMode e_mode : arr_modes) {
       const std::string_view str_mode{
-          e_mode == cppxls::core::OpenMode::eFull ? "full" : "fast"};
+          e_mode == cppxls::core::OpenMode::kFull ? "full" : "fast"};
       auto res_cur{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec_out), e_mode)};
       if (!res_cur) {
         std::println(std::cerr, "full mode {} open failed: {}", str_mode,

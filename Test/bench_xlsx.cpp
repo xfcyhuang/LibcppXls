@@ -18,10 +18,10 @@ using cppxls::test::make_corpus_xls;
 using cppxls::test::make_corpus_xlsx;
 
 constexpr std::array<CorpusShape, 4> kArrShapes{
-    CorpusShape::eDense, CorpusShape::eSst, CorpusShape::eSparse,
-    CorpusShape::eRich};
+    CorpusShape::kDense, CorpusShape::kSst, CorpusShape::kSparse,
+    CorpusShape::kRich};
 constexpr std::array<CorpusScale, 3> kArrScales{
-    CorpusScale::eS, CorpusScale::eM, CorpusScale::eL};
+    CorpusScale::kS, CorpusScale::kM, CorpusScale::kL};
 constexpr std::array<std::string_view, 4> kArrShapeNames{"dense", "sst",
                                                          "sparse", "rich"};
 constexpr std::array<std::string_view, 3> kArrScaleNames{"S", "M", "L"};
@@ -162,7 +162,7 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params_source,
         if (!res_kind) {
           std::exit(1);
         }
-        if (*res_kind == cppxls::core::XmlKind::eEnd) {
+        if (*res_kind == cppxls::core::XmlKind::kEnd) {
           break;
         }
         ++st_nodes;
@@ -176,7 +176,7 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params_source,
   fn_pool_refill(pool_out, st_rounds);
   xlsx_out.fp8_ms_open = best_of(st_rounds, [&](double* p_sink) {
     auto res_wb{cppxls::xlsx::open_xlsx_owned(
-        fn_pool_take(pool_out), cppxls::core::OpenMode::eFull, {})};
+        fn_pool_take(pool_out), cppxls::core::OpenMode::kFull, {})};
     if (!res_wb) {
       std::println("open failed: {}", res_wb.error().str_message);
       std::exit(1);
@@ -189,7 +189,7 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params_source,
   const cppxls::core::Workbook wb_open{[&] {
     auto res_wb{
         cppxls::xlsx::open_xlsx_owned(std::vector<std::byte>{pool_out.vec_file},
-                                      cppxls::core::OpenMode::eFull, {})};
+                                      cppxls::core::OpenMode::kFull, {})};
     if (!res_wb) {
       std::exit(1);
     }
@@ -344,18 +344,18 @@ auto bench_xls_corpus(CorpusShape e_shape, const CorpusParams& params_source,
     }
   };
   xls_out.fp8_ms_open_full = best_of(st_rounds, [&](double* p_sink) {
-    fn_open_tick(cppxls::core::OpenMode::eFull, p_sink);
+    fn_open_tick(cppxls::core::OpenMode::kFull, p_sink);
   });
 
   fn_pool_refill(pool_out, st_rounds);
   xls_out.fp8_ms_open_fast = best_of(st_rounds, [&](double* p_sink) {
-    fn_open_tick(cppxls::core::OpenMode::eFastRead, p_sink);
+    fn_open_tick(cppxls::core::OpenMode::kFastRead, p_sink);
   });
 
   const cppxls::core::Workbook wb_open{[&] {
     auto res_wb{cppxls::xls::open_workbook_owned(
         std::vector<std::byte>{pool_out.vec_file},
-        cppxls::core::OpenMode::eFull)};
+        cppxls::core::OpenMode::kFull)};
     if (!res_wb) {
       std::exit(1);
     }

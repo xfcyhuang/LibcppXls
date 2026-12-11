@@ -879,11 +879,11 @@ auto case_fast_open_parity() -> int {
             rec(kU2RecRow, fn_bb_take(bb_rowrec)),
             rec(kU2RecMergedcells, fn_bb_take(bb_merged)), eof_rec()})};
   const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
-  auto res_wb_full{open_wb_mode(vec_ole, cppxls::core::OpenMode::eFull)};
+  auto res_wb_full{open_wb_mode(vec_ole, cppxls::core::OpenMode::kFull)};
   if (!res_wb_full) {
     return 1;
   }
-  auto res_wb_fast{open_wb_mode(vec_ole, cppxls::core::OpenMode::eFastRead)};
+  auto res_wb_fast{open_wb_mode(vec_ole, cppxls::core::OpenMode::kFastRead)};
   if (!res_wb_fast) {
     return 1;
   }
@@ -962,11 +962,11 @@ auto case_fast_sst_intact() -> int {
             rec(kU2RecContinue, fn_bb_take(bb_c1)),
             rec(kU2RecContinue, fn_bb_take(bb_c2)), eof_rec()})};
   const std::vector<std::byte> vec_ole{make_ole(vec_stream, default_spec())};
-  auto res_wb_full{open_wb_mode(vec_ole, cppxls::core::OpenMode::eFull)};
+  auto res_wb_full{open_wb_mode(vec_ole, cppxls::core::OpenMode::kFull)};
   if (!res_wb_full) {
     return 1;
   }
-  auto res_wb_fast{open_wb_mode(vec_ole, cppxls::core::OpenMode::eFastRead)};
+  auto res_wb_fast{open_wb_mode(vec_ole, cppxls::core::OpenMode::kFastRead)};
   if (!res_wb_fast) {
     return 1;
   }
@@ -994,7 +994,7 @@ auto case_fast_truncated() -> int {
   const std::vector<std::byte> vec_stream{
       join({bof_globals(), boundsheet(0), fn_bb_take(bb_trunc)})};
   auto res_open{cppxls::xls::open_workbook_buffer(
-      make_ole(vec_stream, default_spec()), cppxls::core::OpenMode::eFastRead)};
+      make_ole(vec_stream, default_spec()), cppxls::core::OpenMode::kFastRead)};
   if (res_open || res_open.error().e_code != cppxls::core::ErrorCode::kParse) {
     std::println("open rc {}",
                  res_open ? 0 : static_cast<int>(res_open.error().e_code));
@@ -1569,8 +1569,8 @@ auto case_xls_dims_mismatch() -> int {
                           bool b_dims_first) -> std::size_t {
     const std::vector<std::byte> vec_ole{
         make_ole(fn_book(vec_dims, b_dims_first), default_spec())};
-    auto res_wb_full{open_wb_mode(vec_ole, cppxls::core::OpenMode::eFull)};
-    auto res_wb_fast{open_wb_mode(vec_ole, cppxls::core::OpenMode::eFastRead)};
+    auto res_wb_full{open_wb_mode(vec_ole, cppxls::core::OpenMode::kFull)};
+    auto res_wb_fast{open_wb_mode(vec_ole, cppxls::core::OpenMode::kFastRead)};
     if (!res_wb_full || !res_wb_fast) {
       std::println("dims {}: open failed", str_label);
       return 1;

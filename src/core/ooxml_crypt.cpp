@@ -183,10 +183,10 @@ struct AgilePlan {
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == XmlKind::eEnd) {
+    if (*res_kind == XmlKind::kEnd) {
       break;
     }
-    if (*res_kind != XmlKind::eElem) {
+    if (*res_kind != XmlKind::kElem) {
       continue;
     }
     const std::string_view str_name{xml_local_name(cur_scan)};
@@ -504,10 +504,10 @@ auto ooxml_probe_kind(std::span<const std::byte> sp_info)
   const std::uint16_t u2_major{u2_at(sp_info, 0)};
   const std::uint16_t u2_minor{u2_at(sp_info, 2)};
   if (u2_major == 4 && u2_minor == 4) {
-    return OoxmlCryptKind::eAgile;
+    return OoxmlCryptKind::kAgile;
   }
   if ((u2_major == 3 || u2_major == 4) && u2_minor == 2) {
-    return OoxmlCryptKind::eStandard;
+    return OoxmlCryptKind::kStandard;
   }
   std::array<char, 8> arr_major{};
   std::array<char, 8> arr_minor{};
@@ -540,7 +540,7 @@ auto ooxml_decrypt(std::span<const std::byte> sp_info,
                 "workbook is encrypted, password required");
   }
   const std::vector<std::byte> vec_pw{fn_pw16(str_password)};
-  if (*res_kind == OoxmlCryptKind::eAgile) {
+  if (*res_kind == OoxmlCryptKind::kAgile) {
     const std::span<const std::byte> sp_xml{sp_info.subspan(8)};
     auto res_cur{xml_open(sp_xml)};
     if (!res_cur) {

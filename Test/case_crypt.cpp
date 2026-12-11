@@ -99,7 +99,7 @@ auto case_crypt_vectors() -> int {
     return 1;
   }
   CryptInfo crypt_info{};
-  crypt_info.e_kind = CryptKind::eRc4;
+  crypt_info.e_kind = CryptKind::kRc4;
   crypt_info.arr_salt = arr_salt;
   const std::array<std::byte, 16> arr_ev{
       std::byte{0xC9}, std::byte{0xE9}, std::byte{0x97}, std::byte{0xD4},
@@ -167,7 +167,7 @@ auto case_crypt_roundtrip() -> int {
   }
   const std::string str_plain{crypt_dump_cells(*res_wb_plain)};
   for (const cppxls::xls::SaveMode e_mode :
-       {cppxls::xls::SaveMode::eFull, cppxls::xls::SaveMode::eFastWrite}) {
+       {cppxls::xls::SaveMode::kFull, cppxls::xls::SaveMode::kFastWrite}) {
     auto res_enc{cppxls::xls::write_workbook_bytes(wwb_source, e_mode, ch_pw)};
     if (!res_enc) {
       std::println("encrypted write failed: {}",
@@ -179,7 +179,7 @@ auto case_crypt_roundtrip() -> int {
       return 1;
     }
     for (const cppxls::core::OpenMode e_open :
-         {cppxls::core::OpenMode::eFull, cppxls::core::OpenMode::eFastRead}) {
+         {cppxls::core::OpenMode::kFull, cppxls::core::OpenMode::kFastRead}) {
       const auto res_wb{
           cppxls::xls::open_workbook_buffer(*res_enc, e_open, ch_pw)};
       if (!res_wb) {
@@ -187,17 +187,17 @@ auto case_crypt_roundtrip() -> int {
                      res_wb.error().str_message);
         return 1;
       }
-      if (e_open == cppxls::core::OpenMode::eFull &&
+      if (e_open == cppxls::core::OpenMode::kFull &&
           crypt_dump_cells(*res_wb) != str_plain) {
         std::println("encrypted roundtrip cells differ (save mode {})",
-                     e_mode == cppxls::xls::SaveMode::eFull ? 0 : 1);
+                     e_mode == cppxls::xls::SaveMode::kFull ? 0 : 1);
         return 1;
       }
     }
   }
   const auto res_owned{
       cppxls::xls::open_workbook_owned(
-          *res_plain, cppxls::core::OpenMode::eFull, ch_pw)};
+          *res_plain, cppxls::core::OpenMode::kFull, ch_pw)};
   if (!res_owned) {
     std::println("password on unencrypted buffer failed");
     return 1;
@@ -219,7 +219,7 @@ auto case_crypt_errors() -> int {
     return 1;
   }
   const auto res_bad_pw{
-      cppxls::xls::open_workbook_buffer(*res_enc, cppxls::core::OpenMode::eFull,
+      cppxls::xls::open_workbook_buffer(*res_enc, cppxls::core::OpenMode::kFull,
                                         "wrong")};
   if (res_bad_pw ||
       res_bad_pw.error().e_code != cppxls::core::ErrorCode::kWrongPassword) {
@@ -423,7 +423,7 @@ auto case_crypt_pw_length_codes() -> int {
                         cppxls::core::ErrorCode::kUnsupportedEncryption);
   for (const auto& [str_what, str_pw, e_want] : vec_read) {
     const auto res_cur{cppxls::xls::open_workbook_buffer(
-        *res_enc, cppxls::core::OpenMode::eFull, str_pw)};
+        *res_enc, cppxls::core::OpenMode::kFull, str_pw)};
     if (fn_code(res_cur) != e_want) {
       std::println("{}: code {} want {}", str_what,
                    cppxls::core::error_text(fn_code(res_cur)),
@@ -472,8 +472,8 @@ auto case_crypt_pw_length_codes() -> int {
   constexpr std::array<std::string_view, 2> arr_mode_names{"full", "fast"};
   for (std::size_t st_m{0}; st_m < arr_mode_names.size(); ++st_m) {
     const cppxls::xls::SaveMode e_mode{
-        st_m == 0 ? cppxls::xls::SaveMode::eFull
-                  : cppxls::xls::SaveMode::eFastWrite};
+        st_m == 0 ? cppxls::xls::SaveMode::kFull
+                  : cppxls::xls::SaveMode::kFastWrite};
     const std::string_view str_mode{arr_mode_names[st_m]};
     const auto res_long{cppxls::xls::write_workbook_bytes(
         wwb_out, e_mode, std::string(256, 'x'))};
@@ -499,7 +499,7 @@ auto case_crypt_pw_length_codes() -> int {
       return 1;
     }
     const auto res_open{cppxls::xls::open_workbook_buffer(
-        *res_ok, cppxls::core::OpenMode::eFull, str_pw_255)};
+        *res_ok, cppxls::core::OpenMode::kFull, str_pw_255)};
     if (!res_open) {
       std::println("mode {}: 255-unit password reopen failed: {}", str_mode,
                    res_open.error().str_message);
@@ -570,51 +570,51 @@ auto case_crypt_read_pw_utf8() -> int {
     const std::string str_bad{arr_bad[st_bad]};
     b_ok = fn_want("encrypted buffer full",
                    fn_code(cppxls::xls::open_workbook_buffer(
-                       *res_enc, cppxls::core::OpenMode::eFull, str_bad)),
+                       *res_enc, cppxls::core::OpenMode::kFull, str_bad)),
                    cppxls::core::ErrorCode::kInvalid, st_bad) &&
            fn_want("encrypted buffer fast",
                    fn_code(cppxls::xls::open_workbook_buffer(
-                       *res_enc, cppxls::core::OpenMode::eFastRead, str_bad)),
+                       *res_enc, cppxls::core::OpenMode::kFastRead, str_bad)),
                    cppxls::core::ErrorCode::kInvalid, st_bad) &&
            fn_want("encrypted owned",
                    fn_code(cppxls::xls::open_workbook_owned(
                        std::vector<std::byte>{*res_enc},
-                       cppxls::core::OpenMode::eFull, str_bad)),
+                       cppxls::core::OpenMode::kFull, str_bad)),
                    cppxls::core::ErrorCode::kInvalid, st_bad) &&
            fn_want("encrypted file",
                    fn_code(cppxls::xls::open_workbook_file(
-                       pth_enc, cppxls::core::OpenMode::eFull, str_bad)),
+                       pth_enc, cppxls::core::OpenMode::kFull, str_bad)),
                    cppxls::core::ErrorCode::kInvalid, st_bad) &&
            fn_want("plain buffer",
                    fn_code(cppxls::xls::open_workbook_buffer(
-                       *res_plain, cppxls::core::OpenMode::eFull, str_bad)),
+                       *res_plain, cppxls::core::OpenMode::kFull, str_bad)),
                    cppxls::core::ErrorCode::kInvalid, st_bad) &&
            fn_want("plain file",
                    fn_code(cppxls::xls::open_workbook_file(
-                       pth_plain, cppxls::core::OpenMode::eFull, str_bad)),
+                       pth_plain, cppxls::core::OpenMode::kFull, str_bad)),
                    cppxls::core::ErrorCode::kInvalid, st_bad);
   }
   if (b_ok) {
     b_ok = fn_want("encrypted no password",
                    fn_code(cppxls::xls::open_workbook_buffer(
-                       *res_enc, cppxls::core::OpenMode::eFull, "")),
+                       *res_enc, cppxls::core::OpenMode::kFull, "")),
                    cppxls::core::ErrorCode::kUnsupportedEncryption, 0) &&
            fn_want("plain no password full",
                    fn_code(cppxls::xls::open_workbook_buffer(
-                       *res_plain, cppxls::core::OpenMode::eFull, "")),
+                       *res_plain, cppxls::core::OpenMode::kFull, "")),
                    cppxls::core::ErrorCode::kOk, 0) &&
            fn_want("plain no password fast",
                    fn_code(cppxls::xls::open_workbook_buffer(
-                       *res_plain, cppxls::core::OpenMode::eFastRead, "")),
+                       *res_plain, cppxls::core::OpenMode::kFastRead, "")),
                    cppxls::core::ErrorCode::kOk, 0) &&
            fn_want("plain no password file",
                    fn_code(cppxls::xls::open_workbook_file(
-                       pth_plain, cppxls::core::OpenMode::eFull, "")),
+                       pth_plain, cppxls::core::OpenMode::kFull, "")),
                    cppxls::core::ErrorCode::kOk, 0);
   }
   const char ch_pw[]{"pw \xE6\xB5\x8B\xE8\xAF\x95"};
   for (const cppxls::xls::SaveMode e_save :
-       {cppxls::xls::SaveMode::eFull, cppxls::xls::SaveMode::eFastWrite}) {
+       {cppxls::xls::SaveMode::kFull, cppxls::xls::SaveMode::kFastWrite}) {
     if (!b_ok) {
       break;
     }
@@ -626,7 +626,7 @@ auto case_crypt_read_pw_utf8() -> int {
       break;
     }
     for (const cppxls::core::OpenMode e_open :
-         {cppxls::core::OpenMode::eFull, cppxls::core::OpenMode::eFastRead}) {
+         {cppxls::core::OpenMode::kFull, cppxls::core::OpenMode::kFastRead}) {
       const auto res_o{
           cppxls::xls::open_workbook_buffer(*res_e, e_open, ch_pw)};
       if (!res_o) {
@@ -638,13 +638,13 @@ auto case_crypt_read_pw_utf8() -> int {
     b_ok = b_ok &&
            fn_want("unicode password with ascii guess",
                    fn_code(cppxls::xls::open_workbook_buffer(
-                       *res_e, cppxls::core::OpenMode::eFull, "secret")),
+                       *res_e, cppxls::core::OpenMode::kFull, "secret")),
                    cppxls::core::ErrorCode::kWrongPassword, 0);
   }
   if (b_ok) {
     b_ok = fn_want("file with password",
                    fn_code(cppxls::xls::open_workbook_file(
-                       pth_enc, cppxls::core::OpenMode::eFull, "secret")),
+                       pth_enc, cppxls::core::OpenMode::kFull, "secret")),
                    cppxls::core::ErrorCode::kOk, 0);
   }
   std::filesystem::remove(pth_enc, ec_remove);

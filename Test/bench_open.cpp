@@ -77,9 +77,9 @@ auto main(int i4_argc, char** p_argv) -> int {
           : std::size_t{20}};
   std::println("file {} rounds {} (min of N after 1 warmup)",
                pth_file.string(), st_rounds);
-  const double fp8_full{bench_mode(pth_file, cppxls::core::OpenMode::eFull,
+  const double fp8_full{bench_mode(pth_file, cppxls::core::OpenMode::kFull,
                                    st_rounds)};
-  const double fp8_fast{bench_mode(pth_file, cppxls::core::OpenMode::eFastRead,
+  const double fp8_fast{bench_mode(pth_file, cppxls::core::OpenMode::kFastRead,
                                    st_rounds)};
   std::println("full {:.3f} ms", fp8_full);
   std::println("fast {:.3f} ms", fp8_fast);

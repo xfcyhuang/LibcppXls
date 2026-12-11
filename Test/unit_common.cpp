@@ -235,7 +235,7 @@ auto write_ok(const cppxls::xls::WriteWorkbook& wwb_source)
 auto open_xlsx_wb(const std::vector<std::byte>& vec_zip)
     -> cppxls::core::Result<cppxls::core::Workbook> {
   auto res_open{cppxls::xlsx::open_xlsx_owned(
-      std::vector<std::byte>{vec_zip}, cppxls::core::OpenMode::eFull, {})};
+      std::vector<std::byte>{vec_zip}, cppxls::core::OpenMode::kFull, {})};
   if (!res_open) {
     std::println("open_xlsx_owned failed: {}", res_open.error().str_message);
   }

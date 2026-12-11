@@ -109,14 +109,14 @@ struct CellParts {
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
-    if (*res_kind == core::XmlKind::eEndElem &&
+    if (*res_kind == core::XmlKind::kEndElem &&
         core::xml_depth(cur_scan) <= i4_depth) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem) {
+    if (*res_kind != core::XmlKind::kElem) {
       continue;
     }
     const std::string_view str_name{core::xml_local_name(cur_scan)};
@@ -301,14 +301,14 @@ fn_walk_row(core::XmlCursor& cur_scan, const core::Workbook& wb_source,
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
-    if (*res_kind == core::XmlKind::eEndElem &&
+    if (*res_kind == core::XmlKind::kEndElem &&
         core::xml_depth(cur_scan) <= i4_depth) {
       return u4_row + 1;
     }
-    if (*res_kind != core::XmlKind::eElem) {
+    if (*res_kind != core::XmlKind::kElem) {
       continue;
     }
     if (core::xml_local_name(cur_scan) == "c") {
@@ -344,14 +344,14 @@ struct SheetWalk {
     if (!res_row) {
       return std::unexpected{res_row.error()};
     }
-    if (*res_row == core::XmlKind::eEnd) {
+    if (*res_row == core::XmlKind::kEnd) {
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
-    if (*res_row == core::XmlKind::eEndElem &&
+    if (*res_row == core::XmlKind::kEndElem &&
         core::xml_depth(cur_scan) <= i4_depth) {
       break;
     }
-    if (*res_row != core::XmlKind::eElem) {
+    if (*res_row != core::XmlKind::kElem) {
       continue;
     }
     if (core::xml_local_name(cur_scan) == "row") {
@@ -378,14 +378,14 @@ struct SheetWalk {
     if (!res_mc) {
       return std::unexpected{res_mc.error()};
     }
-    if (*res_mc == core::XmlKind::eEnd) {
+    if (*res_mc == core::XmlKind::kEnd) {
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
-    if (*res_mc == core::XmlKind::eEndElem &&
+    if (*res_mc == core::XmlKind::kEndElem &&
         core::xml_depth(cur_scan) <= i4_depth) {
       break;
     }
-    if (*res_mc != core::XmlKind::eElem) {
+    if (*res_mc != core::XmlKind::kElem) {
       continue;
     }
     if (core::xml_local_name(cur_scan) == "mergeCell") {
@@ -426,14 +426,14 @@ struct SheetWalk {
     if (!res_col) {
       return std::unexpected{res_col.error()};
     }
-    if (*res_col == core::XmlKind::eEnd) {
+    if (*res_col == core::XmlKind::kEnd) {
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
-    if (*res_col == core::XmlKind::eEndElem &&
+    if (*res_col == core::XmlKind::kEndElem &&
         core::xml_depth(cur_scan) <= i4_depth) {
       break;
     }
-    if (*res_col != core::XmlKind::eElem) {
+    if (*res_col != core::XmlKind::kElem) {
       continue;
     }
     if (core::xml_local_name(cur_scan) == "col") {
@@ -649,10 +649,10 @@ auto fn_sheet_fill_shared(SheetCells& cells_target,
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem) {
+    if (*res_kind != core::XmlKind::kElem) {
       continue;
     }
     const std::string_view str_name{core::xml_local_name(cur_scan)};

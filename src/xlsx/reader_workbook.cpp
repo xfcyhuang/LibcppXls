@@ -27,10 +27,10 @@ namespace {
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem) {
+    if (*res_kind != core::XmlKind::kElem) {
       continue;
     }
     const std::string_view str_name{core::xml_local_name(cur_scan)};
@@ -41,14 +41,14 @@ namespace {
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
-        if (*res_in == core::XmlKind::eEnd) {
+        if (*res_in == core::XmlKind::kEnd) {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
-        if (*res_in == core::XmlKind::eEndElem &&
+        if (*res_in == core::XmlKind::kEndElem &&
             core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
-        if (*res_in != core::XmlKind::eElem) {
+        if (*res_in != core::XmlKind::kElem) {
           continue;
         }
         if (core::xml_local_name(cur_scan) == "sheet") {
@@ -86,14 +86,14 @@ namespace {
         if (!res_bv) {
           return std::unexpected{res_bv.error()};
         }
-        if (*res_bv == core::XmlKind::eEnd) {
+        if (*res_bv == core::XmlKind::kEnd) {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
-        if (*res_bv == core::XmlKind::eEndElem &&
+        if (*res_bv == core::XmlKind::kEndElem &&
             core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
-        if (*res_bv != core::XmlKind::eElem) {
+        if (*res_bv != core::XmlKind::kElem) {
           continue;
         }
         if (core::xml_local_name(cur_scan) == "workbookView") {
@@ -133,14 +133,14 @@ namespace {
       if (!res_kind) {
         return std::unexpected{res_kind.error()};
       }
-      if (*res_kind == core::XmlKind::eEnd) {
+      if (*res_kind == core::XmlKind::kEnd) {
         return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
       }
-      if (*res_kind == core::XmlKind::eEndElem &&
+      if (*res_kind == core::XmlKind::kEndElem &&
           core::xml_depth(cur_scan) <= i4_depth) {
         break;
       }
-      if (*res_kind != core::XmlKind::eElem) {
+      if (*res_kind != core::XmlKind::kElem) {
         continue;
       }
       const std::string_view str_name{core::xml_local_name(cur_scan)};
@@ -223,10 +223,10 @@ namespace {
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem) {
+    if (*res_kind != core::XmlKind::kElem) {
       continue;
     }
     const std::string_view str_name{core::xml_local_name(cur_scan)};
@@ -242,14 +242,14 @@ namespace {
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
-        if (*res_in == core::XmlKind::eEnd) {
+        if (*res_in == core::XmlKind::kEnd) {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
-        if (*res_in == core::XmlKind::eEndElem &&
+        if (*res_in == core::XmlKind::kEndElem &&
             core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
-        if (*res_in != core::XmlKind::eElem) {
+        if (*res_in != core::XmlKind::kElem) {
           continue;
         }
         if (core::xml_local_name(cur_scan) == "font") {
@@ -268,14 +268,14 @@ namespace {
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
-        if (*res_in == core::XmlKind::eEnd) {
+        if (*res_in == core::XmlKind::kEnd) {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
-        if (*res_in == core::XmlKind::eEndElem &&
+        if (*res_in == core::XmlKind::kEndElem &&
             core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
-        if (*res_in != core::XmlKind::eElem) {
+        if (*res_in != core::XmlKind::kElem) {
           continue;
         }
         if (core::xml_local_name(cur_scan) == "numFmt") {
@@ -299,14 +299,14 @@ namespace {
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
-        if (*res_in == core::XmlKind::eEnd) {
+        if (*res_in == core::XmlKind::kEnd) {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
-        if (*res_in == core::XmlKind::eEndElem &&
+        if (*res_in == core::XmlKind::kEndElem &&
             core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
-        if (*res_in != core::XmlKind::eElem) {
+        if (*res_in != core::XmlKind::kElem) {
           continue;
         }
         if (core::xml_local_name(cur_scan) == "xf") {
@@ -338,10 +338,10 @@ namespace {
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem) {
+    if (*res_kind != core::XmlKind::kElem) {
       continue;
     }
     const std::string_view str_name{core::xml_local_name(cur_scan)};
@@ -361,14 +361,14 @@ namespace {
       if (!res_in) {
         return std::unexpected{res_in.error()};
       }
-      if (*res_in == core::XmlKind::eEnd) {
+      if (*res_in == core::XmlKind::kEnd) {
         return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
       }
-      if (*res_in == core::XmlKind::eEndElem &&
+      if (*res_in == core::XmlKind::kEndElem &&
           core::xml_depth(cur_scan) <= i4_depth) {
         break;
       }
-      if (*res_in != core::XmlKind::eElem) {
+      if (*res_in != core::XmlKind::kElem) {
         continue;
       }
       if (b_fmts) {
@@ -568,7 +568,7 @@ auto load_xlsx(std::vector<std::byte> vec_zip, core::OpenMode e_mode)
   }
 
   if (const auto opt_st{fn_find_part_by_type(map_types, "styles+xml")}) {
-    if (e_mode == core::OpenMode::eFull) {
+    if (e_mode == core::OpenMode::kFull) {
       auto res_st{fn_xml_open_part(zf_source, *opt_st)};
       if (!res_st) {
         return std::unexpected{res_st.error()};

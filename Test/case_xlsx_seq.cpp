@@ -291,7 +291,7 @@ auto case_xlsx_seq_part_missing() -> int {
     const std::pair<bool, std::string> pair_want{
         false, str_code + " xlsx: part not found: " + std::string{str_drop}};
     const auto res_pipeline{cppxls::xlsx::open_xlsx_owned(
-        std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::eFull, {})};
+        std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::kFull, {})};
     const auto pair_pipeline{fn_describe(res_pipeline)};
     if (pair_pipeline != pair_want) {
       std::println("full pipeline drop [{}]: accepted {} got [{}]", str_drop,
@@ -326,7 +326,7 @@ auto case_xlsx_seq_part_missing() -> int {
   const std::vector<std::byte> vec_sst{
       fn_without(make_xlsx(spec_sst), "xl/sharedStrings.xml")};
   const auto res_sst_pipeline{cppxls::xlsx::open_xlsx_owned(
-      std::vector<std::byte>{vec_sst}, cppxls::core::OpenMode::eFull, {})};
+      std::vector<std::byte>{vec_sst}, cppxls::core::OpenMode::kFull, {})};
   const auto res_sst_seq{
       cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_sst}, {})};
   const std::pair<bool, std::string> pair_sst_pipeline{

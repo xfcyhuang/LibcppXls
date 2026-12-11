@@ -7,16 +7,16 @@ import cppxls.test.fixture;
 export namespace cppxls::test {
 
 enum class CorpusShape : std::uint8_t {
-  eDense,
-  eSst,
-  eSparse,
-  eRich,
+  kDense,
+  kSst,
+  kSparse,
+  kRich,
 };
 
 enum class CorpusScale : std::uint8_t {
-  eS,
-  eM,
-  eL,
+  kS,
+  kM,
+  kL,
 };
 
 struct CorpusParams {

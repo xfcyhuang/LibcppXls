@@ -1367,3 +1367,39 @@ struct CaseEntry {
 - 测试侧仍有字面量的几类：BOF 之外的记录体字段值、zip 的本地头与中央目录签名、XML 片段里的命名空间与属性值；它们各只在一两处出现，没有集中。
 - 7 行超长行是字符串字面量（81 到 149 列），未拆。
 - issue #37、#38、#39 的提交都已落盘，issue 仍未关闭、也没有关闭评论。
+
+### 枚举值命名统一（issue #44）
+
+阶段⑤的收尾。全库带 `e` 前缀的 27 个枚举值改成 `kCamelCase`，README、GLOSSARY、ARCHITECTURE 里的引用同步。行为不变，以改前改后的等价性比对、函数级反汇编对比与 token 比对代替红灯。同前几张，没有开子代理。37 文件 +369/−373。
+
+#### 改前的事实
+
+- 首方代码（`src` 除 `third_party`、`Test`）共 24 个 `enum class`、173 个枚举值：146 个已是 `kCamelCase`，27 个带 `e` 前缀，没有别的写法，也没有一个枚举里两种前缀并存。带 `e` 前缀的分属 8 个枚举：`OpenMode`（`eFull`、`eFastRead`）、`SaveMode`（`eFull`、`eFastWrite`）、`CryptKind`（4 个）、`OoxmlCryptKind`（3 个）、`XmlKind`（5 个）、`WriteKind`（4 个），以及测试语料的 `CorpusShape`（4 个）与 `CorpusScale`（3 个）；23 个不同的名字。
+- 代码里共 372 处：345 处带 `::` 限定，27 处是定义本身；没有一处出现在字符串字面量里；`using enum` 只有 `error.cpp` 的一处，波及的 `ErrorCode` 本来就是 `k` 前缀。去掉 `e` 之后没有一个枚举内部撞名。
+- 文档引用：README 9 行、GLOSSARY 一条的 2 行、ARCHITECTURE 2 行；`code_review.md` 里有 27 行是各票当时的记录。
+
+#### 做法
+
+- 一次全词替换：34 个代码文件 372 个 token，`eXxx` 改 `kXxx`。新名字与旧名字等长，没有行的长度变化，也没有折行。
+- 文档同步：README 17 处、GLOSSARY 3 处、ARCHITECTURE 2 处；`ARCHITECTURE.md`「命名前缀扩展」里「全库一次切换由 issue #44 完成」那句改成已完成的事实。`code_review.md` 里各票的小节是当时的记录，未改。
+
+#### 自查
+
+- token 比对：改前与最终形态逐 token 比较，差异只有 372 处枚举值改名（23 对），没有别的差异。
+- 再盘一遍：173 个枚举值全部是 `kCamelCase`。
+- README、GLOSSARY、ARCHITECTURE 里没有残留的 `eFull`、`eFastRead`、`eFastWrite`。
+
+#### 等价性验证
+
+- 行为对拍，三编排各 34 项共 102 项，99 项逐字节相同，不同的是三个编排各自的 `bench_save`，只有耗时数字不同。七条交叉对拍脚本配改前与改后的程序各跑一遍：退出码与输出相同。
+- 函数级反汇编对比：`xls_unit` 与 `xls_bench_xlsx` 在三个编排里全部函数逐指令相同（库的代码与测试代码都在内：基线 3037 个与 978 个，ASan 4163 个与 1723 个，硬化 3064 个与 997 个）。所以没有跑基准。
+
+#### 构建
+
+最终形态三编排各做一次清空重编（基线 162 步、ASan 164 步、硬化 164 步），零告警；ctest 198/198 全绿 ×3（基线 11.86s / ASan 40.71s / 硬化 12.48s），无消毒器输出。ctest 条目数不变。
+
+#### 范围外发现与未尽事项
+
+- `eS`、`eM`、`eL` 改成 `kS`、`kM`、`kL`（测试语料的档位），助记符只有一个字母，形态上合规。
+- `code_review.md` 历史小节里仍是旧名。
+- issue #37、#38、#39 的提交都已落盘，issue 仍未关闭、也没有关闭评论。

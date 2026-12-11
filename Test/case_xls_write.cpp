@@ -139,7 +139,7 @@ auto case_write_merge_roundtrip() -> int {
   }
   const auto res_fast{
       cppxls::xls::open_workbook_buffer(vec_file,
-                                            cppxls::core::OpenMode::eFastRead)};
+                                            cppxls::core::OpenMode::kFastRead)};
   if (!res_fast) {
     std::println("fast open failed: {}", res_fast.error().str_message);
     return 1;
@@ -604,7 +604,7 @@ auto case_write_fast_parity() -> int {
   const cppxls::xls::WriteWorkbook wwb_source{fn_build()};
   const auto res_full{cppxls::xls::write_workbook_bytes(wwb_source)};
   const auto res_fast{cppxls::xls::write_workbook_bytes(
-      wwb_source, cppxls::xls::SaveMode::eFastWrite)};
+      wwb_source, cppxls::xls::SaveMode::kFastWrite)};
   if (!res_full || !res_fast) {
     std::println("write failed: {} / {}",
                  res_full ? std::string{"ok"} : res_full.error().str_message,
@@ -649,7 +649,7 @@ auto case_write_fast_unsorted() -> int {
   };
   wwb_out.vec_sheets = {sheet_out};
   const auto res_fast{cppxls::xls::write_workbook_bytes(
-      wwb_out, cppxls::xls::SaveMode::eFastWrite)};
+      wwb_out, cppxls::xls::SaveMode::kFastWrite)};
   if (res_fast ||
       res_fast.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("unsorted accepted by fast mode");
@@ -667,7 +667,7 @@ auto case_write_fast_unsorted() -> int {
                     });
   wwb_out.vec_sheets = {sheet_out};
   const auto res_fast_sorted{cppxls::xls::write_workbook_bytes(
-      wwb_out, cppxls::xls::SaveMode::eFastWrite)};
+      wwb_out, cppxls::xls::SaveMode::kFastWrite)};
   if (!res_fast_sorted || *res_fast_sorted != *res_full) {
     std::println("sorted fast bytes differ from full");
     return 1;
@@ -764,7 +764,7 @@ auto case_write_font_roundtrip() -> int {
   }
   const auto res_fast{
       cppxls::xls::open_workbook_buffer(vec_file,
-                                            cppxls::core::OpenMode::eFastRead)};
+                                            cppxls::core::OpenMode::kFastRead)};
   if (!res_fast) {
     std::println("fast open failed: {}", res_fast.error().str_message);
     return 1;
@@ -868,7 +868,7 @@ auto case_write_font_fast_clamp() -> int {
   wwb_out.vec_sheets[0].vec_cells.push_back(cppxls::xls::WriteCell{
       .u4_row = 2, .u4_col = 0, .u2_font = 5, .fp8_value = 1.0});
   const auto res_write{cppxls::xls::write_workbook_bytes(
-      wwb_out, cppxls::xls::SaveMode::eFastWrite)};
+      wwb_out, cppxls::xls::SaveMode::kFastWrite)};
   if (!res_write) {
     std::println("fast mode rejected font index: {}",
                  res_write.error().str_message);
@@ -976,7 +976,7 @@ auto case_write_fast_no_validate() -> int {
     return 1;
   }
   const auto res_fast{cppxls::xls::write_workbook_bytes(
-      wwb_out, cppxls::xls::SaveMode::eFastWrite)};
+      wwb_out, cppxls::xls::SaveMode::kFastWrite)};
   if (!res_fast) {
     std::println("fast mode rejected: {}", res_fast.error().str_message);
     return 1;
@@ -1123,7 +1123,7 @@ auto case_write_fast_long_label() -> int {
     return 1;
   }
   const auto res_fast{cppxls::xls::write_workbook_bytes(
-      wwb_out, cppxls::xls::SaveMode::eFastWrite)};
+      wwb_out, cppxls::xls::SaveMode::kFastWrite)};
   if (res_fast ||
       res_fast.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("fast mode accepted long label");
@@ -1170,8 +1170,8 @@ auto case_write_row_limit() -> int {
   std::vector<std::byte> vec_fast{};
   for (std::size_t st_m{0}; st_m < arr_mode_names.size(); ++st_m) {
     const cppxls::xls::SaveMode e_mode{
-        st_m == 0 ? cppxls::xls::SaveMode::eFull
-                  : cppxls::xls::SaveMode::eFastWrite};
+        st_m == 0 ? cppxls::xls::SaveMode::kFull
+                  : cppxls::xls::SaveMode::kFastWrite};
     const std::string_view str_mode{arr_mode_names[st_m]};
     const auto fn_rejects{[&](const cppxls::xls::WriteWorkbook& wwb_source,
                               std::string_view str_what) -> bool {
@@ -1316,8 +1316,8 @@ auto case_write_utf8_gates() -> int {
     const std::string str_bad{arr_bad[st_bad]};
     for (std::size_t st_m{0}; st_m < arr_mode_names.size(); ++st_m) {
       const cppxls::xls::SaveMode e_mode{
-          st_m == 0 ? cppxls::xls::SaveMode::eFull
-                    : cppxls::xls::SaveMode::eFastWrite};
+          st_m == 0 ? cppxls::xls::SaveMode::kFull
+                    : cppxls::xls::SaveMode::kFastWrite};
       const std::string_view str_mode{arr_mode_names[st_m]};
       cppxls::xls::WriteWorkbook wwb_name{fn_plain()};
       wwb_name.vec_sheets[0].str_name = "A" + str_bad + "B";
@@ -1364,8 +1364,8 @@ auto case_write_utf8_gates() -> int {
     const std::string_view str_good{arr_good[st_good]};
     for (std::size_t st_m{0}; st_m < arr_mode_names.size(); ++st_m) {
       const cppxls::xls::SaveMode e_mode{
-          st_m == 0 ? cppxls::xls::SaveMode::eFull
-                    : cppxls::xls::SaveMode::eFastWrite};
+          st_m == 0 ? cppxls::xls::SaveMode::kFull
+                    : cppxls::xls::SaveMode::kFastWrite};
       const std::string_view str_mode{arr_mode_names[st_m]};
       cppxls::xls::WriteWorkbook wwb_out{fn_plain()};
       cppxls::xls::WriteFont wfont_out{};
@@ -1403,7 +1403,7 @@ auto case_write_utf8_gates() -> int {
         return 1;
       }
       const auto res_open{cppxls::xls::open_workbook_buffer(
-          *res_enc, cppxls::core::OpenMode::eFull, str_good)};
+          *res_enc, cppxls::core::OpenMode::kFull, str_good)};
       if (!res_open) {
         std::println("mode {}: good password {} reopen failed: {}", str_mode,
                      st_good, res_open.error().str_message);
@@ -1456,7 +1456,7 @@ auto case_write_sheet_name_case_dup() -> int {
     }
   }
   const auto res_fast{cppxls::xls::write_workbook_bytes(
-      fn_wb("S", "s"), cppxls::xls::SaveMode::eFastWrite)};
+      fn_wb("S", "s"), cppxls::xls::SaveMode::kFastWrite)};
   if (!res_fast) {
     std::println("fast mode rejected case-duplicate names: {}",
                  res_fast.error().str_message);
@@ -1531,13 +1531,13 @@ auto case_write_font_empty_index() -> int {
   const cppxls::core::Workbook wb_zero{std::move(*res_wb_zero)};
   if (wb_zero.vec_fonts.size() != 1 ||
       wb_zero.vec_fonts[0].str_name != "Arial" ||
-      fn_cell_xf(fn_wb(0), cppxls::xls::SaveMode::eFull) != 0x000F) {
+      fn_cell_xf(fn_wb(0), cppxls::xls::SaveMode::kFull) != 0x000F) {
     std::println("index 0 with empty font table wrong: fonts {} xf {}",
                  wb_zero.vec_fonts.size(),
-                 fn_cell_xf(fn_wb(0), cppxls::xls::SaveMode::eFull));
+                 fn_cell_xf(fn_wb(0), cppxls::xls::SaveMode::kFull));
     return 1;
   }
-  if (fn_cell_xf(fn_wb(7), cppxls::xls::SaveMode::eFastWrite) != 0x000F) {
+  if (fn_cell_xf(fn_wb(7), cppxls::xls::SaveMode::kFastWrite) != 0x000F) {
     std::println("fast mode empty font table index 7 not default xf");
     return 1;
   }
@@ -1547,14 +1547,14 @@ auto case_write_font_empty_index() -> int {
   cppxls::xls::WriteFont wfont_b{};
   wfont_b.str_name = "Calibri";
   wwb_last.vec_fonts = {std::move(wfont_a), std::move(wfont_b)};
-  if (fn_cell_xf(wwb_last, cppxls::xls::SaveMode::eFull) != 1) {
+  if (fn_cell_xf(wwb_last, cppxls::xls::SaveMode::kFull) != 1) {
     std::println("last font index rejected for non-empty table");
     return 1;
   }
   cppxls::xls::WriteWorkbook wwb_past{wwb_last};
   wwb_past.vec_sheets[0].vec_cells[0].u2_font = 2;
   const auto res_past{cppxls::xls::write_workbook_bytes(
-      wwb_past, cppxls::xls::SaveMode::eFull)};
+      wwb_past, cppxls::xls::SaveMode::kFull)};
   if (res_past ||
       res_past.error().e_code != cppxls::core::ErrorCode::kInvalid) {
     std::println("non-empty font table accepted index past end");
@@ -1601,8 +1601,8 @@ auto case_write_col_limit() -> int {
   std::vector<std::byte> vec_fast{};
   for (std::size_t st_m{0}; st_m < arr_mode_names.size(); ++st_m) {
     const cppxls::xls::SaveMode e_mode{
-        st_m == 0 ? cppxls::xls::SaveMode::eFull
-                  : cppxls::xls::SaveMode::eFastWrite};
+        st_m == 0 ? cppxls::xls::SaveMode::kFull
+                  : cppxls::xls::SaveMode::kFastWrite};
     const std::string_view str_mode{arr_mode_names[st_m]};
     const auto fn_rejects{[&](const cppxls::xls::WriteWorkbook& wwb_source,
                               std::string_view str_what) -> bool {

@@ -712,12 +712,12 @@ auto case_biff5_codepage() -> int {
                     join({rec(kU2RecFont, fn_bb_take(bb_font5)),
                           rec(kU2RecFormat, fn_bb_take(bb_format5))}),
                     join(std::move(vec_records)))};
-  auto res_wb936{open_wb_mode(vec_ole936, cppxls::core::OpenMode::eFull)};
+  auto res_wb936{open_wb_mode(vec_ole936, cppxls::core::OpenMode::kFull)};
   if (!res_wb936) {
     return 1;
   }
   auto res_wb936_fast{
-      open_wb_mode(vec_ole936, cppxls::core::OpenMode::eFastRead)};
+      open_wb_mode(vec_ole936, cppxls::core::OpenMode::kFastRead)};
   if (!res_wb936_fast) {
     return 1;
   }
@@ -788,7 +788,7 @@ auto case_biff5_codepage() -> int {
       join({fn_label5(0, "\xCF\xF0\xE8\xE2\xE5\xF2"),
             fn_label5(1, "A\xCF\xF0" "B"),
             fn_formula5(2, "\x17\x06\xCF\xF0\xE8\xE2\xE5\xF2", false)}))};
-  auto res_wb1251{open_wb_mode(vec_ole1251, cppxls::core::OpenMode::eFull)};
+  auto res_wb1251{open_wb_mode(vec_ole1251, cppxls::core::OpenMode::kFull)};
   if (!res_wb1251) {
     return 1;
   }
@@ -813,7 +813,7 @@ auto case_biff5_codepage() -> int {
       1252, "S", {},
       join({fn_label5(0, "\x80"), fn_label5(1, "\x93"),
             fn_label5(2, "\x94"), fn_label5(3, str_all)}))};
-  auto res_wb1252{open_wb_mode(vec_ole1252, cppxls::core::OpenMode::eFull)};
+  auto res_wb1252{open_wb_mode(vec_ole1252, cppxls::core::OpenMode::kFull)};
   if (!res_wb1252) {
     return 1;
   }
@@ -854,7 +854,7 @@ auto case_biff5_codepage() -> int {
         fn_biff5_book(u2_cp, "S", {},
                       join({fn_label5(0, "\xD6\xD0"
                                          "A")}))};
-    auto res_wb{open_wb_mode(vec_ole, cppxls::core::OpenMode::eFull)};
+    auto res_wb{open_wb_mode(vec_ole, cppxls::core::OpenMode::kFull)};
     if (!res_wb) {
       return 1;
     }

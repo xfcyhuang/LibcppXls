@@ -43,7 +43,7 @@ auto case_xlsx_agile_roundtrip() -> int {
   const std::vector<std::byte> vec_zip{make_xlsx(spec_out)};
   const std::vector<std::byte> vec_ole{t_agile_ole(vec_zip, "pw1", 64)};
   const auto res_open{cppxls::xlsx::open_xlsx_owned(
-      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw1")};
+      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::kFull, "pw1")};
   if (!res_open) {
     std::println("agile open failed: {}", res_open.error().str_message);
     return 1;
@@ -70,7 +70,7 @@ auto case_xlsx_agile_wrong_pw() -> int {
   const std::vector<std::byte> vec_ole{
       t_agile_ole(make_xlsx(spec_out), "pw1", 64)};
   const auto res_open{cppxls::xlsx::open_xlsx_owned(
-      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "nope")};
+      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::kFull, "nope")};
   return !res_open && res_open.error().e_code ==
                           cppxls::core::ErrorCode::kWrongPassword
              ? 0
@@ -82,7 +82,7 @@ auto case_xlsx_agile_no_pw() -> int {
   const std::vector<std::byte> vec_ole{
       t_agile_ole(make_xlsx(spec_out), "pw1", 64)};
   const auto res_open{cppxls::xlsx::open_xlsx_owned(
-      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "")};
+      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::kFull, "")};
   return !res_open && res_open.error().e_code ==
                           cppxls::core::ErrorCode::kUnsupportedEncryption
              ? 0
@@ -99,7 +99,7 @@ auto case_xlsx_std_roundtrip() -> int {
   }
   const std::vector<std::byte> vec_ole{std::move(*res_ole)};
   const auto res_open{cppxls::xlsx::open_xlsx_owned(
-      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw2")};
+      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::kFull, "pw2")};
   if (!res_open) {
     std::println("std open failed: {}", res_open.error().str_message);
     return 1;
@@ -124,7 +124,7 @@ auto case_xlsx_enc_bad_version() -> int {
   const std::vector<std::byte> vec_ole{cppxls::test::make_ole2(
       "EncryptionInfo", vec_info, "EncryptedPackage", vec_pkg)};
   const auto res_open{cppxls::xlsx::open_xlsx_owned(
-      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw")};
+      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::kFull, "pw")};
   return !res_open && res_open.error().e_code ==
                           cppxls::core::ErrorCode::kUnsupportedEncryption
              ? 0
@@ -194,7 +194,7 @@ auto case_xlsx_agile_long_secret() -> int {
   const std::vector<std::byte> vec_ole{
       t_agile_ole(make_xlsx(spec_out), "pw1", 64, 48)};
   const auto res_open{cppxls::xlsx::open_xlsx_owned(
-      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::eFull, "pw1")};
+      std::vector<std::byte>{vec_ole}, cppxls::core::OpenMode::kFull, "pw1")};
   if (res_open || res_open.error().e_code != cppxls::core::ErrorCode::kParse) {
     std::println("48-byte secret accepted");
     return 1;

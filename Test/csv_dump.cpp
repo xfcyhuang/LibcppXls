@@ -70,8 +70,8 @@ auto main(int i4_argc, char** p_argv) -> int {
     return 1;
   }
   const cppxls::core::OpenMode e_mode{
-      b_fast ? cppxls::core::OpenMode::eFastRead
-             : cppxls::core::OpenMode::eFull};
+      b_fast ? cppxls::core::OpenMode::kFastRead
+             : cppxls::core::OpenMode::kFull};
   auto res_data{cppxls::core::read_file_bytes(str_path)};
   if (!res_data) {
     std::println("error: {} ({})", res_data.error().str_message,

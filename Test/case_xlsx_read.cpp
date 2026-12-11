@@ -154,19 +154,19 @@ fn_xlsx_open_entry(std::size_t st_entry, const XlsxOpenSample& sample_source,
   if (st_entry == 0) {
     return b_with_mode
                ? cppxls::xlsx::open_xlsx_file(sample_source.pth_file,
-                                              cppxls::core::OpenMode::eFull)
+                                              cppxls::core::OpenMode::kFull)
                : cppxls::xlsx::open_xlsx_file(sample_source.pth_file);
   }
   if (st_entry == 1) {
     return b_with_mode
                ? cppxls::xlsx::open_xlsx_buffer(sample_source.vec_data,
-                                                cppxls::core::OpenMode::eFull)
+                                                cppxls::core::OpenMode::kFull)
                : cppxls::xlsx::open_xlsx_buffer(sample_source.vec_data);
   }
   return b_with_mode
              ? cppxls::xlsx::open_xlsx_owned(
                    std::vector<std::byte>{sample_source.vec_data},
-                   cppxls::core::OpenMode::eFull)
+                   cppxls::core::OpenMode::kFull)
              : cppxls::xlsx::open_xlsx_owned(
                    std::vector<std::byte>{sample_source.vec_data});
 }
@@ -830,7 +830,7 @@ auto case_xlsx_bad_xml() -> int {
   XlsxSpec spec_out{};
   spec_out.str_sheet1 = "<sheetData><row r=\"1\"";
   const auto res_open{cppxls::xlsx::open_xlsx_owned(
-      make_xlsx(spec_out), cppxls::core::OpenMode::eFull, {})};
+      make_xlsx(spec_out), cppxls::core::OpenMode::kFull, {})};
   if (res_open) {
     const auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(*res_open, 0)};
     if (res_ws) {
@@ -845,7 +845,7 @@ auto case_xlsx_bad_xml() -> int {
 auto case_xlsx_password_unsupported() -> int {
   XlsxSpec spec_out{};
   const auto res_open{cppxls::xlsx::open_xlsx_owned(
-      make_xlsx(spec_out), cppxls::core::OpenMode::eFull, "pw")};
+      make_xlsx(spec_out), cppxls::core::OpenMode::kFull, "pw")};
   return !res_open && res_open.error().e_code ==
                           cppxls::core::ErrorCode::kUnsupportedEncryption
              ? 0
@@ -1003,7 +1003,7 @@ auto case_xlsx_empty_part_name() -> int {
   for (const auto& [str_label, str_type] : arr_types) {
     const std::vector<std::byte> vec_pkg{fn_with_empty(str_type)};
     const auto res_wb{cppxls::xlsx::open_xlsx_owned(
-        std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::eFull, {})};
+        std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::kFull, {})};
     if (!res_wb) {
       std::println("empty PartName as {}: open failed: {}", str_label,
                    res_wb.error().str_message);
@@ -1091,7 +1091,7 @@ auto case_xlsx_percent_part() -> int {
   const std::vector<std::byte> vec_pkg{make_zip(vec_zip)};
   bool b_ok{true};
   auto res_wb{cppxls::xlsx::open_xlsx_owned(
-      std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::eFull, {})};
+      std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::kFull, {})};
   if (!res_wb) {
     std::println("percent part: open failed: {}",
                  res_wb.error().str_message);
@@ -1163,7 +1163,7 @@ auto case_xlsx_err_table() -> int {
       [&](const std::vector<std::byte>& vec_pkg,
           std::string_view str_tag) -> bool {
     auto res_wb{cppxls::xlsx::open_xlsx_owned(
-        std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::eFull, {})};
+        std::vector<std::byte>{vec_pkg}, cppxls::core::OpenMode::kFull, {})};
     if (!res_wb) {
       std::println("err table {}: open failed: {}", str_tag,
                    res_wb.error().str_message);
@@ -1224,7 +1224,7 @@ auto case_xlsx_err_table() -> int {
     cppxls::xlsx::WriteCell wcell_out{};
     wcell_out.u4_row = 0;
     wcell_out.u4_col = static_cast<std::uint32_t>(st_i);
-    wcell_out.e_kind = cppxls::xlsx::WriteKind::eError;
+    wcell_out.e_kind = cppxls::xlsx::WriteKind::kError;
     wcell_out.e_errcode = arr_errs[st_i].second;
     sheet_out.vec_cells.push_back(wcell_out);
   }
@@ -1406,7 +1406,7 @@ auto case_xlsx_open_entries() -> int {
       b_ok =
           fn_xlsx_open_check(str_what,
                              fn_xlsx_open_entry(st_entry, sample_cur,
-                                                cppxls::core::OpenMode::eFull,
+                                                cppxls::core::OpenMode::kFull,
                                                 ocase_cur.str_pw),
                              ocase_cur.e_want) &&
           b_ok;
@@ -1414,7 +1414,7 @@ auto case_xlsx_open_entries() -> int {
         b_ok = fn_xlsx_open_check(
                    str_what + " fast read",
                    fn_xlsx_open_entry(st_entry, sample_cur,
-                                      cppxls::core::OpenMode::eFastRead,
+                                      cppxls::core::OpenMode::kFastRead,
                                       ocase_cur.str_pw),
                    ocase_cur.e_want) &&
                b_ok;
@@ -1471,7 +1471,7 @@ auto case_xlsx_open_pw_utf8() -> int {
       return fn_xlsx_open_check(
           str_what,
           fn_xlsx_open_entry(st_entry, sample_source,
-                             cppxls::core::OpenMode::eFull, str_pw),
+                             cppxls::core::OpenMode::kFull, str_pw),
           e_want);
     }
     return fn_seq_open_check(
@@ -1559,7 +1559,7 @@ auto case_xlsx_open_pw_utf8() -> int {
 auto case_xlsx_read_semantics() -> int {
   bool b_ok{true};
   constexpr std::array<cppxls::core::OpenMode, 2> arr_modes{
-      cppxls::core::OpenMode::eFull, cppxls::core::OpenMode::eFastRead};
+      cppxls::core::OpenMode::kFull, cppxls::core::OpenMode::kFastRead};
   {
     std::string str_cols{};
     for (const ReadSemColRow& semcol_cur : kArrColFlagRows) {
@@ -1572,7 +1572,7 @@ auto case_xlsx_read_semantics() -> int {
         "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>";
     for (const cppxls::core::OpenMode e_mode : arr_modes) {
       const std::string_view str_mode{
-          e_mode == cppxls::core::OpenMode::eFull ? "full" : "fast"};
+          e_mode == cppxls::core::OpenMode::kFull ? "full" : "fast"};
       auto res_cur{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec_out), e_mode)};
       if (!res_cur) {
         std::println(std::cerr, "full mode {} open failed: {}", str_mode,
@@ -1641,7 +1641,7 @@ auto case_xlsx_read_semantics() -> int {
     std::vector<std::string> vec_seq{};
     for (const cppxls::core::OpenMode e_mode : arr_modes) {
       const std::string_view str_mode{
-          e_mode == cppxls::core::OpenMode::eFull ? "full" : "fast"};
+          e_mode == cppxls::core::OpenMode::kFull ? "full" : "fast"};
       auto res_cur{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec_out), e_mode)};
       if (!res_cur) {
         std::println(std::cerr, "full mode {} open failed: {}", str_mode,
@@ -1686,7 +1686,7 @@ auto case_xlsx_read_semantics() -> int {
           }
           const std::string str_got{
               cppxls::core::cell_text(*res_cur, *p_cell).str_value};
-          if (e_mode == cppxls::core::OpenMode::eFull) {
+          if (e_mode == cppxls::core::OpenMode::kFull) {
             vec_full.push_back(str_got);
           }
           if (str_got != semrow_source.str_want) {
@@ -1770,7 +1770,7 @@ auto case_xlsx_read_semantics() -> int {
         "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row></sheetData>";
     for (const cppxls::core::OpenMode e_mode : arr_modes) {
       const std::string_view str_mode{
-          e_mode == cppxls::core::OpenMode::eFull ? "full" : "fast"};
+          e_mode == cppxls::core::OpenMode::kFull ? "full" : "fast"};
       auto res_cur{cppxls::xlsx::open_xlsx_owned(make_xlsx(spec_out), e_mode)};
       if (res_cur ||
           res_cur.error().e_code != cppxls::core::ErrorCode::kParse) {

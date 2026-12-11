@@ -11,17 +11,17 @@ export namespace cppxls::xls {
 
 [[nodiscard]] auto open_workbook_file(
     const std::filesystem::path& pth_file,
-    core::OpenMode e_mode = core::OpenMode::eFull,
+    core::OpenMode e_mode = core::OpenMode::kFull,
     std::string_view str_password = {}) -> core::Result<core::Workbook>;
 
 [[nodiscard]] auto open_workbook_buffer(
     std::span<const std::byte> sp_data,
-    core::OpenMode e_mode = core::OpenMode::eFull,
+    core::OpenMode e_mode = core::OpenMode::kFull,
     std::string_view str_password = {}) -> core::Result<core::Workbook>;
 
 [[nodiscard]] auto open_workbook_owned(
     std::vector<std::byte> vec_data,
-    core::OpenMode e_mode = core::OpenMode::eFull,
+    core::OpenMode e_mode = core::OpenMode::kFull,
     std::string_view str_password = {}) -> core::Result<core::Workbook>;
 
 [[nodiscard]] auto parse_worksheet(const core::Workbook& wb_source,
@@ -61,17 +61,17 @@ struct WriteWorkbook {
 };
 
 enum class SaveMode : std::uint8_t {
-  eFull,
-  eFastWrite,
+  kFull,
+  kFastWrite,
 };
 
 [[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wwb_source,
-                                        SaveMode e_mode = SaveMode::eFull)
+                                        SaveMode e_mode = SaveMode::kFull)
     -> core::Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
                                        const WriteWorkbook& wwb_source,
-                                       SaveMode e_mode = SaveMode::eFull)
+                                       SaveMode e_mode = SaveMode::kFull)
     -> core::Result<void>;
 
 [[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wwb_source,

@@ -112,10 +112,10 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
-    if (*res_kind == core::XmlKind::eEndElem &&
+    if (*res_kind == core::XmlKind::kEndElem &&
         core::xml_depth(cur_scan) <= i4_depth) {
       return {};
     }
@@ -137,19 +137,19 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
-    if (*res_kind == core::XmlKind::eEndElem &&
+    if (*res_kind == core::XmlKind::kEndElem &&
         core::xml_depth(cur_scan) <= i4_depth) {
       return str_out;
     }
-    if (*res_kind == core::XmlKind::eText) {
+    if (*res_kind == core::XmlKind::kText) {
       if (str_out.empty()) {
         str_out.reserve(core::xml_value(cur_scan).size());
       }
       str_out.append(core::xml_value(cur_scan));
-    } else if (*res_kind == core::XmlKind::eElem) {
+    } else if (*res_kind == core::XmlKind::kElem) {
       if (core::xml_local_name(cur_scan) == "rPh") {
         if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
           return std::unexpected{res_skip.error()};
@@ -213,10 +213,10 @@ auto fn_attr_fp(const core::XmlCursor& cur_scan, std::string_view str_name,
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       return core::fail(core::ErrorCode::kParse, "xlsx: no root element");
     }
-    if (*res_kind == core::XmlKind::eElem) {
+    if (*res_kind == core::XmlKind::kElem) {
       return {};
     }
   }
@@ -259,10 +259,10 @@ fn_walk_content_types(core::XmlCursor& cur_scan,
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem ||
+    if (*res_kind != core::XmlKind::kElem ||
         core::xml_local_name(cur_scan) != "Override") {
       continue;
     }
@@ -286,10 +286,10 @@ fn_walk_content_types(core::XmlCursor& cur_scan,
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem ||
+    if (*res_kind != core::XmlKind::kElem ||
         core::xml_local_name(cur_scan) != "Relationship") {
       continue;
     }
@@ -312,10 +312,10 @@ fn_walk_content_types(core::XmlCursor& cur_scan,
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem) {
+    if (*res_kind != core::XmlKind::kElem) {
       continue;
     }
     const std::string_view str_name{core::xml_local_name(cur_scan)};
@@ -343,21 +343,21 @@ fn_walk_content_types(core::XmlCursor& cur_scan,
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
-        if (*res_in == core::XmlKind::eEnd) {
+        if (*res_in == core::XmlKind::kEnd) {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
-        if (*res_in == core::XmlKind::eEndElem &&
+        if (*res_in == core::XmlKind::kEndElem &&
             core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
-        if (*res_in == core::XmlKind::eElem &&
+        if (*res_in == core::XmlKind::kElem &&
             core::xml_local_name(cur_scan) == "rPh") {
           if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
             return std::unexpected{res_skip.error()};
           }
           continue;
         }
-        if (*res_in == core::XmlKind::eElem &&
+        if (*res_in == core::XmlKind::kElem &&
             core::xml_local_name(cur_scan) == "t") {
           const auto res_text{fn_read_text(cur_scan)};
           if (!res_text) {

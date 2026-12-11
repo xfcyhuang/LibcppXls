@@ -49,17 +49,17 @@ struct ZipFile {
 
 [[nodiscard]] auto open_xlsx_file(
     const std::filesystem::path& pth_file,
-    core::OpenMode e_mode = core::OpenMode::eFull,
+    core::OpenMode e_mode = core::OpenMode::kFull,
     std::string_view str_password = {}) -> core::Result<core::Workbook>;
 
 [[nodiscard]] auto open_xlsx_buffer(
     std::span<const std::byte> sp_data,
-    core::OpenMode e_mode = core::OpenMode::eFull,
+    core::OpenMode e_mode = core::OpenMode::kFull,
     std::string_view str_password = {}) -> core::Result<core::Workbook>;
 
 [[nodiscard]] auto open_xlsx_owned(
     std::vector<std::byte> vec_data,
-    core::OpenMode e_mode = core::OpenMode::eFull,
+    core::OpenMode e_mode = core::OpenMode::kFull,
     std::string_view str_password = {}) -> core::Result<core::Workbook>;
 
 [[nodiscard]] auto parse_xlsx_worksheet(const core::Workbook& wb_source,
@@ -130,16 +130,16 @@ struct SeqStream {
     -> core::Result<std::optional<SeqCell>>;
 
 enum class WriteKind : std::uint8_t {
-  eNumber,
-  eText,
-  eBool,
-  eError,
+  kNumber,
+  kText,
+  kBool,
+  kError,
 };
 
 struct WriteCell {
   std::uint32_t u4_row{0};
   std::uint32_t u4_col{0};
-  WriteKind e_kind{WriteKind::eNumber};
+  WriteKind e_kind{WriteKind::kNumber};
   double fp8_value{0.0};
   std::string str_text{};
   core::CellErr e_errcode{core::CellErr::kNull};

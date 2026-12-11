@@ -227,8 +227,8 @@ struct CellText {
 };
 
 enum class OpenMode : std::uint8_t {
-  eFull,
-  eFastRead,
+  kFull,
+  kFastRead,
 };
 
 auto workbook_set_attachment(Workbook& wb_target, void* p_state,
@@ -313,11 +313,11 @@ auto encode_utf16_to(std::u16string& str16_out, std::string_view str_in)
 auto strip_trailing_nulls(std::string& str_io) -> void;
 
 enum class XmlKind : std::uint8_t {
-  eNone,
-  eElem,
-  eEndElem,
-  eText,
-  eEnd,
+  kNone,
+  kElem,
+  kEndElem,
+  kText,
+  kEnd,
 };
 
 struct XmlCursor {
@@ -391,14 +391,14 @@ struct XmlPick3 {
     -> Result<void>;
 
 enum class CryptKind : std::uint8_t {
-  eNone,
-  eXor,
-  eRc4,
-  eRc4CryptoApi,
+  kNone,
+  kXor,
+  kRc4,
+  kRc4CryptoApi,
 };
 
 struct CryptInfo {
-  CryptKind e_kind{CryptKind::eNone};
+  CryptKind e_kind{CryptKind::kNone};
   std::uint16_t u2_xor_verify{0};
   std::array<std::byte, 16> arr_salt{};
   std::array<std::byte, 16> arr_enc_verifier{};
@@ -432,9 +432,9 @@ struct CryptInfo {
     -> std::uint16_t;
 
 enum class OoxmlCryptKind : std::uint8_t {
-  eNone,
-  eAgile,
-  eStandard,
+  kNone,
+  kAgile,
+  kStandard,
 };
 
 [[nodiscard]] auto ooxml_decrypt(std::span<const std::byte> sp_info,

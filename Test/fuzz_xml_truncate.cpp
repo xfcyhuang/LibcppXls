@@ -80,7 +80,7 @@ struct ScanOutcome {
       outcome_out.e_code = res_kind.error().e_code;
       return outcome_out;
     }
-    if (*res_kind == XmlKind::eEnd) {
+    if (*res_kind == XmlKind::kEnd) {
       return outcome_out;
     }
     if (st_events >= sp_cut.size()) {
@@ -114,14 +114,14 @@ struct ScanOutcome {
   std::vector<FuzzInput> vec_out{};
   constexpr std::array<std::pair<CorpusShape, std::string_view>, 4>
       arr_shapes{{
-          {CorpusShape::eDense, "dense"},
-          {CorpusShape::eSst, "sst"},
-          {CorpusShape::eSparse, "sparse"},
-          {CorpusShape::eRich, "rich"},
+          {CorpusShape::kDense, "dense"},
+          {CorpusShape::kSst, "sst"},
+          {CorpusShape::kSparse, "sparse"},
+          {CorpusShape::kRich, "rich"},
       }};
   for (const auto& [e_shape, str_shape] : arr_shapes) {
     const CorpusParams params_cur{
-        cppxls::test::corpus_params(e_shape, CorpusScale::eS, true)};
+        cppxls::test::corpus_params(e_shape, CorpusScale::kS, true)};
     auto res_zf{cppxls::xlsx::zip_open_owned(
         cppxls::test::make_corpus_xlsx(e_shape, params_cur))};
     if (!res_zf) {

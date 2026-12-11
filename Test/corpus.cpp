@@ -11,29 +11,29 @@ auto corpus_params(CorpusShape e_shape, CorpusScale e_scale, bool b_xlsx)
     -> CorpusParams {
   CorpusParams params_out{};
   switch (e_shape) {
-    case CorpusShape::eDense:
-      params_out.st_rows = e_scale == CorpusScale::eS  ? 2500
-                       : e_scale == CorpusScale::eM ? 10000
+    case CorpusShape::kDense:
+      params_out.st_rows = e_scale == CorpusScale::kS  ? 2500
+                       : e_scale == CorpusScale::kM ? 10000
                                                     : 40000;
       break;
-    case CorpusShape::eSst:
-      params_out.st_unique = e_scale == CorpusScale::eS   ? 4096
-                             : e_scale == CorpusScale::eM ? 32768
+    case CorpusShape::kSst:
+      params_out.st_unique = e_scale == CorpusScale::kS   ? 4096
+                             : e_scale == CorpusScale::kM ? 32768
                                                           : 262144;
       params_out.st_rows = params_out.st_unique / 4;
       break;
-    case CorpusShape::eSparse:
-      params_out.st_cells = e_scale == CorpusScale::eS  ? 16
-                        : e_scale == CorpusScale::eM ? 64
+    case CorpusShape::kSparse:
+      params_out.st_cells = e_scale == CorpusScale::kS  ? 16
+                        : e_scale == CorpusScale::kM ? 64
                                                      : 256;
       params_out.u4_row_max =
-          e_scale == CorpusScale::eS  ? 16384
-          : e_scale == CorpusScale::eM ? (b_xlsx ? 262144u : 65536u)
+          e_scale == CorpusScale::kS  ? 16384
+          : e_scale == CorpusScale::kM ? (b_xlsx ? 262144u : 65536u)
                                        : (b_xlsx ? 1048576u : 65536u);
       break;
-    case CorpusShape::eRich:
-      params_out.st_unique = e_scale == CorpusScale::eS   ? 512
-                             : e_scale == CorpusScale::eM ? 4096
+    case CorpusShape::kRich:
+      params_out.st_unique = e_scale == CorpusScale::kS   ? 512
+                             : e_scale == CorpusScale::kM ? 4096
                                                           : 32768;
       params_out.st_rows = params_out.st_unique / 8;
       break;
@@ -81,7 +81,7 @@ auto corpus_strings(const CorpusParams& params_source, bool b_rich)
 auto corpus_cells(CorpusShape e_shape, const CorpusParams& params_source)
     -> std::vector<CorpusCell> {
   std::vector<CorpusCell> vec_out{};
-  if (e_shape == CorpusShape::eSparse) {
+  if (e_shape == CorpusShape::kSparse) {
     vec_out.reserve(params_source.st_cells);
     for (std::size_t st_i{0}; st_i < params_source.st_cells; ++st_i) {
       CorpusCell ccell_out{};
@@ -105,7 +105,7 @@ auto corpus_cells(CorpusShape e_shape, const CorpusParams& params_source)
       CorpusCell ccell_out{};
       ccell_out.u4_row = static_cast<std::uint32_t>(st_r);
       ccell_out.u4_col = static_cast<std::uint32_t>(st_c);
-      if (e_shape == CorpusShape::eSst || e_shape == CorpusShape::eRich) {
+      if (e_shape == CorpusShape::kSst || e_shape == CorpusShape::kRich) {
         ccell_out.st_sst =
             (st_r * params_source.st_cols + st_c) % params_source.st_unique;
         ccell_out.b_text = true;
@@ -167,8 +167,8 @@ auto make_corpus_xlsx(CorpusShape e_shape, const CorpusParams& params_source)
   XlsxSpec spec_out{};
   spec_out.b_deflate = true;
   spec_out.str_sheet1 = std::move(str_data);
-  if (e_shape == CorpusShape::eSst || e_shape == CorpusShape::eRich) {
-    const bool b_rich{e_shape == CorpusShape::eRich};
+  if (e_shape == CorpusShape::kSst || e_shape == CorpusShape::kRich) {
+    const bool b_rich{e_shape == CorpusShape::kRich};
     const std::vector<std::string> vec_sst{
         corpus_strings(params_source, b_rich)};
     std::string str_sst{};
@@ -226,9 +226,9 @@ auto corpus_xl_entry(const std::string& str_s, std::size_t st_runs)
 
 auto make_corpus_xls(CorpusShape e_shape, const CorpusParams& params_source)
     -> core::Result<std::vector<std::byte>> {
-  const bool b_text_shape{e_shape == CorpusShape::eSst ||
-                          e_shape == CorpusShape::eRich};
-  const bool b_rich{e_shape == CorpusShape::eRich};
+  const bool b_text_shape{e_shape == CorpusShape::kSst ||
+                          e_shape == CorpusShape::kRich};
+  const bool b_rich{e_shape == CorpusShape::kRich};
 
   std::vector<std::vector<std::byte>> vec_sst_recs{};
   if (b_text_shape) {

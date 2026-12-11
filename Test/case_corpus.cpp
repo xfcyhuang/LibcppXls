@@ -182,10 +182,10 @@ auto case_bench_corpus() -> int {
     }
   }
 
-  const std::array<CorpusScale, 2> arr_scales{CorpusScale::eS, CorpusScale::eM};
+  const std::array<CorpusScale, 2> arr_scales{CorpusScale::kS, CorpusScale::kM};
   const std::array<CorpusShape, 4> arr_shapes{
-      CorpusShape::eDense, CorpusShape::eSst, CorpusShape::eSparse,
-      CorpusShape::eRich};
+      CorpusShape::kDense, CorpusShape::kSst, CorpusShape::kSparse,
+      CorpusShape::kRich};
   for (const CorpusScale e_scale : arr_scales) {
     for (const CorpusShape e_shape : arr_shapes) {
       const auto fn_tag = [&] {
@@ -193,7 +193,7 @@ auto case_bench_corpus() -> int {
                            static_cast<int>(e_shape));
       };
       const CorpusParams params_cur{corpus_params(e_shape, e_scale, true)};
-      const bool b_rich{e_shape == CorpusShape::eRich};
+      const bool b_rich{e_shape == CorpusShape::kRich};
       const std::vector<std::string> vec_sst{
           params_cur.st_unique > 0 ? corpus_strings(params_cur, b_rich)
                                    : std::vector<std::string>{}};
@@ -317,7 +317,7 @@ auto case_bench_corpus() -> int {
       }
       const auto res_wb_xls{
           cppxls::xls::open_workbook_buffer(*res_xls,
-                                            cppxls::core::OpenMode::eFull)};
+                                            cppxls::core::OpenMode::kFull)};
       if (!res_wb_xls) {
         std::println("{}: xls open failed: {}",
                      fn_tag(), res_wb_xls.error().str_message);

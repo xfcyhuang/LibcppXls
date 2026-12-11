@@ -417,7 +417,7 @@ auto fn_emit_sheet_tail(OutBytes& ob_target) -> void {
 auto serialize_sheet(OutBytes& ob_target, const WriteSheet& sheet_source,
                      SaveMode e_mode, std::size_t st_fonts)
     -> core::Result<void> {
-  const bool b_validate{e_mode == SaveMode::eFull};
+  const bool b_validate{e_mode == SaveMode::kFull};
   if (sheet_source.vec_merges.size() > kStMergeCountMax) {
     return core::fail(core::ErrorCode::kInvalid,
                       "too many merges: " + sheet_source.str_name);
@@ -437,7 +437,7 @@ auto serialize_sheet(OutBytes& ob_target, const WriteSheet& sheet_source,
       sheet_source.vec_cells, std::less<>{}, [](const WriteCell& wcell_source) {
         return std::pair{wcell_source.u4_row, wcell_source.u4_col};
       })};
-  if (!b_sorted && e_mode == SaveMode::eFastWrite) {
+  if (!b_sorted && e_mode == SaveMode::kFastWrite) {
     return core::fail(core::ErrorCode::kInvalid,
                       "fast save requires cells sorted by (row, col): " +
                           sheet_source.str_name);
@@ -585,7 +585,7 @@ auto write_bytes_impl(const WriteWorkbook& wwb_source, SaveMode e_mode,
                             wfont_source.str_name);
     }
   }
-  const bool b_validate{e_mode == SaveMode::eFull};
+  const bool b_validate{e_mode == SaveMode::kFull};
   std::vector<std::byte> vec_file_pass{};
   if (p_pw != nullptr) {
     auto res_pass{core::make_file_pass_record(*p_pw)};
@@ -737,14 +737,14 @@ auto write_workbook_file(const std::filesystem::path& pth_file,
 auto write_workbook_bytes(const WriteWorkbook& wwb_source,
                           std::string_view str_password)
     -> core::Result<std::vector<std::byte>> {
-  return write_workbook_bytes(wwb_source, SaveMode::eFull, str_password);
+  return write_workbook_bytes(wwb_source, SaveMode::kFull, str_password);
 }
 
 auto write_workbook_file(const std::filesystem::path& pth_file,
                          const WriteWorkbook& wwb_source,
                          std::string_view str_password)
     -> core::Result<void> {
-  return write_workbook_file(pth_file, wwb_source, SaveMode::eFull,
+  return write_workbook_file(pth_file, wwb_source, SaveMode::kFull,
                              str_password);
 }
 

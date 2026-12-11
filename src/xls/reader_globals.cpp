@@ -252,7 +252,7 @@ auto parse_globals(core::Workbook& wb_target, core::OpenMode e_mode)
   RecCursor rcur_scan{.sp_stream = sp_stream, .st_pos = 0, .b_bad = false};
   GlobalsState gl_state{
       .wb_target = wb_target, .sp_stream = sp_stream, .rcur_scan = rcur_scan};
-  const bool b_skip_fonts{e_mode == core::OpenMode::eFastRead};
+  const bool b_skip_fonts{e_mode == core::OpenMode::kFastRead};
   while (true) {
     const auto opt_rec{rec_next(gl_state.rcur_scan)};
     if (!opt_rec || opt_rec->e_id == core::Record::kEof) {

@@ -72,30 +72,30 @@ auto case_xlsx_write_types() -> int {
       cppxls::xlsx::WriteCell{.u4_row = 0, .u4_col = 0, .fp8_value = 1e30},
       cppxls::xlsx::WriteCell{.u4_row = 0,
                               .u4_col = 1,
-                              .e_kind = cppxls::xlsx::WriteKind::eText,
+                              .e_kind = cppxls::xlsx::WriteKind::kText,
                               .str_text = "a<b>&\"'c"},
       cppxls::xlsx::WriteCell{.u4_row = 0,
                               .u4_col = 2,
-                              .e_kind = cppxls::xlsx::WriteKind::eText,
+                              .e_kind = cppxls::xlsx::WriteKind::kText,
                               .str_text = "中文🚀"},
       cppxls::xlsx::WriteCell{.u4_row = 1,
                               .u4_col = 0,
-                              .e_kind = cppxls::xlsx::WriteKind::eBool,
+                              .e_kind = cppxls::xlsx::WriteKind::kBool,
                               .fp8_value = 1.0},
       cppxls::xlsx::WriteCell{.u4_row = 1,
                               .u4_col = 1,
-                              .e_kind = cppxls::xlsx::WriteKind::eBool},
+                              .e_kind = cppxls::xlsx::WriteKind::kBool},
       cppxls::xlsx::WriteCell{.u4_row = 1,
                               .u4_col = 2,
-                              .e_kind = cppxls::xlsx::WriteKind::eError,
+                              .e_kind = cppxls::xlsx::WriteKind::kError,
                               .e_errcode = cppxls::core::CellErr::kDiv0},
       cppxls::xlsx::WriteCell{.u4_row = 1,
                               .u4_col = 3,
-                              .e_kind = cppxls::xlsx::WriteKind::eError,
+                              .e_kind = cppxls::xlsx::WriteKind::kError,
                               .e_errcode = cppxls::core::CellErr::kGettingData},
       cppxls::xlsx::WriteCell{.u4_row = 2,
                               .u4_col = 0,
-                              .e_kind = cppxls::xlsx::WriteKind::eText,
+                              .e_kind = cppxls::xlsx::WriteKind::kText,
                               .str_text = " pad "}};
   wwb_out.vec_sheets = {sheet_out};
   const auto res_write{cppxls::xlsx::write_workbook_bytes(wwb_out)};
@@ -298,7 +298,7 @@ auto case_xlsx_write_invalid() -> int {
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eError;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kError;
   wwb_bad.vec_sheets[0].vec_cells[0].e_errcode =
       static_cast<cppxls::core::CellErr>(0x99);
   if (!write_rejects(wwb_bad)) {
@@ -306,21 +306,21 @@ auto case_xlsx_write_invalid() -> int {
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
   wwb_bad.vec_sheets[0].vec_cells[0].str_text = std::string(32768, 'x');
   if (!write_rejects(wwb_bad)) {
     std::println("long text accepted");
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
   wwb_bad.vec_sheets[0].vec_cells[0].str_text = std::string(32767, 'x');
   if (write_rejects(wwb_bad)) {
     std::println("32767 text rejected");
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
   std::string str_cjk{};
   str_cjk.reserve(60000);
   for (int i4_i{0}; i4_i < 20000; ++i4_i) {
@@ -339,7 +339,7 @@ auto case_xlsx_write_invalid() -> int {
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
   wwb_bad.vec_sheets[0].vec_cells[0].str_text = "a\x01"
                                                 "b";
   if (!write_rejects(wwb_bad)) {
@@ -347,21 +347,21 @@ auto case_xlsx_write_invalid() -> int {
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
   wwb_bad.vec_sheets[0].vec_cells[0].str_text = "a\tb\nc\rd";
   if (write_rejects(wwb_bad)) {
     std::println("tab newline rejected");
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
   wwb_bad.vec_sheets[0].vec_cells[0].str_text = "a\xF5\x80\x80\x80";
   if (!write_rejects(wwb_bad)) {
     std::println("utf8 f5 lead accepted");
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
   wwb_bad.vec_sheets[0].vec_cells[0].str_text = "a\x80"
                                                 "b";
   if (!write_rejects(wwb_bad)) {
@@ -369,7 +369,7 @@ auto case_xlsx_write_invalid() -> int {
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
   wwb_bad.vec_sheets[0].vec_cells[0].str_text = "a\xED\xA0\x80"
                                                 "b";
   if (!write_rejects(wwb_bad)) {
@@ -377,7 +377,7 @@ auto case_xlsx_write_invalid() -> int {
     return 1;
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eBool;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kBool;
   wwb_bad.vec_sheets[0].vec_cells[0].fp8_value =
       std::numeric_limits<double>::quiet_NaN();
   if (!write_rejects(wwb_bad)) {
@@ -396,7 +396,7 @@ auto case_xlsx_write_invalid() -> int {
       "x\t\ry\xE4\xB8", "\n\x80",      "a\tb\xFF"};
   for (const std::string_view str_bad : arr_after_eol) {
     wwb_bad = wwb_ok;
-    wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+    wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
     wwb_bad.vec_sheets[0].vec_cells[0].str_text = std::string{str_bad};
     if (!write_rejects(wwb_bad)) {
       std::print("invalid utf-8 after tab/newline/cr accepted:");
@@ -408,7 +408,7 @@ auto case_xlsx_write_invalid() -> int {
     }
   }
   wwb_bad = wwb_ok;
-  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::eText;
+  wwb_bad.vec_sheets[0].vec_cells[0].e_kind = cppxls::xlsx::WriteKind::kText;
   wwb_bad.vec_sheets[0].vec_cells[0].str_text =
       "a\t\xE4\xB8\xAD\nb\r\xF0\x9F\x98\x80";
   if (write_rejects(wwb_bad)) {
@@ -461,7 +461,7 @@ auto case_xlsx_write_crossfmt() -> int {
         sheet_dst.vec_cells.push_back(
             cppxls::xlsx::WriteCell{.u4_row = cell_cur.u4_row,
                                     .u4_col = cell_cur.u4_col,
-                                    .e_kind = cppxls::xlsx::WriteKind::eText,
+                                    .e_kind = cppxls::xlsx::WriteKind::kText,
                                     .str_text = *cell_cur.opt_str});
       } else {
         sheet_dst.vec_cells.push_back(
@@ -521,7 +521,7 @@ auto case_xlsx_write_file() -> int {
     return 1;
   }
   const auto res_open{
-      cppxls::xlsx::open_xlsx_file(pth_tmp, cppxls::core::OpenMode::eFull, "")};
+      cppxls::xlsx::open_xlsx_file(pth_tmp, cppxls::core::OpenMode::kFull, "")};
   bool b_ok{false};
   if (res_open) {
     const auto res_parse{cppxls::xlsx::parse_xlsx_worksheet(*res_open, 0)};
@@ -664,7 +664,7 @@ auto case_xlsx_write_eol_roundtrip() -> int {
     sheet_eol.vec_cells.push_back(cppxls::xlsx::WriteCell{
         .u4_row = 0,
         .u4_col = static_cast<std::uint32_t>(st_i),
-        .e_kind = cppxls::xlsx::WriteKind::eText,
+        .e_kind = cppxls::xlsx::WriteKind::kText,
         .str_text = std::string{arr_text[st_i]}});
   }
   wwb_eol.vec_sheets = {std::move(sheet_eol)};
@@ -765,7 +765,7 @@ auto case_xlsx_write_xml_char() -> int {
     cppxls::xlsx::WriteSheet sheet_bad{};
     sheet_bad.str_name = std::move(str_name);
     sheet_bad.vec_cells = {cppxls::xlsx::WriteCell{
-        .u4_row = 0, .u4_col = 0, .e_kind = cppxls::xlsx::WriteKind::eText,
+        .u4_row = 0, .u4_col = 0, .e_kind = cppxls::xlsx::WriteKind::kText,
         .str_text = std::move(str_text)}};
     wwb_bad.vec_sheets = {std::move(sheet_bad)};
     return wwb_bad;
@@ -795,7 +795,7 @@ auto case_xlsx_write_xml_char() -> int {
     sheet_ok.vec_cells.push_back(cppxls::xlsx::WriteCell{
         .u4_row = 0,
         .u4_col = static_cast<std::uint32_t>(st_i),
-        .e_kind = cppxls::xlsx::WriteKind::eText,
+        .e_kind = cppxls::xlsx::WriteKind::kText,
         .str_text = std::string{arr_accept[st_i]}});
   }
   wwb_ok.vec_sheets = {std::move(sheet_ok)};

@@ -98,7 +98,7 @@ struct Rc4Key {
                               std::span<const std::byte> sp_pw,
                               std::uint32_t u4_block) -> Rc4Key {
   Rc4Key key_out{};
-  if (crypt_source.e_kind == CryptKind::eRc4) {
+  if (crypt_source.e_kind == CryptKind::kRc4) {
     const std::array<std::byte, 16> arr_key16{
         rc4_block_key(sp_pw, crypt_source.arr_salt, u4_block)};
     std::copy(arr_key16.begin(), arr_key16.end(), key_out.arr_bytes.begin());
@@ -397,7 +397,7 @@ auto parse_file_pass(std::span<const std::byte> sp_body) -> Result<CryptInfo> {
     if (sp_body.size() < 6) {
       return fail(ErrorCode::kParse, "FILEPASS: xor body truncated");
     }
-    crypt_out.e_kind = CryptKind::eXor;
+    crypt_out.e_kind = CryptKind::kXor;
     crypt_out.u2_xor_verify = u2_at(sp_body, 4);
     return crypt_out;
   }
@@ -414,7 +414,7 @@ auto parse_file_pass(std::span<const std::byte> sp_body) -> Result<CryptInfo> {
     if (sp_body.size() < 54) {
       return fail(ErrorCode::kParse, "FILEPASS: rc4 body truncated");
     }
-    crypt_out.e_kind = CryptKind::eRc4;
+    crypt_out.e_kind = CryptKind::kRc4;
     copy_to_arr(crypt_out.arr_salt, sp_body.subspan(6, 16));
     copy_to_arr(crypt_out.arr_enc_verifier, sp_body.subspan(22, 16));
     std::copy(sp_body.begin() + 38, sp_body.begin() + 54,
@@ -449,7 +449,7 @@ auto parse_file_pass(std::span<const std::byte> sp_body) -> Result<CryptInfo> {
     }
     const std::span<const std::byte> sp_verifier{
         sp_body.subspan(st_header + static_cast<std::size_t>(u4_header_size))};
-    crypt_out.e_kind = CryptKind::eRc4CryptoApi;
+    crypt_out.e_kind = CryptKind::kRc4CryptoApi;
     crypt_out.u4_key_bits = u4_bits;
     copy_to_arr(crypt_out.arr_salt, sp_verifier.subspan(4, 16));
     copy_to_arr(crypt_out.arr_enc_verifier, sp_verifier.subspan(20, 16));
@@ -465,10 +465,10 @@ auto verify_password(const CryptInfo& crypt_source,
                      std::u16string_view str16_pw)
     -> bool {
   switch (crypt_source.e_kind) {
-    case CryptKind::eXor:
+    case CryptKind::kXor:
       return (xor_verify_word(str16_pw) ^ 0xCE4B) == crypt_source.u2_xor_verify;
-    case CryptKind::eRc4:
-    case CryptKind::eRc4CryptoApi: {
+    case CryptKind::kRc4:
+    case CryptKind::kRc4CryptoApi: {
       const std::vector<std::byte> vec_pw{fn_pw16_units(str16_pw)};
       const Rc4Key key_first{fn_rc4_key(crypt_source, vec_pw, 0)};
       Rc4Handle up_rc4{
@@ -484,7 +484,7 @@ auto verify_password(const CryptInfo& crypt_source,
         arr_hash[st_i] = crypt_source.arr_enc_verifier_hash[st_i] ^
                          static_cast<std::byte>(rc4_next(*up_rc4));
       }
-      if (crypt_source.e_kind == CryptKind::eRc4) {
+      if (crypt_source.e_kind == CryptKind::kRc4) {
         const std::array<std::byte, 16> arr_md5{
             md5_span(std::span<const std::byte>{arr_verifier},
                      std::span<const std::byte>{})};
@@ -518,7 +518,7 @@ auto decrypt_workbook_stream(std::vector<std::byte>& vec_stream,
                 "FILEPASS: encrypted workbook requires password");
   }
   const std::u16string_view str16_pw{*opt_pw};
-  if (crypt_source.e_kind == CryptKind::eXor &&
+  if (crypt_source.e_kind == CryptKind::kXor &&
       (str16_pw.empty() || str16_pw.size() > kStXorPwUnitsMax)) {
     return fail(ErrorCode::kInvalid,
                 "FILEPASS: xor password length out of range");
@@ -529,7 +529,7 @@ auto decrypt_workbook_stream(std::vector<std::byte>& vec_stream,
   if (!verify_password(crypt_source, str16_pw)) {
     return fail(ErrorCode::kWrongPassword, "FILEPASS: wrong password");
   }
-  if (crypt_source.e_kind == CryptKind::eXor) {
+  if (crypt_source.e_kind == CryptKind::kXor) {
     apply_xor(vec_stream, str16_pw);
   } else {
     apply_rc4(vec_stream, crypt_source, str16_pw);
@@ -558,7 +558,7 @@ auto encrypt_workbook_stream(std::vector<std::byte>& vec_stream,
     return fail(ErrorCode::kInvalid, "FILEPASS record missing before encrypt");
   }
   const CryptInfo& crypt_source{**res_info};
-  if (crypt_source.e_kind == CryptKind::eXor) {
+  if (crypt_source.e_kind == CryptKind::kXor) {
     return fail(ErrorCode::kUnsupportedEncryption,
                 "FILEPASS: xor save not supported");
   }
@@ -579,7 +579,7 @@ auto make_file_pass_record(std::u16string_view str16_pw)
   const std::array<std::byte, 16> arr_hash{
       md5_span(vec_verifier, std::span<const std::byte>{})};
   CryptInfo crypt_out{};
-  crypt_out.e_kind = CryptKind::eRc4;
+  crypt_out.e_kind = CryptKind::kRc4;
   std::copy(vec_salt.begin(), vec_salt.end(), crypt_out.arr_salt.begin());
   const std::vector<std::byte> vec_pw{fn_pw16_units(str16_pw)};
   const std::array<std::byte, 16> arr_key{rc4_block_key(vec_pw, vec_salt, 0)};

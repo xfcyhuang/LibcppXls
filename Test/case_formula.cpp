@@ -848,7 +848,7 @@ auto case_formula_write_read() -> int {
   }
   const std::vector<std::byte> vec_file{std::move(*res_vec_file)};
   const auto res_fast{cppxls::xls::write_workbook_bytes(
-      wwb_out, cppxls::xls::SaveMode::eFastWrite)};
+      wwb_out, cppxls::xls::SaveMode::kFastWrite)};
   if (!res_fast || *res_fast != vec_file) {
     std::println("fast mode formula bytes differ");
     return 1;
@@ -1141,8 +1141,8 @@ auto case_formula_percent_depth() -> int {
   constexpr std::array<std::string_view, 2> arr_mode_names{"full", "fast"};
   for (std::size_t st_m{0}; st_m < arr_mode_names.size(); ++st_m) {
     const cppxls::xls::SaveMode e_mode{
-        st_m == 0 ? cppxls::xls::SaveMode::eFull
-                  : cppxls::xls::SaveMode::eFastWrite};
+        st_m == 0 ? cppxls::xls::SaveMode::kFull
+                  : cppxls::xls::SaveMode::kFastWrite};
     const std::string_view str_mode{arr_mode_names[st_m]};
     const auto res_over{cppxls::xls::write_workbook_bytes(
         fn_wb("=1" + fn_pct(127)), e_mode)};
@@ -1628,8 +1628,8 @@ auto case_write_formula_utf8() -> int {
   for (std::size_t st_bad{0}; st_bad < arr_bad.size(); ++st_bad) {
     for (std::size_t st_m{0}; st_m < arr_mode_names.size(); ++st_m) {
       const cppxls::xls::SaveMode e_mode{
-          st_m == 0 ? cppxls::xls::SaveMode::eFull
-                    : cppxls::xls::SaveMode::eFastWrite};
+          st_m == 0 ? cppxls::xls::SaveMode::kFull
+                    : cppxls::xls::SaveMode::kFastWrite};
       const std::string_view str_mode{arr_mode_names[st_m]};
       const auto res_write{cppxls::xls::write_workbook_bytes(
           fn_wb(std::string{arr_bad[st_bad]}), e_mode)};
@@ -1651,8 +1651,8 @@ auto case_write_formula_utf8() -> int {
     }
     for (std::size_t st_m{0}; st_m < arr_mode_names.size(); ++st_m) {
       const cppxls::xls::SaveMode e_mode{
-          st_m == 0 ? cppxls::xls::SaveMode::eFull
-                    : cppxls::xls::SaveMode::eFastWrite};
+          st_m == 0 ? cppxls::xls::SaveMode::kFull
+                    : cppxls::xls::SaveMode::kFastWrite};
       const std::string_view str_mode{arr_mode_names[st_m]};
       const auto res_write{cppxls::xls::write_workbook_bytes(
           fn_wb(std::string{arr_good[st_good]}), e_mode)};

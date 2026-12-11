@@ -88,7 +88,7 @@ auto main(int i4_argc, char** p_argv) -> int {
                wwb_source.vec_sheets[0].vec_cells.size(), st_rounds);
   const auto res_full{cppxls::xls::write_workbook_bytes(wwb_source)};
   const auto res_fast{cppxls::xls::write_workbook_bytes(
-      wwb_source, cppxls::xls::SaveMode::eFastWrite)};
+      wwb_source, cppxls::xls::SaveMode::kFastWrite)};
   if (!res_full || !res_fast) {
     std::println("error: {} / {}",
                  res_full ? std::string{"ok"} : res_full.error().str_message,
@@ -100,9 +100,9 @@ auto main(int i4_argc, char** p_argv) -> int {
     return 1;
   }
   const double fp8_full{
-      bench_mode(wwb_source, cppxls::xls::SaveMode::eFull, st_rounds)};
+      bench_mode(wwb_source, cppxls::xls::SaveMode::kFull, st_rounds)};
   const double fp8_fast{
-      bench_mode(wwb_source, cppxls::xls::SaveMode::eFastWrite, st_rounds)};
+      bench_mode(wwb_source, cppxls::xls::SaveMode::kFastWrite, st_rounds)};
   std::println("full {:.3f} ms", fp8_full);
   std::println("fast {:.3f} ms", fp8_fast);
   if (fp8_fast > 0.0) {

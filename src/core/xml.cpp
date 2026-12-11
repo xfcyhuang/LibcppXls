@@ -328,7 +328,7 @@ auto fn_scan_comment(XmlCursor& cur_scan) -> Result<XmlKind> {
           str_rest[cur_scan.st_pos + 1] == '-' &&
           str_rest[cur_scan.st_pos + 2] == '>') {
         cur_scan.st_pos += 3;
-        return Result<XmlKind>{XmlKind::eNone};
+        return Result<XmlKind>{XmlKind::kNone};
       }
       if (cur_scan.st_pos + 1 < str_rest.size() &&
           str_rest[cur_scan.st_pos + 1] == '-') {
@@ -405,7 +405,7 @@ auto fn_scan_decl(XmlCursor& cur_scan) -> Result<XmlKind> {
       return fn_fail_scan(cur_scan, st_at);
     }
     cur_scan.st_pos += 2;
-    return Result<XmlKind>{XmlKind::eNone};
+    return Result<XmlKind>{XmlKind::kNone};
   }
   fn_skip_ws(cur_scan);
   if (str_rest.compare(cur_scan.st_pos, 8, "encoding") == 0) {
@@ -439,7 +439,7 @@ auto fn_scan_decl(XmlCursor& cur_scan) -> Result<XmlKind> {
         return fn_fail_scan(cur_scan, st_at);
       }
       cur_scan.st_pos += 2;
-      return Result<XmlKind>{XmlKind::eNone};
+      return Result<XmlKind>{XmlKind::kNone};
     }
     fn_skip_ws(cur_scan);
   }
@@ -462,7 +462,7 @@ auto fn_scan_decl(XmlCursor& cur_scan) -> Result<XmlKind> {
     return fn_fail_scan(cur_scan, st_at);
   }
   cur_scan.st_pos += 2;
-  return Result<XmlKind>{XmlKind::eNone};
+  return Result<XmlKind>{XmlKind::kNone};
 }
 
 auto fn_scan_pi(XmlCursor& cur_scan) -> Result<XmlKind> {
@@ -484,7 +484,7 @@ auto fn_scan_pi(XmlCursor& cur_scan) -> Result<XmlKind> {
   }
   if (str_rest.compare(cur_scan.st_pos, 2, "?>") == 0) {
     cur_scan.st_pos += 2;
-    return Result<XmlKind>{XmlKind::eNone};
+    return Result<XmlKind>{XmlKind::kNone};
   }
   if (cur_scan.st_pos >= str_rest.size() ||
       !fn_is_ws(str_rest[cur_scan.st_pos])) {
@@ -496,7 +496,7 @@ auto fn_scan_pi(XmlCursor& cur_scan) -> Result<XmlKind> {
         cur_scan.st_pos + 1 < str_rest.size() &&
         str_rest[cur_scan.st_pos + 1] == '>') {
       cur_scan.st_pos += 2;
-      return Result<XmlKind>{XmlKind::eNone};
+      return Result<XmlKind>{XmlKind::kNone};
     }
     if (!fn_char_step(str_rest, cur_scan.st_pos)) {
       break;
@@ -526,7 +526,7 @@ auto fn_scan_text(XmlCursor& cur_scan) -> Result<XmlKind> {
         return fn_fail_scan(cur_scan, st_start);
       }
     }
-    return Result<XmlKind>{XmlKind::eNone};
+    return Result<XmlKind>{XmlKind::kNone};
   };
   if (!b_entity && !fn_has_cr(str_raw)) {
     cur_scan.st_pos = st_scan;
@@ -538,7 +538,7 @@ auto fn_scan_text(XmlCursor& cur_scan) -> Result<XmlKind> {
     }
     cur_scan.str_value = str_raw;
     cur_scan.i4_depth_event = cur_scan.i4_depth;
-    return Result<XmlKind>{XmlKind::eText};
+    return Result<XmlKind>{XmlKind::kText};
   }
   cur_scan.str_text.clear();
   std::size_t st_p{st_start};
@@ -568,7 +568,7 @@ auto fn_scan_text(XmlCursor& cur_scan) -> Result<XmlKind> {
   }
   cur_scan.str_value = cur_scan.str_text;
   cur_scan.i4_depth_event = cur_scan.i4_depth;
-  return Result<XmlKind>{XmlKind::eText};
+  return Result<XmlKind>{XmlKind::kText};
 }
 
 auto fn_scan_cdata(XmlCursor& cur_scan) -> Result<XmlKind> {
@@ -598,7 +598,7 @@ auto fn_scan_cdata(XmlCursor& cur_scan) -> Result<XmlKind> {
   fn_append_norm(cur_scan.str_text, str_cdata);
   cur_scan.str_value = cur_scan.str_text;
   cur_scan.i4_depth_event = cur_scan.i4_depth;
-  return Result<XmlKind>{XmlKind::eText};
+  return Result<XmlKind>{XmlKind::kText};
 }
 
 [[nodiscard]] auto fn_scan_tag_name(XmlCursor& cur_scan, bool b_end,
@@ -644,7 +644,7 @@ auto fn_scan_end_tag(XmlCursor& cur_scan, std::string_view str_raw,
   if (cur_scan.i4_depth == 0) {
     cur_scan.b_root_closed = true;
   }
-  return Result<XmlKind>{XmlKind::eEndElem};
+  return Result<XmlKind>{XmlKind::kEndElem};
 }
 
 [[nodiscard]] auto fn_scan_attrs(XmlCursor& cur_scan) -> Result<void> {
@@ -732,7 +732,7 @@ auto fn_scan_start_tag(XmlCursor& cur_scan, std::string_view str_raw,
     ++cur_scan.st_pos;
     cur_scan.vec_open.push_back(str_raw);
   }
-  return Result<XmlKind>{XmlKind::eElem};
+  return Result<XmlKind>{XmlKind::kElem};
 }
 
 }
@@ -806,7 +806,7 @@ auto xml_next(XmlCursor& cur_scan) -> Result<XmlKind> {
   if (cur_scan.b_root_closed) {
     fn_skip_ws(cur_scan);
     if (cur_scan.st_pos >= str_rest.size()) {
-      return Result<XmlKind>{XmlKind::eEnd};
+      return Result<XmlKind>{XmlKind::kEnd};
     }
   }
   if (cur_scan.b_bad) {

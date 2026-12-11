@@ -104,7 +104,7 @@ auto main(int i4_argc, char** p_argv) -> int {
   }
   if (i4_argc >= 4) {
     const auto res_fast{cppxls::xls::write_workbook_file(
-        vec_args[3], fixture(), cppxls::xls::SaveMode::eFastWrite)};
+        vec_args[3], fixture(), cppxls::xls::SaveMode::kFastWrite)};
     if (!res_fast) {
       std::println("error: {} ({})", res_fast.error().str_message,
                    cppxls::core::error_text(res_fast.error().e_code));

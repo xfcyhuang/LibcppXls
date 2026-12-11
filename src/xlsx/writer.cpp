@@ -166,13 +166,13 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
         return core::fail(core::ErrorCode::kInvalid, "col out of range");
       }
       switch (wcell_source.e_kind) {
-      case WriteKind::eNumber:
-      case WriteKind::eBool:
+      case WriteKind::kNumber:
+      case WriteKind::kBool:
         if (!std::isfinite(wcell_source.fp8_value)) {
           return core::fail(core::ErrorCode::kInvalid, "non-finite number");
         }
         break;
-      case WriteKind::eText:
+      case WriteKind::kText:
         if (fn_text_bad(wcell_source.str_text)) {
           return core::fail(core::ErrorCode::kInvalid, "bad text encoding");
         }
@@ -180,7 +180,7 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
           return core::fail(core::ErrorCode::kInvalid, "text too long");
         }
         break;
-      case WriteKind::eError:
+      case WriteKind::kError:
         if (fn_err_text(wcell_source.e_errcode) == nullptr) {
           return core::fail(core::ErrorCode::kInvalid, "bad error code");
         }
@@ -339,22 +339,22 @@ auto fn_col_push(std::string& str_out, std::uint32_t u4_col) -> void {
     fn_col_push(str_out, p_cell->u4_col);
     fn_value_push(str_out, u4_row_cur + 1);
     switch (p_cell->e_kind) {
-    case WriteKind::eNumber:
+    case WriteKind::kNumber:
       str_out += "\"><v>";
       fn_value_push(str_out, p_cell->fp8_value);
       str_out += "</v></c>";
       break;
-    case WriteKind::eBool:
+    case WriteKind::kBool:
       str_out += "\" t=\"b\"><v>";
       str_out += p_cell->fp8_value != 0.0 ? '1' : '0';
       str_out += "</v></c>";
       break;
-    case WriteKind::eError:
+    case WriteKind::kError:
       str_out += "\" t=\"e\"><v>";
       str_out += fn_err_text(p_cell->e_errcode);
       str_out += "</v></c>";
       break;
-    case WriteKind::eText:
+    case WriteKind::kText:
       str_out += "\" t=\"inlineStr\"><is><t xml:space=\"preserve\">";
       fn_escape_push(str_out, p_cell->str_text);
       str_out += "</t></is></c>";

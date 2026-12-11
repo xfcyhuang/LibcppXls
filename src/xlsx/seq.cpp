@@ -16,10 +16,10 @@ namespace {
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       break;
     }
-    if (*res_kind != core::XmlKind::eElem) {
+    if (*res_kind != core::XmlKind::kElem) {
       continue;
     }
     const std::string_view str_name{core::xml_local_name(cur_scan)};
@@ -30,14 +30,14 @@ namespace {
         if (!res_in) {
           return std::unexpected{res_in.error()};
         }
-        if (*res_in == core::XmlKind::eEnd) {
+        if (*res_in == core::XmlKind::kEnd) {
           return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
         }
-        if (*res_in == core::XmlKind::eEndElem &&
+        if (*res_in == core::XmlKind::kEndElem &&
             core::xml_depth(cur_scan) <= i4_depth) {
           break;
         }
-        if (*res_in != core::XmlKind::eElem ||
+        if (*res_in != core::XmlKind::kElem ||
             core::xml_local_name(cur_scan) != "sheet") {
           continue;
         }
@@ -246,10 +246,10 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
     if (!res_kind) {
       return fn_value_bad();
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       return fn_value_bad();
     }
-    if (*res_kind == core::XmlKind::eEndElem &&
+    if (*res_kind == core::XmlKind::kEndElem &&
         core::xml_depth(cur_scan) <= i4_depth) {
       return fn_fill_dispatch(std::string_view{}, str_type, stream_state,
                               scell_target)
@@ -257,10 +257,10 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
                  : core::fail(core::ErrorCode::kParse,
                            "xlsx: bad cell value");
     }
-    if (*res_kind == core::XmlKind::eElem) {
+    if (*res_kind == core::XmlKind::kElem) {
       return fn_value_bad();
     }
-    if (*res_kind != core::XmlKind::eText) {
+    if (*res_kind != core::XmlKind::kText) {
       continue;
     }
     const bool b_ok{fn_fill_dispatch(core::xml_value(cur_scan), str_type,
@@ -270,17 +270,17 @@ auto fn_fill_dispatch(std::string_view str_v, std::string_view str_type,
       if (!res_next) {
         return fn_value_bad();
       }
-      if (*res_next == core::XmlKind::eEnd) {
+      if (*res_next == core::XmlKind::kEnd) {
         return fn_value_bad();
       }
-      if (*res_next == core::XmlKind::eEndElem &&
+      if (*res_next == core::XmlKind::kEndElem &&
           core::xml_depth(cur_scan) <= i4_depth) {
         return b_ok ? core::Result<void>{}
                     : core::fail(core::ErrorCode::kParse,
                               "xlsx: bad cell value");
       }
-      if (*res_next == core::XmlKind::eText ||
-          *res_next == core::XmlKind::eElem) {
+      if (*res_next == core::XmlKind::kText ||
+          *res_next == core::XmlKind::kElem) {
         return fn_value_bad();
       }
     }
@@ -383,14 +383,14 @@ fn_seq_cell_children(core::XmlCursor& cur_scan, std::string_view str_type,
     if (!res_child) {
       return std::unexpected{res_child.error()};
     }
-    if (*res_child == core::XmlKind::eEnd) {
+    if (*res_child == core::XmlKind::kEnd) {
       return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
     }
-    if (*res_child == core::XmlKind::eEndElem &&
+    if (*res_child == core::XmlKind::kEndElem &&
         core::xml_depth(cur_scan) <= i4_depth) {
       break;
     }
-    if (*res_child != core::XmlKind::eElem) {
+    if (*res_child != core::XmlKind::kElem) {
       continue;
     }
     const std::string_view str_child{core::xml_local_name(cur_scan)};
@@ -542,20 +542,20 @@ auto seq_cell_next(SeqStream& stream_state)
     if (!res_kind) {
       return std::unexpected{res_kind.error()};
     }
-    if (*res_kind == core::XmlKind::eEnd) {
+    if (*res_kind == core::XmlKind::kEnd) {
       if (core::xml_had_error(cur_scan) || !stream_state.b_root_closed) {
         return core::fail(core::ErrorCode::kParse, "xlsx: truncated sheet xml");
       }
       stream_state.b_sheet_done = true;
       return std::optional<SeqCell>{};
     }
-    if (*res_kind == core::XmlKind::eEndElem) {
+    if (*res_kind == core::XmlKind::kEndElem) {
       if (fn_seq_on_end_elem(cur_scan, stream_state)) {
         return std::optional<SeqCell>{};
       }
       continue;
     }
-    if (*res_kind != core::XmlKind::eElem) {
+    if (*res_kind != core::XmlKind::kElem) {
       continue;
     }
     const std::string_view str_name{core::xml_local_name(cur_scan)};
