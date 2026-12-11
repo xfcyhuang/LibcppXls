@@ -21,8 +21,8 @@ auto ref_word_flags(const RefField& ref_source)
 auto emit(const std::vector<Ast>& vec_nodes, std::uint32_t u4_root,
           core::OutBytes& ob_rgce) -> core::Result<void> {
   struct Frame {
-    std::uint32_t u4_node;
-    std::uint32_t u4_step;
+    std::uint32_t u4_node{};
+    std::uint32_t u4_step{};
   };
   std::vector<Frame> vec_stack{};
   vec_stack.push_back(Frame{u4_root, 0});

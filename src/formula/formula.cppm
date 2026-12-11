@@ -32,9 +32,9 @@ struct RpnText {
 namespace cppxls::formula {
 
 struct FuncDef {
-  std::uint16_t u2_index;
-  std::uint16_t u2_min;
-  std::uint16_t u2_max;
+  std::uint16_t u2_index{};
+  std::uint16_t u2_min{};
+  std::uint16_t u2_max{};
   std::string_view str_name{};
 };
 

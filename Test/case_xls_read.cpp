@@ -1163,11 +1163,11 @@ auto case_cell_deferred_semantics() -> int {
     return 1;
   }
   struct WantCol {
-    std::uint32_t u4_col;
-    const char* p_text;
-    bool b_quoted;
-    std::uint32_t u4_rows;
-    std::uint32_t u4_cols;
+    std::uint32_t u4_col{};
+    const char* p_text{};
+    bool b_quoted{};
+    std::uint32_t u4_rows{};
+    std::uint32_t u4_cols{};
   };
   const std::array<WantCol, 5> arr_want{{
       {0, "1", false, 1, 4},

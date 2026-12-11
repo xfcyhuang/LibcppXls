@@ -1494,3 +1494,60 @@ issue #45 查出的回退在收尾审查里修掉。`src/core/bytes.cpp` 的 `u2
 
 - 约定小改也会碰到热路径。「改用 std 原语」一类的票要先列出被改的助手函数都有哪些调用方、在不在热路径上；容器的一次性区间插入不能放进按 2 个字节调用一次的循环里。
 - 行为对拍把耗时数字当作必然不同的项去掉再比是对的，但基准程序的读数本身也要有人看：`bench_save` 的读数从 issue #26 起就没有进过任何一张表，也没有人拿它和改前对过。
+
+### 收尾审查（整批验收）
+
+issue #45 关闭之后对整批做一次两轴验收。固定点是批次起点 `4e241f3`：本地 `main` 已指向 issue #37 的提交（`dc7bb83c`），按 `main` 比会漏掉 issue #12–#37。范围是整批提交落在首方代码上的终态（`src` 除 `third_party` 32 个文件、`Test` 31 个、`Script` 10 个）；改名各票（issue #39–#44）已有反汇编与 token 比对证明等价，不重读。按要求没有开子代理，两个轴在主上下文里分开做、分开记。审查查出两处要改的：写出路径的回退（见上一节）与下面标准轴的第一条，各一个提交。
+
+#### 标准轴
+
+规范源是 `cpp26.md`、`ARCHITECTURE.md` 的「命名前缀扩展」与 GLOSSARY 的回避词。
+
+**硬违规 1 条（已修）**
+
+- 数据成员没有初始化式。`cpp26.md`「格式·变量初始化」：函数或类内定义的变量必须初始化，统一使用花括号。`src/formula/formula.cppm` 的 `FuncDef`（`u2_index`、`u2_min`、`u2_max`）、`src/formula/emit.cpp` 的 `Frame`（`u4_node`、`u4_step`）、`Test/case_xls_read.cpp` 的 `WantCol`（5 个成员），共 10 个。它们都在聚合初始化时给全了值，没有未初始化读取；issue #39–#43 的「花括号初始化」只覆盖了局部变量与类类型的成员，标量成员漏了。本次补上，三个类型仍是聚合体。
+
+**核对成立的**（脚本扫全部首方代码）：代码文件无注释；无 `try`/`catch`/`throw`；无 `shared_ptr`；无 `using namespace`；无 C 风格与函数式转换；无 `to_string`、`stoi`、`cout`；库内无 libc 缓冲调用；无函数指针、`assert`、`std::exit`、`.value()`；struct 没有成员函数（只有三个删除器的 `operator()` 与 `XmlCursor` 删除的拷贝操作）；无 `class` 与继承；`src` 下无首方头文件；诊断抑制只有 `Test/args.hpp` 一处；枚举值与命名空间作用域的常量全部是 `kCamelCase`；脚本没有 `assert`，缺第三方库时按 77 跳过。变量名对前缀表独立重跑了一遍（59 个翻译单元的 AST 分诊）：`src` 3178 处声明、`Test` 3589 处，缺前缀、前缀写错、`k` 用错、只有缩写的都是 0；判不出的只有结构化绑定（名字按表看都合规）与三个模板形参类型的变量（已登记待裁定）。`src/core/text.cpp` 的 `NOMINMAX` 与 `WIN32_LEAN_AND_MEAN` 两个宏在 ADR-0007 登记为无语言等价物。另用 32 个额外的告警旗标（`-Wshadow`、`-Wconversion`、`-Wconditional-uninitialized`、`-Wimplicit-fallthrough`、`-Wnull-dereference`、`-Wold-style-cast` 等）对 59 个翻译单元做语法检查：没有遮蔽、未初始化、掉落、空解引用一类的告警，3 处 `-Wold-style-cast` 出自 zlib 函数式宏的展开。
+
+**判断项 9 条（都没有改）**
+
+- Duplicated Code，五处：`src/formula/decode.cpp` 里引用旗标表达式 `(b_r_rel ? 0x8000 : 0) | (b_c_rel ? 0x4000 : 0) | col` 8 处同形，四个引用推入函数与五个区域推入函数同形；同文件的 `fn_need`、`fn_u1_next`、`fn_u2_next`、`fn_f8_next` 与四个 `*_extra` 只差游标字段；UTF-16 转 UTF-8 的解码循环三份（`core/text.cpp`、`formula/decode.cpp`、`xls/reader_stream.cpp`）；`src/ole` 的 `ole.cpp` 与 `cfb.cpp` 各定义一遍的 6 个 CFB 常量（同模块的两个实现单元，可以提到接口单元的非导出段）；`core/crypt.cpp` 与 `xls/writer.cpp` 另定义的 `kU2RecBof`、`kU2RecEof`、`kU2RecBoundsheet`，而 `core::Record` 已有这三个值。
+- Data Clumps：`RpnReader` 的 `sp_rpn` 加 `st_pos`、`sp_extra` 加 `st_extra` 两对总是同行。
+- Repeated Switches：`src/formula/parse.cpp` 的四个优先级爬升层函数（`fn_parse_concat`、`fn_parse_add`、`fn_parse_term`、`fn_parse_cmp`）同形，可以改成表驱动，可读性是取舍。
+- 跨模块的两张错误码文本表（公式与 xlsx，差一个 `#GETTING_DATA`）与没有读写的 `SeqStream::vec_part`，issue #36 已提请裁定。
+- 库里 26 处隐式的窄化转换（`src/xls/writer.cpp` 13 处、`src/formula/decode.cpp` 10 处、`src/xls/reader_sheet.cpp` 2 处、`src/core/ooxml_crypt.cpp` 1 处），都在校验门的保护下，补上显式 `static_cast` 只是整洁问题。
+
+超长函数：库内只有 `parse_worksheet`（221 行）不短于 150 行，是 issue #33 记录在案的例外。
+
+#### 规格轴
+
+规格源是 issue #11 与 36 张子票（issue #12–#46）。
+
+**没有要求的行为变化 2 条**
+
+- issue #26 让 xls 写出慢了 36%。票面要求「小端读写、后缀判断、十六进制取值的行为与改前逐字节一致」，字节确实一致，但定宽写助手改走 `vector` 的区间插入之后，`xls_bench_save` 的 kFull 由 4.0 ms 变成 5.3–5.6 ms。issue #45 查出，本次修掉。
+- `SeqStream::vec_part` 没有读写，只为不动二进制布局而保留（issue #36 已提请裁定）。
+
+**缺失或部分完成 4 条**（都在对应 issue 的关闭评论里标出，等裁定）
+
+- issue #36：「打开与写出入口每种来源各一个函数，默认参数为模式与密码；既有调用点无需改动」——写出入口是 6 个（密码形参不能带默认值），xls 读入口有 2 处测试调用点插了显式的模式实参。
+- issue #31：「仓库内不再有首方 .hpp」——以 `src` 为界，`Test` 下的 `args.hpp`、`xml_fixtures.hpp` 仍在，并入 issue #37 待裁定。
+- issue #33：「超长函数…拆开」——`parse_worksheet` 的九个热分支保持就地展开。
+- issue #43：「夹具里的记录号等魔数有具名定义，不再散落」——记录号与 BOF 字段已集中，BOF 之外的记录体字段值、zip 签名、XML 片段仍是字面量。
+
+**看起来落实了但结果不对的 1 条**：即上面的 issue #26。
+
+**逐项核对成立的**：「三编排零告警，ctest 全绿」36 张票全部成立（收尾时三编排各 160 步、198/198 全绿 ×3）；issue #36 的「全仓无零调用方的函数」成立（库内 412 个函数名逐一有调用点）；issue #38 的 `cpp26.md` 未被改动（文件修改时间是 2026-12-06 00:04，早于票 27–33）；issue #31 的硬化编排模块 BMI 带 `-fstack-protector-strong`；issue #40–#44 的「变量名符合前缀表」与「常量命名统一」经独立重跑成立。其余各条（行为修复的红绿、与三方库的对拍）以各 issue 关闭时的证据和今天仍在跑的 188 个用例、七条交叉对拍为准，没有逐条重做。
+
+**两轴小结**：标准轴硬违规 1 条（已修）、判断项 9 条，最重的是 10 个数据成员没有初始化式；规格轴未要求的变化 2 条、缺失或部分完成 4 条、落实有误 1 条，最重的是 issue #26 的写出回退。
+
+#### 本次修订的验证
+
+- 三个文件各改一处类型定义，补上默认成员初始化式。三编排清空重编（各 160 步）零告警，ctest 198/198 全绿 ×3，无消毒器输出。
+- 行为对拍：三编排各 34 项共 102 项，99 项逐字节相同，不同的是各编排的 `bench_save`，只有耗时数字不同。
+- 函数级反汇编对比：`xls_unit` 与 `xls_bench_xlsx` 在三个编排里全部函数逐指令相同（基线 3038 个与 979 个，ASan 4166 个与 1726 个，硬化 3065 个与 998 个），补初始化式没有改动任何指令，所以没有跑基准。
+
+#### 范围外发现与未尽事项
+
+- 判断项列出的同构代码都没有改：它们是跨函数、跨模块的结构取舍，改动面不小，留待另开票。
+- issue #37、#38、#39 的提交已落盘，issue 仍未关闭、也没有关闭评论；规格轴的 4 条「缺失或部分完成」里有三条在等它们的裁定。
