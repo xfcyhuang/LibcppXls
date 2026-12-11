@@ -1229,3 +1229,49 @@ struct CaseEntry {
 - issue #39 的 AST 索引不记成员访问，本票的工具副本已补；后面三张改名票（issue #41–#43）若涉及数据成员，用 `work\t29\tools` 这一份。
 - 机械保留的弱助记符：`i8_v`、`fp8_v`、`u1_b`（`u1_b` 是数组常量里的布尔字节）。
 - issue #37、#38、#39 的提交都已落盘，issue 仍未关闭、也没有关闭评论。
+
+### xls 存量风格（issue #41）
+
+阶段⑤的第三张。`src/xls` 五个文件的存量变量名按 `ARCHITECTURE.md`「命名前缀扩展」的前缀表与缩写表改名，命名空间作用域的具名常量统一为 `kCamelCase`，`const` 局部与非 `const` 形参去掉 `k`，类类型变量补花括号初始化。行为不变，以改前改后的等价性比对与函数级反汇编对比代替红灯。同 issue #40，没有开子代理，两个轴的检查在主上下文里做。
+
+#### 改前的事实
+
+- 模块五个文件 589 处声明：合规 213，不适用 118（具名常量 30、数据成员 66、无名形参 13、lambda 的无名形参 8、结构化绑定的分解声明 1），要改 258——`const` 局部与形参带 `k` 71、只有缩写没有助记符 96、名字借用的是别的类型的缩写 54（`WriteWorkbook& wb`、`WriteSheet& ws`、`WriteCell& cell`、`WriteFont& font`、`RecCursor cur`、`SharedDef def` 等）、前缀写错 24、没有前缀 13。
+- 命名空间作用域的具名常量 30 个里 29 个不是 `kCamelCase`，都在 `writer.cpp`（`ku2_rec_*`、`ku2_max_*`、`kst_*`、`kstr_name_bad`）；`xls.cppm` 的 `kStRecHeader` 已经是。
+- 数据成员 66 个，5 个不符合前缀表：`GlobalsState::wb`、`GlobalsState::cur`、`SheetState::wb`、`SheetState::cur`（都是引用成员）与 `SheetState::ws`。
+- 类类型变量没有初始化式的：局部 25 处；成员没有。标量局部变量都带初始化式。
+
+#### 做法
+
+- 顺序同 issue #40：先改常量（29 个，引用全在模块内），重导 AST，五个文件并成一份计划一次落盘。`xls.cppm` 是接口单元，`parse_worksheet`、`write_workbook_*` 的形参与 `rec_next`、`read_xl_string`、`src_get_u8`、`src_get_u2` 的内部声明随同一次写入改掉。共 262 处声明（变量 258 加引用成员 4）、1411 个 token：`reader_sheet.cpp` 102 处 581 个、`writer.cpp` 71 处 415 个、`reader_globals.cpp` 52 处 259 个、`reader_stream.cpp` 26 处 145 个、`xls.cppm` 11 处 11 个。
+- 干跑：AST 1407 个 token、clangd 1411 个，多出的 4 个是 `GlobalsState`、`SheetState` 聚合初始化里的指名设计符（`.wb`、`.cur` 各两处）——AST 索引不记设计符，clangd 一并改了；五个文件 clangd 报错 0 → 0。
+- 成员复核补了一处。分诊对数据成员一律记「不适用」，成员靠单独的清单；第一轮清单列了四个引用成员，逐个按前缀表判过之后发现漏了 `SheetState::ws`，单独改了一次（22 个 token，两引擎相同）。后面两张改名票先把成员逐个判完再列清单。
+- 人工定名 156 处，另加 5 个成员。贯穿模块的状态体叫 `sh_state`、`gl_state`、`src_state`；记录游标 `RecCursor& cur` 叫 `rcur_scan`，与 core 的 `cur_scan` 同一叫法；记录体 `std::span<const std::byte> sp` 叫 `sp_body`；指向单元格的裸指针 `p` 叫 `p_cell`。按可变性：`const core::Workbook& wb` 叫 `wb_source`、`core::Workbook& wb` 叫 `wb_target`；写出侧的 `const WriteWorkbook& wb` 叫 `wwb_source`（原先借用的是 `core::Workbook` 的缩写），`const WriteSheet& ws`、`const WriteCell& cell`、`const WriteFont& font` 依次叫 `sheet_source`、`wcell_source`、`wfont_source`；被写入的 `OutBytes& out` 叫 `ob_target`、`SheetDims& dims` 叫 `dims_target`。按用途：建好后推进容器的条目叫 `sinfo_out`、`font_out`、`format_out`、`xf_out`、`sdef_out`、`wb_out`、`wfont_out`；`PendCell& pend` 分成刚挂起的 `pcell_new` 与遍历中的 `pcell_cur`，只读的 `const SharedPend& pend` 叫 `pend_source`。成员：`GlobalsState::wb` 被写入，叫 `wb_target`；`SheetState::wb` 只读，叫 `wb_source`；两个 `cur` 叫 `rcur_scan`，`SheetState::ws` 叫 `ws_out`。
+- 分诊终态：589 处声明里 471 处合规，其余 118 处是不适用的几类；66 个数据成员逐个判过，全部合规；命名空间作用域的名字全部是 `kCamelCase`。
+- 花括号初始化 25 处，全是局部。工具第一轮只报出 23 处：它把「循环体里的局部变量」也归成 for-range 变量而跳过了 `fn_sheet_flush_pend` 里的 `vec_out` 与 `cell_out`，直接扫 AST 的 VarDecl 才找出来；工具的分类过滤已改（for-range 循环变量自带初始化式，不会被误报）。热路径（`parse_worksheet` 的记录循环、`fn_store`、`fn_sheet_cell_text`）里没有要补的；落在读侧的只有 `read_xl_string` 的 `std::string str_out{}`，`std::string` 有用户提供的默认构造函数。
+- 折行。改名后超过 80 列的行由 2 行变成 85 行。`fmt_sync.py` 采纳 85 块，剩下 18 处（都是函数签名与一处 `return`）手工折。clang-format 对 `if` 条件里的指针声明会写成 `core::Cell * p_cell`（星号前留空格）或在星号后断行，与仓库的左对齐写法不一致，8 处手工改回并重新对齐 6 条续行。最终五个文件没有超过 80 列的行，折行前后去掉全部空白后 token 相同。
+
+#### 自查
+
+- token 端到端比对（同 issue #40）：差异只有标识符替换 1500 个 token、共 129 对（改名 1433 个加常量 67 个），每一对都在计划里，计划里的 114 个旧名字全部出现；`{}` 插入 25 处。没有别的差异。
+- 直接扫 AST 核对花括号初始化：`src/core`、`src/ole`、`src/formula`、`src/xls` 四个已改完的模块里，没有初始化式的 VarDecl 只剩结构化绑定的隐藏变量。
+- 格式。新增行没有注释、没有非 ASCII 字节、没有行尾空白，五个文件都是 CRLF、与检出时一致；没有右对齐或在星号后断行的指针声明。
+- 规格轴对照验收项：「模块内变量名符合前缀表」「常量命名统一」「三编排零告警，ctest 全绿」逐条成立；「类类型变量均用花括号初始化」成立——模块里的类类型局部变量都带初始化式，四个引用成员由聚合初始化的指名设计符绑定；「行为不变」见下一小节。
+- `ARCHITECTURE.md` 差异提示里随本票消失的例子（`ku2_ver`、`kst_chars`、`kst_font_count_max`、`kst_label_body_max`、`info`、`def`）换成或删成改完后仍然存在的名字。
+
+#### 等价性验证
+
+- 行为对拍，三编排各 34 项共 102 项，99 项逐字节相同，不同的是三个编排各自的 `bench_save`，只有耗时数字不同。七条交叉对拍脚本配改前与改后的程序各跑一遍：退出码与输出相同。
+- 函数级反汇编对比。`xls_unit` 基线编排 3035 个函数里 3034 个逐指令相同，硬化 3062 个全部相同，ASan 4162 个里 4161 个。指令级有差异的只有 `load_workbook`（基线 1036 → 1036 条，ASan 2908 → 2904 条），来自 `core::Workbook wb_out{};` 的「先清零、再默认构造」，每个工作簿打开时走一次。`parse_worksheet`、`fn_store`、`fn_sheet_cell_text`、`fn_sheet_flush_pend`、`read_xl_string` 等读侧路径与整个写出路径逐指令相同，所以没有另跑基准。基线编排的其余可执行文件：`xls_bench` 683 里 682 个相同；`xls_bench_xlsx` 976 里 975 个相同；`xls_csv_dump` 920 里 919 个相同；`xls_write_demo` 657 里 657 个相同；`xls_xlsx_write_demo` 365 里 365 个相同；`xls_bench_save` 620 里 620 个相同（不同的都是 `load_workbook`）。
+
+#### 构建
+
+最终形态三编排各做一次清空重编（基线 162 步、ASan 162 步、硬化 162 步），零告警；ctest 198/198 全绿 ×3（基线 11.60s / ASan 61.60s / 硬化 12.43s），无消毒器输出。ctest 条目数不变。
+
+#### 范围外发现与未尽事项
+
+- 导出函数的形参名随本票变了（`parse_worksheet` 的 `wb_source`、`write_workbook_*` 的 `wwb_source`），调用点按位置传参，不受影响。
+- `Test` 里有 46 处 `cppxls::xls::WriteWorkbook` 的变量叫 `wb`、7 处 `cppxls::xlsx::WriteWorkbook` 的变量叫 `wb`，按缩写表该是 `wwb`，归 issue #43。
+- 改名工具的两处缺陷在本票暴露并已在 `work\t30\tools` 的副本里改掉：花括号初始化的工具跳过循环体里的局部变量（已改）；AST 索引不记成员访问（issue #40 已补），也仍不记指名设计符（只能靠 clangd）。后面两张改名票用这一份。
+- clang-format 在 `if` 条件的指针声明上不保持左对齐，`fmt_sync.py` 的「去掉空白后 token 相同」条件拦不住它；issue #39 与 issue #40 改过的文件里没有这种形态。
+- issue #37、#38、#39 的提交都已落盘，issue 仍未关闭、也没有关闭评论。

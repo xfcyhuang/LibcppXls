@@ -24,7 +24,8 @@ export namespace cppxls::xls {
     core::OpenMode e_mode = core::OpenMode::eFull,
     std::string_view str_password = {}) -> core::Result<core::Workbook>;
 
-[[nodiscard]] auto parse_worksheet(const core::Workbook& wb, std::size_t st_idx)
+[[nodiscard]] auto parse_worksheet(const core::Workbook& wb_source,
+                                   std::size_t st_idx)
     -> core::Result<core::Worksheet>;
 
 struct WriteFont {
@@ -64,31 +65,31 @@ enum class SaveMode : std::uint8_t {
   eFastWrite,
 };
 
-[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb,
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wwb_source,
                                         SaveMode e_mode = SaveMode::eFull)
     -> core::Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
-                                       const WriteWorkbook& wb,
+                                       const WriteWorkbook& wwb_source,
                                        SaveMode e_mode = SaveMode::eFull)
     -> core::Result<void>;
 
-[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb,
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wwb_source,
                                         std::string_view str_password)
     -> core::Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
-                                       const WriteWorkbook& wb,
+                                       const WriteWorkbook& wwb_source,
                                        std::string_view str_password)
     -> core::Result<void>;
 
-[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wb,
+[[nodiscard]] auto write_workbook_bytes(const WriteWorkbook& wwb_source,
                                         SaveMode e_mode,
                                         std::string_view str_password)
     -> core::Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto write_workbook_file(const std::filesystem::path& pth_file,
-                                       const WriteWorkbook& wb,
+                                       const WriteWorkbook& wwb_source,
                                        SaveMode e_mode,
                                        std::string_view str_password)
     -> core::Result<void>;
@@ -109,7 +110,7 @@ struct RecCursor {
 
 constexpr std::size_t kStRecHeader = 4;
 
-auto rec_next(RecCursor& cur) -> std::optional<RecView>;
+auto rec_next(RecCursor& rcur_scan) -> std::optional<RecView>;
 
 struct StrSource {
   std::span<const std::byte> sp_stream{};
@@ -121,11 +122,11 @@ struct StrSource {
   bool b_chars{false};
 };
 
-auto read_xl_string(StrSource& src, std::uint16_t u2_cch,
+auto read_xl_string(StrSource& src_state, std::uint16_t u2_cch,
                     std::uint8_t u1_flags) -> std::string;
 
-auto src_get_u8(StrSource& src) -> std::optional<std::uint8_t>;
+auto src_get_u8(StrSource& src_state) -> std::optional<std::uint8_t>;
 
-auto src_get_u2(StrSource& src) -> std::optional<std::uint16_t>;
+auto src_get_u2(StrSource& src_state) -> std::optional<std::uint16_t>;
 
 }
