@@ -44,11 +44,11 @@ LibcppXls/
 ├── code_review.md         # 结构化代码审查记录
 ├── code_review_plan.md    # 代码审查提示词（角色设定与流程）
 ├── docs/                  # 域文档与代理约定：adr/ 是架构决策记录（一决策一文件），agents/ 是议题跟踪、分诊标签、域文档三份约定
-├── src/                   # 全部源码，按模块拆分子目录；首方代码一目录一个命名模块：接口单元 <目录>.cppm 放导出声明与供同模块实现单元共用的内部声明（后者在 export 块之外，接口单元不放函数定义），实现单元为 .cpp、按职责划分，没有首方头文件
+├── src/                   # 全部源码，按模块拆分子目录；首方代码一目录一个命名模块：接口单元 <目录>.cppm 放导出声明与供同模块实现单元共用的内部声明（后者在 export 块之外，接口单元不放函数定义；唯一的例外是导出的函数模板 `cppxls::xlsx::readonly_consume`，见 ADR-0009），实现单元为 .cpp、按职责划分，没有首方头文件
 │   ├── core/              # 模块 `cppxls.core`，接口单元 core.cppm：公共基础——错误类型、单元格/坐标模型、读侧共享数据模型（Workbook / Worksheet / Cell 与格式附件句柄）、字符串与编码转换、加密、Botan C ABI 垫层
 │   ├── ole/               # 模块 `cppxls.ole`，接口单元 ole.cppm：OLE2/CFB 复合文档容器读写（xls 与 xlsx 两个引擎共用，xlsx 的加密包也是 OLE 容器）
 │   ├── xls/               # 模块 `cppxls.xls`，接口单元 xls.cppm：.xls 读取与写出（BIFF5/8）
-│   ├── xlsx/              # 模块 `cppxls.xlsx`，接口单元 xlsx.cppm：.xlsx 读取与写出（读：完整管线 + 顺序流式两套，共用同一份内部层；写：值四型一期）；实现单元：`reader_common.cpp`（两条读路径共用的内部层——部件读取、内容类型与关系遍历、共享串、OOXML 错误码表）、`reader_workbook.cpp`（工作簿部件与打开入口）、`reader_sheet.cpp`（工作表与共享公式回填）、`seq.cpp`（顺序流式）、`writer.cpp`（写出）、`zip.cpp`（容器）
+│   ├── xlsx/              # 模块 `cppxls.xlsx`，接口单元 xlsx.cppm：.xlsx 读取与写出（读：完整管线、顺序流式与只读模式三套，共用同一份内部层；写：值四型一期）；实现单元：`reader_common.cpp`（三条读路径共用的内部层——部件读取、工作簿清点 `fn_book_parts`、内容类型与关系遍历、共享串、OOXML 错误码表）、`reader_workbook.cpp`（工作簿部件与打开入口）、`reader_sheet.cpp`（工作表与共享公式回填）、`seq.cpp`（顺序流式与三条读路径共用的内部打开函数）、`readonly.cpp`（只读模式：打开入口、每表解析与回退完整管线，格子读取直接驱动顺序流式的游标，见 ADR-0009）、`writer.cpp`（写出）、`zip.cpp`（容器）
 │   ├── formula/           # 模块 `cppxls.formula`，接口单元 formula.cppm：公式：RPN↔A1 文本编解码（读写共用）
 │   └── third_party/       # 第三方开源库（Botan / zlib 两份 vendored 副本）
 ├── Build/                 # 编译生成目录，基线编排（CMake 构建输出，不入库）
@@ -66,7 +66,7 @@ LibcppXls/
 
 以 [`../cpp26.md`](../cpp26.md) 为唯一规范源，涵盖命名、格式、自由函数编码、RAII / 智能指针资源管理、强制转换 `_cast` 风格、错误处理（`std::expected` 等）、依赖选型（std → Boost → 自研）、标准库回退策略、注释禁令等全部细则。
 
-本项目无附加、无豁免。标准库回退策略产生的每项回退决策记录于 `docs/adr/`。
+本项目无附加、无豁免。标准库回退策略产生的每项回退决策记录于 `docs/adr/`。导出的函数模板只能在接口单元里定义，是 `cpp26.md` 第六节与第三节「接口单元不放函数定义」的一处必要例外，记在 ADR-0009（目前只有 `readonly_consume` 一处）。
 
 ### 命名前缀扩展
 
@@ -143,12 +143,14 @@ LibcppXls/
 | `WriteCell` | `wcell` | `WriteFont` | `wfont` |
 | `WriteSheet` | `sheet` | `WriteWorkbook` | `wwb` |
 | **`xlsx`** | | | |
-| `A1Ref` | `a1` | `CellParts` | `parts` |
-| `SeqCell` | `scell` | `SeqStream` | `stream` |
+| `A1Ref` | `a1` | `BookParts` | `bparts` |
+| `CellParts` | `parts` | `ReadOnlyBook` | `rbook` |
+| `ReadOnlyCursor` | `rocur` | `SeqCell` | `scell` |
 | `SharedMaster` | `master` | `SheetCells` | `cells` |
 | `SheetWalk` | `walk` | `XlsxState` | `state` |
-| `ZipEntry` | `entry` | `ZipFile` | `zf` |
-| `ZipItem` | `item` | `ZipMeta` | `meta` |
+| `SeqStream` | `stream` | `ZipEntry` | `entry` |
+| `ZipFile` | `zf` | `ZipItem` | `item` |
+| `ZipMeta` | `meta` | | |
 | **第三方** | | | |
 | `z_stream`（zlib） | `stm` | `CPINFO`（Win32） | `cpinfo` |
 
@@ -164,8 +166,10 @@ Botan 的类型只作为 `std::unique_ptr` 的模板实参出现，没有变量�
 | `DimsCell` | `dcell` | `FuzzInput` | `input` |
 | `NestingProbe` | `probe` | `OleSpec` | `ospec` |
 | `PctPartRow` | `pctrow` | `ReadSemColRow` | `semcol` |
-| `ReadSemRstRow` | `semrow` | `ScanLookup` | `lookup` |
-| `ScanNameCp` | `namecp` | `ScanOutcome` | `outcome` |
+| `ReadSemRstRow` | `semrow` | `RoCase` | `rcase` |
+| `RoOut` | `out` | `RoWant` | `want` |
+| `ScanLookup` | `lookup` | `ScanNameCp` | `namecp` |
+| `ScanOutcome` | `outcome` | | |
 | `ScanRow` | `srow` | `ScanTrace` | `trace` |
 | `WantCol` | `wantcol` | `XlEntry` | `xlentry` |
 | `XlSeg` | `xlseg` | `XlsTimes` | `xls` |

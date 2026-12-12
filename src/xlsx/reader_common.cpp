@@ -99,6 +99,66 @@ constexpr std::array<std::pair<std::string_view, core::CellErr>, 8>
                    {"#N/A", core::CellErr::kNA},
                    {"#GETTING_DATA", core::CellErr::kGettingData}}};
 
+[[nodiscard]] auto fn_walk_sheets(core::XmlCursor& cur_scan,
+                                  BookParts& bparts_target,
+                                  std::vector<std::string>& vec_ids)
+    -> core::Result<void> {
+  while (true) {
+    const auto res_kind{core::xml_next(cur_scan)};
+    if (!res_kind) {
+      return std::unexpected{res_kind.error()};
+    }
+    if (*res_kind == core::XmlKind::kEnd) {
+      break;
+    }
+    if (*res_kind != core::XmlKind::kElem) {
+      continue;
+    }
+    const std::string_view str_name{core::xml_local_name(cur_scan)};
+    if (str_name == "sheets" && !core::xml_empty(cur_scan)) {
+      const int i4_depth{core::xml_depth(cur_scan)};
+      while (true) {
+        const auto res_in{core::xml_next(cur_scan)};
+        if (!res_in) {
+          return std::unexpected{res_in.error()};
+        }
+        if (*res_in == core::XmlKind::kEnd) {
+          return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
+        }
+        if (*res_in == core::XmlKind::kEndElem &&
+            core::xml_depth(cur_scan) <= i4_depth) {
+          break;
+        }
+        if (*res_in != core::XmlKind::kElem ||
+            core::xml_local_name(cur_scan) != "sheet") {
+          continue;
+        }
+        const auto opt_name{core::xml_attr(cur_scan, "name")};
+        const auto opt_id{core::xml_attr(cur_scan, "id")};
+        if (!opt_id) {
+          return core::fail(core::ErrorCode::kParse,
+                            "xlsx: sheet missing r:id");
+        }
+        bparts_target.vec_names.push_back(opt_name ? std::move(*opt_name)
+                                                  : std::string{});
+        vec_ids.push_back(*opt_id);
+      }
+    } else if (str_name == "workbookPr") {
+      if (const auto opt_dm{core::xml_attr(cur_scan, "date1904")}) {
+        bparts_target.b_1904 = *opt_dm == "1" || *opt_dm == "true";
+      }
+      if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
+        return std::unexpected{res_skip.error()};
+      }
+    } else {
+      if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
+        return std::unexpected{res_skip.error()};
+      }
+    }
+  }
+  return {};
+}
+
 }
 
 [[nodiscard]] auto fn_skip_subtree(core::XmlCursor& cur_scan)
@@ -368,6 +428,63 @@ fn_walk_content_types(core::XmlCursor& cur_scan,
       }
     }
     vec_sst.push_back(std::move(str_text));
+  }
+  return {};
+}
+
+[[nodiscard]] auto fn_book_parts(const ZipFile& zf_source,
+                                BookParts& bparts_target)
+    -> core::Result<void> {
+  {
+    auto res_cur{fn_xml_open_part(zf_source, "[Content_Types].xml")};
+    if (!res_cur) {
+      return std::unexpected{res_cur.error()};
+    }
+    if (const auto res_walk{
+            fn_walk_content_types(*res_cur, bparts_target.map_types)};
+        !res_walk) {
+      return std::unexpected{res_walk.error()};
+    }
+  }
+  std::vector<std::string> vec_ids{};
+  {
+    auto res_cur{fn_xml_open_part(zf_source, "xl/workbook.xml")};
+    if (!res_cur) {
+      return std::unexpected{res_cur.error()};
+    }
+    if (const auto res_root{fn_root(*res_cur)}; !res_root) {
+      return std::unexpected{res_root.error()};
+    }
+    if (const auto res_walk{fn_walk_sheets(*res_cur, bparts_target, vec_ids)};
+        !res_walk) {
+      return std::unexpected{res_walk.error()};
+    }
+  }
+  std::map<std::string, std::string> map_rels{};
+  {
+    auto res_cur{fn_xml_open_part(zf_source, "xl/_rels/workbook.xml.rels")};
+    if (!res_cur) {
+      return std::unexpected{res_cur.error()};
+    }
+    if (const auto res_root{fn_root(*res_cur)}; !res_root) {
+      return std::unexpected{res_root.error()};
+    }
+    if (const auto res_walk{fn_walk_rels(*res_cur, map_rels)}; !res_walk) {
+      return std::unexpected{res_walk.error()};
+    }
+  }
+  bparts_target.vec_parts.reserve(vec_ids.size());
+  for (const std::string& str_id : vec_ids) {
+    const auto it_find{map_rels.find(str_id)};
+    if (it_find == map_rels.end()) {
+      return core::fail(core::ErrorCode::kParse,
+                        "xlsx: sheet relationship missing");
+    }
+    const auto it_type{bparts_target.map_types.find(it_find->second)};
+    bparts_target.vec_parts.push_back(it_find->second);
+    bparts_target.vec_worksheet.push_back(
+        it_type != bparts_target.map_types.end() &&
+        it_type->second.ends_with("worksheet+xml"));
   }
   return {};
 }

@@ -141,6 +141,7 @@ add_library(cppxls STATIC
   src/xlsx/reader_workbook.cpp
   src/xlsx/reader_common.cpp
   src/xlsx/seq.cpp
+  src/xlsx/readonly.cpp
   src/xlsx/writer.cpp
   src/ole/cfb.cpp
   src/xls/writer.cpp)

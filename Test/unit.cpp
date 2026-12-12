@@ -199,6 +199,7 @@ const CaseEntry kArrCases[]{
     {"xlsx_write_eol_roundtrip",
      [] { return case_xlsx_write_eol_roundtrip(); }},
     {"xlsx_seq_part_missing", [] { return case_xlsx_seq_part_missing(); }},
+    {"xlsx_seq_empty_row", [] { return case_xlsx_seq_empty_row(); }},
     {"formula_deep_syntax_error",
      [] { return case_formula_deep_syntax_error(); }},
     {"xlsx_write_xml_char", [] { return case_xlsx_write_xml_char(); }},
@@ -208,6 +209,17 @@ const CaseEntry kArrCases[]{
     {"xlsx_empty_part_name", [] { return case_xlsx_empty_part_name(); }},
     {"xlsx_percent_part", [] { return case_xlsx_percent_part(); }},
     {"xlsx_err_table", [] { return case_xlsx_err_table(); }},
+    {"xlsx_readonly_parity", [] { return case_xlsx_readonly_parity(); }},
+    {"xlsx_readonly_entries", [] { return case_xlsx_readonly_entries(); }},
+    {"xlsx_readonly_early_stop",
+     [] { return case_xlsx_readonly_early_stop(); }},
+    {"xlsx_readonly_views_stable",
+     [] { return case_xlsx_readonly_views_stable(); }},
+    {"xlsx_readonly_encrypted", [] { return case_xlsx_readonly_encrypted(); }},
+    {"xlsx_readonly_errors", [] { return case_xlsx_readonly_errors(); }},
+    {"xlsx_readonly_sheet_kinds",
+     [] { return case_xlsx_readonly_sheet_kinds(); }},
+    {"xlsx_readonly_numbers", [] { return case_xlsx_readonly_numbers(); }},
 };
 
 [[nodiscard]] auto fn_case_find(std::string_view str_name)

@@ -306,6 +306,86 @@ auto case_bench_corpus() -> int {
         return 1;
       }
 
+      auto res_ro{cppxls::xlsx::readonly_open_buffer(vec_xlsx, {})};
+      if (!res_ro) {
+        std::println("{}: readonly open failed: {}", fn_tag(),
+                     res_ro.error().str_message);
+        return 1;
+      }
+      cppxls::xlsx::ReadOnlyCursor rocur_state{};
+      std::vector<cppxls::xlsx::SeqCell> vec_ro{};
+      while (true) {
+        const auto res_ro_sheet{
+            cppxls::xlsx::readonly_sheet_next(*res_ro, rocur_state)};
+        if (!res_ro_sheet) {
+          std::println("{}: readonly sheet failed: {}", fn_tag(),
+                       res_ro_sheet.error().str_message);
+          return 1;
+        }
+        if (!*res_ro_sheet) {
+          break;
+        }
+        vec_ro.insert(vec_ro.end(), rocur_state.vec_stage.begin(),
+                      rocur_state.vec_stage.end());
+      }
+      if (vec_ro.size() != vec_cells.size() || rocur_state.st_fallbacks != 0 ||
+          vec_ro.front().u4_row != ccell_first.u4_row ||
+          vec_ro.front().u4_col != ccell_first.u4_col ||
+          vec_ro.back().u4_row != ccell_last.u4_row ||
+          vec_ro.back().u4_col != ccell_last.u4_col ||
+          (ccell_first.b_text &&
+           (std::string{vec_ro.front().str_text} !=
+                fn_expect_text(ccell_first) ||
+            std::string{vec_ro.back().str_text} !=
+                fn_expect_text(ccell_last))) ||
+          (!ccell_first.b_text &&
+           (vec_ro.front().fp8_value != ccell_first.fp8_value ||
+            vec_ro.back().fp8_value != ccell_last.fp8_value))) {
+        std::println("{}: readonly first/last mismatch", fn_tag());
+        return 1;
+      }
+      std::size_t st_ro_cmp{0};
+      bool b_ro_same{true};
+      for (const cppxls::core::RowData& row_cur : res_x->vec_rows) {
+        for (const cppxls::core::Cell& cell_cur : row_cur.vec_cells) {
+          if (st_ro_cmp >= vec_ro.size()) {
+            b_ro_same = false;
+            break;
+          }
+          const cppxls::xlsx::SeqCell& scell_ro{vec_ro[st_ro_cmp]};
+          const std::string str_full{
+              cell_cur.u4_sst != cppxls::core::kU4SstNone
+                  ? wb_x.vec_sst[cell_cur.u4_sst]
+                  : cell_cur.opt_str.value_or(std::string{})};
+          if (scell_ro.u4_row != cell_cur.u4_row ||
+              scell_ro.u4_col != cell_cur.u4_col ||
+              scell_ro.e_id != cell_cur.e_id ||
+              scell_ro.fp8_value != cell_cur.fp8_value ||
+              scell_ro.b_bool != cell_cur.b_bool ||
+              scell_ro.b_err != cell_cur.b_err ||
+              scell_ro.e_errcode != cell_cur.e_errcode ||
+              scell_ro.b_text !=
+                  (cell_cur.e_id == cppxls::core::Record::kFormula &&
+                   cell_cur.opt_str.has_value()) ||
+              scell_ro.u2_xf != cell_cur.u2_xf ||
+              scell_ro.str_text != str_full ||
+              scell_ro.str_formula !=
+                  cell_cur.opt_formula.value_or(std::string{})) {
+            b_ro_same = false;
+            break;
+          }
+          ++st_ro_cmp;
+        }
+        if (!b_ro_same) {
+          break;
+        }
+      }
+      if (!b_ro_same || st_ro_cmp != vec_ro.size()) {
+        std::println("{}: readonly cells differ from the full pipeline",
+                     fn_tag());
+        return 1;
+      }
+
       const CorpusParams params_xls{corpus_params(e_shape, e_scale, false)};
       const std::vector<cppxls::test::CorpusCell> vec_cells_xls{
           corpus_cells(e_shape, params_xls)};
@@ -360,6 +440,41 @@ auto case_bench_corpus() -> int {
         return 1;
       }
     }
+  }
+
+  XlsxSpec spec_guard{};
+  spec_guard.str_sheet1 =
+      "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c>"
+      "<c r=\"B1\"><f t=\"shared\" ref=\"B1:B2\" si=\"0\">A1*2</f>"
+      "<v>2</v></c></row></sheetData>";
+  spec_guard.str_sheet2 =
+      "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>";
+  auto res_rbook{
+      cppxls::xlsx::readonly_open_owned(make_xlsx(spec_guard), {})};
+  if (!res_rbook) {
+    std::println("readonly guard open failed: {}",
+                 res_rbook.error().str_message);
+    return 1;
+  }
+  cppxls::xlsx::ReadOnlyCursor rocur_guard{};
+  std::size_t st_sheets{0};
+  while (true) {
+    const auto res_next{
+        cppxls::xlsx::readonly_sheet_next(*res_rbook, rocur_guard)};
+    if (!res_next) {
+      std::println("readonly guard sheet failed: {}",
+                   res_next.error().str_message);
+      return 1;
+    }
+    if (!*res_next) {
+      break;
+    }
+    ++st_sheets;
+  }
+  if (st_sheets != 2 || rocur_guard.st_fallbacks != 1) {
+    std::println("readonly guard: {} sheets, {} fallbacks (want 2 and 1)",
+                 st_sheets, rocur_guard.st_fallbacks);
+    return 1;
   }
   return 0;
 }

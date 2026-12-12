@@ -95,6 +95,7 @@ struct SeqStream {
   std::vector<std::string> vec_sst{};
   std::vector<std::string> vec_sheet_names{};
   std::vector<std::string> vec_sheet_parts{};
+  std::vector<bool> vec_worksheet{};
   std::vector<core::FormatInfo> vec_formats{};
   std::vector<core::XfInfo> vec_xfs{};
   std::optional<ZipFile> opt_zf{};
@@ -109,6 +110,9 @@ struct SeqStream {
   bool b_sheet_done{false};
   bool b_root_closed{false};
   bool b_1904{false};
+  bool b_needs_full_path{false};
+  bool b_in_data{false};
+  bool b_in_row{false};
 };
 
 [[nodiscard]] auto seq_open_file(const std::filesystem::path& pth_file,
@@ -128,6 +132,60 @@ struct SeqStream {
 
 [[nodiscard]] auto seq_cell_next(SeqStream& stream_state)
     -> core::Result<std::optional<SeqCell>>;
+
+struct ReadOnlyBook {
+  SeqStream stream_pkg{};
+  std::deque<std::string> vec_texts{};
+  std::optional<core::Workbook> opt_wb_full{};
+  std::vector<std::optional<core::Worksheet>> vec_ws_fallback{};
+};
+
+struct ReadOnlyCursor {
+  std::vector<SeqCell> vec_stage{};
+  std::string_view str_sheet_name{};
+  std::size_t st_sheet{0};
+  std::size_t st_next{0};
+  std::size_t st_fallbacks{0};
+};
+
+[[nodiscard]] auto readonly_open_file(
+    const std::filesystem::path& pth_file,
+    std::string_view str_password = {}) -> core::Result<ReadOnlyBook>;
+
+[[nodiscard]] auto readonly_open_buffer(
+    std::span<const std::byte> sp_data,
+    std::string_view str_password = {}) -> core::Result<ReadOnlyBook>;
+
+[[nodiscard]] auto readonly_open_owned(std::vector<std::byte> vec_data,
+                                       std::string_view str_password = {})
+    -> core::Result<ReadOnlyBook>;
+
+[[nodiscard]] auto readonly_sheet_next(ReadOnlyBook& rbook_state,
+                                       ReadOnlyCursor& rocur_state)
+    -> core::Result<bool>;
+
+template <typename Fn>
+[[nodiscard]] auto readonly_consume(ReadOnlyBook& rbook_source, Fn fn_on_cell)
+    -> core::Result<std::size_t> {
+  ReadOnlyCursor rocur_state{};
+  std::size_t st_count{0};
+  while (true) {
+    auto res_next{readonly_sheet_next(rbook_source, rocur_state)};
+    if (!res_next) {
+      return std::unexpected{res_next.error()};
+    }
+    if (!*res_next) {
+      return st_count;
+    }
+    for (const SeqCell& scell_cur : rocur_state.vec_stage) {
+      if (!fn_on_cell(rocur_state.st_sheet, rocur_state.str_sheet_name,
+                      scell_cur)) {
+        return st_count;
+      }
+      ++st_count;
+    }
+  }
+}
 
 enum class WriteKind : std::uint8_t {
   kNumber,
@@ -233,6 +291,18 @@ struct XlsxState {
   ZipFile zf_cache{};
   std::vector<std::string> vec_parts{};
 };
+
+struct BookParts {
+  std::map<std::string, std::string> map_types{};
+  std::vector<std::string> vec_names{};
+  std::vector<std::string> vec_parts{};
+  std::vector<bool> vec_worksheet{};
+  bool b_1904{false};
+};
+
+[[nodiscard]] auto fn_book_parts(const ZipFile& zf_source,
+                                BookParts& bparts_target)
+    -> core::Result<void>;
 
 [[nodiscard]] auto fn_xlsx_state(const core::Workbook& wb_source)
     -> const XlsxState*;

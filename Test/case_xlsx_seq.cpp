@@ -400,4 +400,59 @@ auto case_xlsx_seq_part_missing() -> int {
   return b_ok ? 0 : 1;
 }
 
+auto case_xlsx_seq_empty_row() -> int {
+  XlsxSpec spec_out{};
+  spec_out.str_sheet1 =
+      "<sheetData><row r=\"5\" customHeight=\"1\"/>"
+      "<row><c><v>1</v></c></row><row r=\"9\" spans=\"1:8\"/>"
+      "<row r=\"9\"><c><v>2</v></c></row><row/>"
+      "<row><c><v>3</v></c></row></sheetData>";
+  const std::vector<std::byte> vec_xlsx{make_xlsx(spec_out)};
+  const std::array<std::uint32_t, 3> arr_want{5, 8, 10};
+  auto res_wb{open_xlsx_wb(vec_xlsx)};
+  if (!res_wb) {
+    return 1;
+  }
+  const cppxls::core::Workbook wb_full{std::move(*res_wb)};
+  auto res_ws{cppxls::xlsx::parse_xlsx_worksheet(wb_full, 0)};
+  if (!res_ws) {
+    std::println("seq empty row: full pipeline parse failed: {}",
+                 res_ws.error().str_message);
+    return 1;
+  }
+  auto res_seq{
+      cppxls::xlsx::seq_open_owned(std::vector<std::byte>{vec_xlsx}, {})};
+  if (!res_seq) {
+    std::println("seq empty row: seq open failed: {}",
+                 res_seq.error().str_message);
+    return 1;
+  }
+  const auto res_sheet{cppxls::xlsx::seq_sheet_next(*res_seq)};
+  if (!res_sheet || !*res_sheet) {
+    std::println("seq empty row: sheet missing");
+    return 1;
+  }
+  std::size_t st_bad{0};
+  for (const std::uint32_t u4_row_want : arr_want) {
+    const auto res_cell{cppxls::xlsx::seq_cell_next(*res_seq)};
+    const cppxls::core::Cell* p_full{sheet_cell(*res_ws, u4_row_want, 0)};
+    if (!res_cell || !*res_cell || p_full == nullptr ||
+        (*res_cell)->u4_row != u4_row_want ||
+        (*res_cell)->fp8_value != p_full->fp8_value) {
+      std::println(
+          "seq empty row: want row {} value {}, seq got row {} value {}",
+          u4_row_want, p_full ? p_full->fp8_value : -1.0,
+          res_cell && *res_cell ? (*res_cell)->u4_row : 999u,
+          res_cell && *res_cell ? (*res_cell)->fp8_value : -1.0);
+      ++st_bad;
+    }
+  }
+  const auto res_more{cppxls::xlsx::seq_cell_next(*res_seq)};
+  if (!res_more || res_more->has_value()) {
+    std::println("seq empty row: extra cells after the third");
+    ++st_bad;
+  }
+  return st_bad == 0 ? 0 : 1;
+}
+
 }

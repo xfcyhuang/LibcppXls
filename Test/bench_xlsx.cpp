@@ -83,6 +83,8 @@ struct XlsxTimes {
   double fp8_ms_sheets{0};
   double fp8_ms_seq_open{0};
   double fp8_ms_seq_pass{0};
+  double fp8_ms_ro_open{0};
+  double fp8_ms_ro_pass{0};
   std::size_t st_cells{0};
   std::size_t st_zip_bytes{0};
   std::size_t st_xml_bytes{0};
@@ -259,6 +261,46 @@ auto bench_xlsx_corpus(CorpusShape e_shape, const CorpusParams& params_source,
       *p_sink = 1;
     }
   });
+
+  fn_pool_refill(pool_out, st_rounds);
+  xlsx_out.fp8_ms_ro_open = best_of(st_rounds, [&](double* p_sink) {
+    auto res_ro{
+        cppxls::xlsx::readonly_open_owned(fn_pool_take(pool_out), {})};
+    if (!res_ro) {
+      std::println("readonly open failed: {}",
+                   res_ro.error().str_message);
+      std::exit(1);
+    }
+    if (p_sink != nullptr && res_ro->stream_pkg.vec_sheet_parts.empty()) {
+      *p_sink = 1;
+    }
+  });
+
+  fn_pool_refill(pool_out, st_rounds);
+  xlsx_out.fp8_ms_ro_pass = best_of(st_rounds, [&](double* p_sink) {
+    auto res_ro{
+        cppxls::xlsx::readonly_open_owned(fn_pool_take(pool_out), {})};
+    if (!res_ro) {
+      std::exit(1);
+    }
+    std::size_t st_cells{0};
+    std::size_t st_chars{0};
+    const auto res_consume{cppxls::xlsx::readonly_consume(
+        *res_ro,
+        [&](std::size_t, std::string_view,
+            const cppxls::xlsx::SeqCell& scell_cur) {
+          st_chars += scell_cur.str_text.size() + scell_cur.str_formula.size();
+          ++st_cells;
+          return true;
+        })};
+    if (!res_consume || st_cells != xlsx_out.st_cells) {
+      std::println("readonly cells {} != {}", st_cells, xlsx_out.st_cells);
+      std::exit(1);
+    }
+    if (p_sink != nullptr && st_chars == static_cast<std::size_t>(-1)) {
+      *p_sink = 1;
+    }
+  });
   return xlsx_out;
 }
 
@@ -409,9 +451,18 @@ auto print_xlsx(const XlsxTimes& xlsx_times) -> void {
   std::println("  seq total    open {:8.1f} + cells {:8.1f} = {:8.1f} ms",
                xlsx_times.fp8_ms_seq_open, fp8_seq_cells,
                xlsx_times.fp8_ms_seq_pass);
+  const double fp8_ro_cells{xlsx_times.fp8_ms_ro_pass -
+                            xlsx_times.fp8_ms_ro_open};
+  std::println("  ro total     open {:8.1f} + cells {:8.1f} = {:8.1f} ms",
+               xlsx_times.fp8_ms_ro_open, fp8_ro_cells,
+               xlsx_times.fp8_ms_ro_pass);
   if (xlsx_times.fp8_ms_seq_pass > 0) {
     std::println("  full/seq speedup {:.2f}x",
                  fp8_total / xlsx_times.fp8_ms_seq_pass);
+  }
+  if (xlsx_times.fp8_ms_ro_pass > 0) {
+    std::println("  full/ro speedup {:.2f}x",
+                 fp8_total / xlsx_times.fp8_ms_ro_pass);
   }
 }
 

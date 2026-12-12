@@ -1,6 +1,6 @@
 # LibcppXls
 
-C++26 Excel 工作簿读写库：`.xls`（OLE2/CFB + BIFF5/8）与 `.xlsx`（ZIP + OOXML）。读写入口按格式分治；读侧两种格式共享同一 `Workbook` 数据模型（见 ADR-0001）。
+C++26 Excel 工作簿读写库：`.xls`（OLE2/CFB + BIFF5/8）与 `.xlsx`（ZIP + OOXML）。读写入口按格式分治；读侧两种格式的物化路径（kFull、kFastRead）共享同一 `Workbook` 数据模型（见 ADR-0001）；xlsx 的顺序流式与只读模式不建它，格子是 `SeqCell`（见 ADR-0009）。
 
 ## Language
 
@@ -25,7 +25,7 @@ _Avoid_: 测试夹具（unit 用例仍各自手工构造）、样本文件（全
 _Avoid_: profiler（分层计时是宏观归因，热点内排序另做）
 
 **只读模式**:
-xlsx 侧绕开 Workbook 完整物化的加速读入面——结构换挡（无网格直吐/稳定视图等，候选由研究票裁决），非既有路径再微剃。格子语义与 kFull 对拍逐项一致（值/类型/坐标/末胜），省略仅限非格数据；验收轴为 dense+sst L 档全管线。区别于：kFastRead（仍完整物化 Workbook，仅跳样式解析）、seq 流式（forward-only 单遍游标，视图随下次推进失效，契约冻结）、统一门面（被否决的跨格式封装层）。
+xlsx 侧绕开 Workbook 完整物化的加速读入面：不建行向量、Worksheet 与 Workbook，一遍回调交付全部格子，共享串、内联串与公式文本的视图在句柄存活期内恒有效（结构由研究票 issue #9 裁决，见 ADR-0009）。每张表先解析进一层轻量记录、在表尾一次交付；乱序、重复坐标、合并区与共享公式的表回退完整管线，格子序列与错误面同完整管线逐项一致（值/类型/坐标/末胜），省略仅限非格数据。区别于：kFastRead（仍完整物化 Workbook，仅跳样式解析）、seq 流式（forward-only 单遍游标，视图随下次推进失效，契约冻结）、统一门面（被否决的跨格式封装层）。
 _Avoid_: 只读门面（src/ro 已删除，勿复用旧称）、快读模式（kFastRead 旧称，语义不同）
 
 **压缩形态**:

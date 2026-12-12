@@ -7,128 +7,23 @@ namespace cppxls::xlsx {
 
 namespace {
 
-[[nodiscard]] auto fn_walk_sheets(core::XmlCursor& cur_scan,
-                                  SeqStream& stream_state,
-                                  std::vector<std::string>& vec_ids)
-    -> core::Result<void> {
-  while (true) {
-    const auto res_kind{core::xml_next(cur_scan)};
-    if (!res_kind) {
-      return std::unexpected{res_kind.error()};
-    }
-    if (*res_kind == core::XmlKind::kEnd) {
-      break;
-    }
-    if (*res_kind != core::XmlKind::kElem) {
-      continue;
-    }
-    const std::string_view str_name{core::xml_local_name(cur_scan)};
-    if (str_name == "sheets" && !core::xml_empty(cur_scan)) {
-      const int i4_depth{core::xml_depth(cur_scan)};
-      while (true) {
-        const auto res_in{core::xml_next(cur_scan)};
-        if (!res_in) {
-          return std::unexpected{res_in.error()};
-        }
-        if (*res_in == core::XmlKind::kEnd) {
-          return core::fail(core::ErrorCode::kParse, "xlsx: unexpected end");
-        }
-        if (*res_in == core::XmlKind::kEndElem &&
-            core::xml_depth(cur_scan) <= i4_depth) {
-          break;
-        }
-        if (*res_in != core::XmlKind::kElem ||
-            core::xml_local_name(cur_scan) != "sheet") {
-          continue;
-        }
-        const auto opt_name{core::xml_attr(cur_scan, "name")};
-        const auto opt_id{core::xml_attr(cur_scan, "id")};
-        if (!opt_id) {
-          return core::fail(core::ErrorCode::kParse,
-                            "xlsx: sheet missing r:id");
-        }
-        stream_state.vec_sheet_names.push_back(opt_name ? std::move(*opt_name)
-                                                        : std::string{});
-        vec_ids.push_back(*opt_id);
-      }
-    } else if (str_name == "workbookPr") {
-      if (const auto opt_dm{core::xml_attr(cur_scan, "date1904")}) {
-        stream_state.b_1904 = *opt_dm == "1" || *opt_dm == "true";
-      }
-      if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
-        return std::unexpected{res_skip.error()};
-      }
-    } else {
-      if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
-        return std::unexpected{res_skip.error()};
-      }
-    }
-  }
-  return {};
-}
-
 [[nodiscard]] auto fn_seq_init_parts(SeqStream& stream_state)
     -> core::Result<void> {
   const ZipFile& zf_source{*stream_state.opt_zf};
 
-  std::map<std::string, std::string> map_types{};
-  {
-    auto res_cur{fn_xml_open_part(zf_source, "[Content_Types].xml")};
-    if (!res_cur) {
-      return std::unexpected{res_cur.error()};
-    }
-    if (const auto res_walk{fn_walk_content_types(*res_cur, map_types)};
-        !res_walk) {
-      return std::unexpected{res_walk.error()};
-    }
+  BookParts bparts_out{};
+  if (const auto res_parts{fn_book_parts(zf_source, bparts_out)}; !res_parts) {
+    return std::unexpected{res_parts.error()};
   }
-  std::vector<std::string> vec_ids{};
-  {
-    auto res_cur{fn_xml_open_part(zf_source, "xl/workbook.xml")};
-    if (!res_cur) {
-      return std::unexpected{res_cur.error()};
-    }
-    if (const auto res_root{fn_root(*res_cur)}; !res_root) {
-      return std::unexpected{res_root.error()};
-    }
-    if (const auto res_walk{fn_walk_sheets(*res_cur, stream_state, vec_ids)};
-        !res_walk) {
-      return std::unexpected{res_walk.error()};
-    }
-  }
-  std::map<std::string, std::string> map_rels{};
-  {
-    auto res_cur{fn_xml_open_part(zf_source, "xl/_rels/workbook.xml.rels")};
-    if (!res_cur) {
-      return std::unexpected{res_cur.error()};
-    }
-    if (const auto res_root{fn_root(*res_cur)}; !res_root) {
-      return std::unexpected{res_root.error()};
-    }
-    if (const auto res_walk{fn_walk_rels(*res_cur, map_rels)};
-        !res_walk) {
-      return std::unexpected{res_walk.error()};
-    }
-  }
-  std::vector<std::string> vec_names_kept{};
-  for (std::size_t st_i{0}; st_i < vec_ids.size(); ++st_i) {
-    const auto it_find{map_rels.find(vec_ids[st_i])};
-    if (it_find == map_rels.end()) {
-      return core::fail(core::ErrorCode::kParse,
-                     "xlsx: sheet relationship missing");
-    }
-    const auto it_type{map_types.find(it_find->second)};
-    if (it_type != map_types.end() &&
-        it_type->second.ends_with("worksheet+xml")) {
-      vec_names_kept.push_back(std::move(stream_state.vec_sheet_names[st_i]));
-      stream_state.vec_sheet_parts.push_back(it_find->second);
-    }
-  }
-  stream_state.vec_sheet_names = std::move(vec_names_kept);
-  const auto it_sst{std::ranges::find_if(map_types, [](const auto& pair_kv) {
-    return pair_kv.second.ends_with("sharedStrings+xml");
-  })};
-  if (it_sst != map_types.end()) {
+  stream_state.b_1904 = bparts_out.b_1904;
+  stream_state.vec_sheet_names = std::move(bparts_out.vec_names);
+  stream_state.vec_sheet_parts = std::move(bparts_out.vec_parts);
+  stream_state.vec_worksheet = std::move(bparts_out.vec_worksheet);
+  const auto it_sst{std::ranges::find_if(
+      bparts_out.map_types, [](const auto& pair_kv) {
+        return pair_kv.second.ends_with("sharedStrings+xml");
+      })};
+  if (it_sst != bparts_out.map_types.end()) {
     auto res_cur{fn_xml_open_part(zf_source, it_sst->first)};
     if (!res_cur) {
       return std::unexpected{res_cur.error()};
@@ -138,10 +33,11 @@ namespace {
       return std::unexpected{res_walk.error()};
     }
   }
-  const auto it_styles{std::ranges::find_if(map_types, [](const auto& pair_kv) {
-    return pair_kv.second.ends_with("styles+xml");
-  })};
-  if (it_styles != map_types.end()) {
+  const auto it_styles{std::ranges::find_if(
+      bparts_out.map_types, [](const auto& pair_kv) {
+        return pair_kv.second.ends_with("styles+xml");
+      })};
+  if (it_styles != bparts_out.map_types.end()) {
     if (const auto res_styles{load_styles_numfmt(zf_source, it_styles->first,
                                                  stream_state.vec_formats,
                                                  stream_state.vec_xfs)};
@@ -175,6 +71,11 @@ namespace {
     return std::unexpected{res_init.error()};
   }
   return stream_out;
+}
+
+[[nodiscard]] auto fn_type_needs_value(std::string_view str_type) -> bool {
+  return str_type == "s" || str_type == "str" || str_type == "inlineStr" ||
+         str_type == "b" || str_type == "e";
 }
 
 [[nodiscard]] auto fn_value_bad() -> std::unexpected<core::Error> {
@@ -292,6 +193,7 @@ auto fn_seq_on_end_elem(core::XmlCursor& cur_scan,
   const std::string_view str_name{core::xml_local_name(cur_scan)};
   if (str_name == "row") {
     stream_state.u4_next_row = stream_state.u4_row_cur + 1;
+    stream_state.b_in_row = false;
     return false;
   }
   if (str_name == "worksheet") {
@@ -309,6 +211,9 @@ auto fn_seq_on_end_elem(core::XmlCursor& cur_scan,
 [[nodiscard]] auto fn_seq_on_row(core::XmlCursor& cur_scan,
                                  SeqStream& stream_state)
     -> core::Result<void> {
+  if (!stream_state.b_in_data || stream_state.b_in_row) {
+    stream_state.b_needs_full_path = true;
+  }
   if (const auto opt_r{core::xml_attr(cur_scan, "r")}) {
     std::uint32_t u4_val{0};
     const auto res_num{std::from_chars(
@@ -322,6 +227,11 @@ auto fn_seq_on_end_elem(core::XmlCursor& cur_scan,
   }
   stream_state.u4_row_cur = stream_state.u4_next_row;
   stream_state.u4_next_col = 0;
+  if (core::xml_empty(cur_scan)) {
+    stream_state.u4_next_row = stream_state.u4_row_cur + 1;
+    return {};
+  }
+  stream_state.b_in_row = true;
   return {};
 }
 
@@ -378,6 +288,8 @@ fn_seq_cell_children(core::XmlCursor& cur_scan, std::string_view str_type,
     -> core::Result<bool> {
   const int i4_depth{core::xml_depth(cur_scan)};
   bool b_formula{false};
+  bool b_value_seen{false};
+  bool b_formula_seen{false};
   while (true) {
     const auto res_child{core::xml_next(cur_scan)};
     if (!res_child) {
@@ -394,13 +306,25 @@ fn_seq_cell_children(core::XmlCursor& cur_scan, std::string_view str_type,
       continue;
     }
     const std::string_view str_child{core::xml_local_name(cur_scan)};
+    if (str_child == "v" || str_child == "is") {
+      if (b_value_seen) {
+        stream_state.b_needs_full_path = true;
+      }
+      b_value_seen = true;
+    }
     if (str_child == "v") {
+      if (str_type == "inlineStr") {
+        stream_state.b_needs_full_path = true;
+      }
       if (const auto res_fill{
               fn_fill_value(cur_scan, str_type, stream_state, scell_target)};
           !res_fill) {
         return std::unexpected{res_fill.error()};
       }
     } else if (str_child == "is") {
+      if (str_type != "inlineStr") {
+        stream_state.b_needs_full_path = true;
+      }
       const auto res_text{fn_read_text(cur_scan)};
       if (!res_text) {
         return std::unexpected{res_text.error()};
@@ -409,6 +333,14 @@ fn_seq_cell_children(core::XmlCursor& cur_scan, std::string_view str_type,
       scell_target.str_text = stream_state.str_scratch;
       scell_target.e_id = core::Record::kLabel;
     } else if (str_child == "f") {
+      if (b_formula_seen) {
+        stream_state.b_needs_full_path = true;
+      }
+      b_formula_seen = true;
+      const auto opt_ft{core::xml_attr(cur_scan, "t")};
+      if (opt_ft && *opt_ft == "shared") {
+        stream_state.b_needs_full_path = true;
+      }
       const auto res_text{fn_read_text(cur_scan)};
       if (!res_text) {
         return std::unexpected{res_text.error()};
@@ -428,12 +360,18 @@ fn_seq_cell_children(core::XmlCursor& cur_scan, std::string_view str_type,
       }
     }
   }
+  if (!b_value_seen && fn_type_needs_value(str_type)) {
+    stream_state.b_needs_full_path = true;
+  }
   return b_formula;
 }
 
 [[nodiscard]] auto fn_seq_read_cell(core::XmlCursor& cur_scan,
                                     SeqStream& stream_state)
     -> core::Result<SeqCell> {
+  if (!stream_state.b_in_row) {
+    stream_state.b_needs_full_path = true;
+  }
   const std::uint32_t u4_row{stream_state.u4_next_row};
   const core::XmlPick3 pick_attr{core::xml_attr_pick3(cur_scan, "r", "t", "s")};
   auto res_col{fn_seq_cell_col(pick_attr, stream_state)};
@@ -470,6 +408,8 @@ fn_seq_cell_children(core::XmlCursor& cur_scan, std::string_view str_type,
       return std::unexpected{res_children.error()};
     }
     b_formula = *res_children;
+  } else if (fn_type_needs_value(str_type)) {
+    stream_state.b_needs_full_path = true;
   }
   if (b_formula) {
     scell_out.e_id = core::Record::kFormula;
@@ -507,6 +447,10 @@ auto seq_open_owned(std::vector<std::byte> vec_data,
 
 auto seq_sheet_next(SeqStream& stream_state)
     -> core::Result<std::optional<std::string_view>> {
+  while (stream_state.st_sheet < stream_state.vec_sheet_parts.size() &&
+         !stream_state.vec_worksheet[stream_state.st_sheet]) {
+    ++stream_state.st_sheet;
+  }
   if (stream_state.st_sheet >= stream_state.vec_sheet_parts.size()) {
     stream_state.b_in_sheet = false;
     stream_state.opt_cur.reset();
@@ -527,6 +471,9 @@ auto seq_sheet_next(SeqStream& stream_state)
   stream_state.b_in_sheet = true;
   stream_state.b_sheet_done = false;
   stream_state.b_root_closed = false;
+  stream_state.b_needs_full_path = false;
+  stream_state.b_in_data = false;
+  stream_state.b_in_row = false;
   stream_state.u4_next_row = 0;
   return std::optional<std::string_view>{stream_state.vec_sheet_names[st_idx]};
 }
@@ -560,10 +507,14 @@ auto seq_cell_next(SeqStream& stream_state)
     }
     const std::string_view str_name{core::xml_local_name(cur_scan)};
     if (str_name == "sheetData") {
+      if (stream_state.b_in_data) {
+        stream_state.b_needs_full_path = true;
+      }
       if (core::xml_empty(cur_scan)) {
         stream_state.b_sheet_done = true;
         return std::optional<SeqCell>{};
       }
+      stream_state.b_in_data = true;
       continue;
     }
     if (str_name == "row") {
@@ -573,6 +524,9 @@ auto seq_cell_next(SeqStream& stream_state)
       continue;
     }
     if (str_name != "c") {
+      if (str_name == "mergeCells" && !core::xml_empty(cur_scan)) {
+        stream_state.b_needs_full_path = true;
+      }
       if (const auto res_skip{fn_skip_subtree(cur_scan)}; !res_skip) {
         return std::unexpected{res_skip.error()};
       }

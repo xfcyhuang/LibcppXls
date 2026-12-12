@@ -178,6 +178,16 @@ auto case_xlsx_seq_encrypted() -> int;
 auto case_xlsx_seq_bad() -> int;
 auto case_seq_value_long() -> int;
 auto case_xlsx_seq_part_missing() -> int;
+auto case_xlsx_seq_empty_row() -> int;
+
+auto case_xlsx_readonly_parity() -> int;
+auto case_xlsx_readonly_entries() -> int;
+auto case_xlsx_readonly_early_stop() -> int;
+auto case_xlsx_readonly_views_stable() -> int;
+auto case_xlsx_readonly_encrypted() -> int;
+auto case_xlsx_readonly_errors() -> int;
+auto case_xlsx_readonly_sheet_kinds() -> int;
+auto case_xlsx_readonly_numbers() -> int;
 
 auto case_xlsx_write_roundtrip() -> int;
 auto case_xlsx_write_types() -> int;
